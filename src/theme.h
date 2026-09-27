@@ -14,14 +14,16 @@
 #include <lvgl.h>
 
 struct playos_theme {
-    const char *id;             /* "blue" | "dark"   */
+    const char *id;             /* "blue" | "dark" | "concept"   */
     lv_color_t  bg;             /* screen background */
+    lv_color_t  bg_grad;        /* screen gradient end (== bg for flat) */
     lv_color_t  surface;        /* cards, panels     */
     lv_color_t  panel;          /* list rows, inputs */
     lv_color_t  text;           /* primary           */
     lv_color_t  text_secondary; /* hints, values     */
     lv_color_t  accent;         /* selection, CTA    */
-    lv_color_t  accent_focus;   /* focus glow        */
+    lv_color_t  accent_focus;   /* focus pill        */
+    lv_color_t  on_accent;      /* text on accent buttons */
     lv_color_t  danger;         /* errors, confirm   */
 };
 

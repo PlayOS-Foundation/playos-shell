@@ -31,6 +31,9 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
+
+#include "src/libs/fsdrv/lv_fsdrv.h"
 
 #include "shell.h"
 #include "theme.h"
@@ -290,6 +293,33 @@ ensure_screen(void)
         g.screen = g.shell->current_screen;
         lv_obj_clean(lv_screen_active());
 
+        /* Concept dashboard backdrop (2026-09-27). A pre-rendered PNG gives
+         * the radial blue vignette the concept mock has; when the file is
+         * absent the theme's gradient shows instead. Dev hot-swap path first,
+         * then the installed asset path. */
+        {
+            static const char *bg_paths[] = {
+                "/data/shell-lvgl/assets/bg-concept.png",
+                "/usr/share/playos-shell/assets/bg-concept.png",
+                NULL,
+            };
+            const char *bg = NULL;
+
+            for (int i = 0; bg_paths[i]; i++) {
+                if (access(bg_paths[i], F_OK) == 0) {
+                    bg = bg_paths[i];
+                    break;
+                }
+            }
+            if (bg) {
+                lv_obj_t *img = lv_image_create(lv_screen_active());
+
+                lv_image_set_src(img, bg);
+                lv_obj_set_size(img, lv_pct(100), lv_pct(100));
+                lv_obj_set_pos(img, 0, 0);
+            }
+        }
+
         /* Converted screens dispatch to their LVGL builders; everything not
          * yet converted keeps the placeholder until its task lands. */
         switch (g.screen) {
@@ -336,6 +366,7 @@ shell_lvgl_init(struct playos_shell *shell, int width, int height)
     g.h     = height;
 
     lv_init();
+    lv_fs_posix_init();
 
     /* Sprint 18 T3: load /data/config/theme (blue default) and build the
      * shared styles before any screen tree is constructed. */

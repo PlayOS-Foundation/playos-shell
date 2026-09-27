@@ -29,6 +29,10 @@ static struct playos_theme g_themes[] = {
         .id             = "dark",
         .bg             = { 0 },
     },
+    {
+        .id             = "concept",
+        .bg             = { 0 },
+    },
 };
 
 #define THEME_COUNT (sizeof(g_themes) / sizeof(g_themes[0]))
@@ -61,23 +65,39 @@ theme_fill_palettes(void)
 {
     /* Blue (primary, default) */
     g_themes[0].bg             = lv_color_hex(0x0A0E1A);
+    g_themes[0].bg_grad        = lv_color_hex(0x0A0E1A);
     g_themes[0].surface        = lv_color_hex(0x111729);
     g_themes[0].panel          = lv_color_hex(0x182035);
     g_themes[0].text           = lv_color_hex(0xEDF2FF);
     g_themes[0].text_secondary = lv_color_hex(0x8FA0C0);
     g_themes[0].accent         = lv_color_hex(0x4C9AFF);
     g_themes[0].accent_focus   = lv_color_hex(0x3B82F6);
+    g_themes[0].on_accent      = lv_color_hex(0x0B0B0F);
     g_themes[0].danger         = lv_color_hex(0xE5484D);
 
     /* Dark (secondary, today's look) */
     g_themes[1].bg             = lv_color_hex(0x0B0B0F);
+    g_themes[1].bg_grad        = lv_color_hex(0x0B0B0F);
     g_themes[1].surface        = lv_color_hex(0x14141B);
     g_themes[1].panel          = lv_color_hex(0x1B1B24);
     g_themes[1].text           = lv_color_hex(0xF2F2F5);
     g_themes[1].text_secondary = lv_color_hex(0x9BA0AC);
     g_themes[1].accent         = lv_color_hex(0xE8B45A);
     g_themes[1].accent_focus   = lv_color_hex(0xF2A93B);
+    g_themes[1].on_accent      = lv_color_hex(0x0B0B0F);
     g_themes[1].danger         = lv_color_hex(0xE5484D);
+
+    /* Concept — the blue dashboard mock (site concept, 2026-09-27). */
+    g_themes[2].bg             = lv_color_hex(0x14141C);
+    g_themes[2].bg_grad        = lv_color_hex(0x2C3E68);
+    g_themes[2].surface        = lv_color_hex(0x4771C6);
+    g_themes[2].panel          = lv_color_hex(0x365596);
+    g_themes[2].text           = lv_color_hex(0xEAF0FF);
+    g_themes[2].text_secondary = lv_color_hex(0x9FB1DC);
+    g_themes[2].accent         = lv_color_hex(0x3E5998);
+    g_themes[2].accent_focus   = lv_color_hex(0x5877B9);
+    g_themes[2].on_accent      = lv_color_hex(0xFFFFFF);
+    g_themes[2].danger         = lv_color_hex(0xE5484D);
 }
 
 /* ── Style building ─────────────────────────────────────────────────────── */
@@ -90,17 +110,25 @@ theme_build_styles(void)
     /* Base screen style: background + the text colour/font labels inherit. */
     lv_style_reset(&g_screen);
     lv_style_set_bg_color(&g_screen, t->bg);
+    lv_style_set_bg_grad_color(&g_screen, t->bg_grad);
+    lv_style_set_bg_grad_dir(&g_screen, LV_GRAD_DIR_VER);
+    lv_style_set_bg_main_stop(&g_screen, 0);
+    lv_style_set_bg_grad_stop(&g_screen, 200);
     lv_style_set_bg_opa(&g_screen, LV_OPA_COVER);
     lv_style_set_text_color(&g_screen, t->text);
     lv_style_set_text_font(&g_screen, &lv_font_montserrat_20);
 
-    /* Cards/panels: flat, no border, muted text (focused items go bright). */
+    /* Cards/panels: flat, no border. Unfocused rows read muted in the flat
+     * themes; the concept palette keeps card text bright (it is the UI). */
     lv_style_reset(&g_surface);
     lv_style_set_bg_color(&g_surface, t->surface);
     lv_style_set_bg_opa(&g_surface, LV_OPA_COVER);
     lv_style_set_radius(&g_surface, 0);
     lv_style_set_border_width(&g_surface, 0);
-    lv_style_set_text_color(&g_surface, t->text_secondary);
+    if (strcmp(t->id, "concept") == 0)
+        lv_style_set_text_color(&g_surface, t->text);
+    else
+        lv_style_set_text_color(&g_surface, t->text_secondary);
 
     /* List rows, inputs: flat. */
     lv_style_reset(&g_panel);
@@ -122,10 +150,17 @@ theme_build_styles(void)
     lv_style_set_bg_opa(&g_button, LV_OPA_COVER);
     lv_style_set_radius(&g_button, 0);
     lv_style_set_border_width(&g_button, 0);
-    lv_style_set_text_color(&g_button, lv_color_hex(0x0B0B0F));
+    lv_style_set_text_color(&g_button, t->on_accent);
 
-    /* Focus: bright white text on the focused item — no border, no glow. */
+    /* Focus: bright white text on the focused item. The concept palette also
+     * paints the focus pill (the selected-sidebar-item look); the flat themes
+     * keep text-only focus, per the on-device design pass. */
     lv_style_reset(&g_focus);
+    if (strcmp(t->id, "concept") == 0) {
+        lv_style_set_bg_color(&g_focus, t->accent_focus);
+        lv_style_set_bg_opa(&g_focus, LV_OPA_COVER);
+        lv_style_set_radius(&g_focus, 0);
+    }
     lv_style_set_text_color(&g_focus, lv_color_hex(0xFFFFFF));
 }
 
