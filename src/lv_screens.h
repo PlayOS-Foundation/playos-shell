@@ -26,4 +26,7 @@ void lv_screen_settings_create(struct playos_shell *s, lv_group_t *group);
 /* Sprint 18 T6: Library — scrolling game list with PNG icons. */
 void lv_screen_library_create(struct playos_shell *s, lv_group_t *group);
 
+/* Sprint 18 T7: Game Detail — info rows + Launch CTA. */
+void lv_screen_game_detail_create(struct playos_shell *s, lv_group_t *group);
+
 #endif /* PLAYOS_LV_SCREENS_H */

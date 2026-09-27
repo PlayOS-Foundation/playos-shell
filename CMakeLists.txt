@@ -215,7 +215,8 @@ if(PLAYOS_SHELL_EXPERIMENTAL_LVGL)
     # types to consume).
     target_sources(playos-shell PRIVATE src/theme.c src/lv_screen_home.c
                                              src/lv_screen_settings.c
-                                             src/lv_screen_library.c)
+                                             src/lv_screen_library.c
+                                             src/lv_screen_game_detail.c)
 endif()
 
 target_link_libraries(playos-shell PRIVATE ${RAYLIB_LIB})
