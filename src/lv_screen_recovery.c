@@ -147,6 +147,9 @@ build_confirm(void)
     lv_obj_t *ok_lbl = lv_label_create(ok);
 
     lv_label_set_text(ok_lbl, "Confirm");
+    lv_obj_set_width(ok_lbl, lv_pct(100));
+    lv_obj_set_style_text_align(ok_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(ok_lbl);
     lv_obj_set_size(ok, lv_pct(26), sh(0.06f));
     lv_obj_set_pos(ok, lv_pct(28), sh(0.56f));
     lv_obj_add_style(ok, st->button, 0);
@@ -157,6 +160,9 @@ build_confirm(void)
     lv_obj_t *cancel_lbl = lv_label_create(cancel);
 
     lv_label_set_text(cancel_lbl, "Cancel");
+    lv_obj_set_width(cancel_lbl, lv_pct(100));
+    lv_obj_set_style_text_align(cancel_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(cancel_lbl);
     lv_obj_set_size(cancel, lv_pct(26), sh(0.06f));
     lv_obj_set_pos(cancel, lv_pct(46), sh(0.56f));
     lv_obj_add_style(cancel, st->surface, 0);
@@ -222,6 +228,9 @@ build_logs(void)
     lv_obj_t *back_lbl = lv_label_create(back);
 
     lv_label_set_text(back_lbl, "Back");
+    lv_obj_set_width(back_lbl, lv_pct(100));
+    lv_obj_set_style_text_align(back_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(back_lbl);
     lv_obj_set_size(back, lv_pct(20), sh(0.055f));
     lv_obj_set_pos(back, lv_pct(40), sh(0.82f));
     lv_obj_add_style(back, st->surface, 0);
@@ -269,6 +278,9 @@ build_content(void)
     lv_obj_t *back_lbl = lv_label_create(back);
 
     lv_label_set_text(back_lbl, "Back to list");
+    lv_obj_set_width(back_lbl, lv_pct(100));
+    lv_obj_set_style_text_align(back_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(back_lbl);
     lv_obj_set_size(back, lv_pct(26), sh(0.055f));
     lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -sh(0.05f));
     lv_obj_add_style(back, st->surface, 0);

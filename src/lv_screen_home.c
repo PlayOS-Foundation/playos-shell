@@ -100,6 +100,9 @@ lv_screen_home_create(struct playos_shell *s, lv_group_t *group)
         lv_obj_t *lbl = lv_label_create(btn);
 
         lv_label_set_text(lbl, g_menu[i].label);
+        lv_obj_set_width(lbl, lv_pct(100));
+        lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_center(lbl);
         lv_obj_set_width(btn, lv_pct(100));
         lv_obj_set_height(btn, lv_pct(30));   /* fraction of the menu column */
         lv_obj_add_style(btn, ts->surface, 0);

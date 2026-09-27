@@ -204,6 +204,9 @@ build_picker(void)
     lv_obj_t *back_lbl = lv_label_create(back);
 
     lv_label_set_text(back_lbl, "Back");
+    lv_obj_set_width(back_lbl, lv_pct(100));
+    lv_obj_set_style_text_align(back_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(back_lbl);
     lv_obj_set_size(back, lv_pct(20), sh(0.055f));
     lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -sh(0.06f));
     lv_obj_add_style(back, st->surface, 0);
@@ -284,6 +287,9 @@ build_confirm(void)
     lv_obj_t *cancel_lbl = lv_label_create(cancel);
 
     lv_label_set_text(cancel_lbl, "Cancel");
+    lv_obj_set_width(cancel_lbl, lv_pct(100));
+    lv_obj_set_style_text_align(cancel_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(cancel_lbl);
     lv_obj_set_size(cancel, lv_pct(20), sh(0.055f));
     lv_obj_align(cancel, LV_ALIGN_BOTTOM_MID, 0, -sh(0.06f));
     lv_obj_add_style(cancel, st->surface, 0);
@@ -387,6 +393,9 @@ build_stage(void)
         lv_obj_t *reboot_lbl = lv_label_create(reboot);
 
         lv_label_set_text(reboot_lbl, "Reboot now");
+        lv_obj_set_width(reboot_lbl, lv_pct(100));
+        lv_obj_set_style_text_align(reboot_lbl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_center(reboot_lbl);
         lv_obj_set_size(reboot, lv_pct(30), sh(0.06f));
         lv_obj_align(reboot, LV_ALIGN_CENTER, 0, sh(0.08f));
         lv_obj_add_style(reboot, st->button, 0);
@@ -397,6 +406,9 @@ build_stage(void)
         lv_obj_t *stay_lbl = lv_label_create(stay);
 
         lv_label_set_text(stay_lbl, "Stay in the live session");
+        lv_obj_set_width(stay_lbl, lv_pct(100));
+        lv_obj_set_style_text_align(stay_lbl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_center(stay_lbl);
         lv_obj_set_size(stay, lv_pct(40), sh(0.055f));
         lv_obj_align(stay, LV_ALIGN_CENTER, 0, sh(0.16f));
         lv_obj_add_style(stay, st->surface, 0);

@@ -94,18 +94,19 @@ theme_build_styles(void)
     lv_style_set_text_color(&g_screen, t->text);
     lv_style_set_text_font(&g_screen, &lv_font_montserrat_20);
 
-    /* Cards/panels: rounded, no border. */
+    /* Cards/panels: flat, no border, muted text (focused items go bright). */
     lv_style_reset(&g_surface);
     lv_style_set_bg_color(&g_surface, t->surface);
     lv_style_set_bg_opa(&g_surface, LV_OPA_COVER);
-    lv_style_set_radius(&g_surface, 12);
+    lv_style_set_radius(&g_surface, 0);
     lv_style_set_border_width(&g_surface, 0);
+    lv_style_set_text_color(&g_surface, t->text_secondary);
 
-    /* List rows, inputs. */
+    /* List rows, inputs: flat. */
     lv_style_reset(&g_panel);
     lv_style_set_bg_color(&g_panel, t->panel);
     lv_style_set_bg_opa(&g_panel, LV_OPA_COVER);
-    lv_style_set_radius(&g_panel, 8);
+    lv_style_set_radius(&g_panel, 0);
     lv_style_set_border_width(&g_panel, 0);
 
     /* Text colours (secondary is the only one normally added explicitly). */
@@ -119,16 +120,13 @@ theme_build_styles(void)
     lv_style_reset(&g_button);
     lv_style_set_bg_color(&g_button, t->accent);
     lv_style_set_bg_opa(&g_button, LV_OPA_COVER);
-    lv_style_set_radius(&g_button, 8);
+    lv_style_set_radius(&g_button, 0);
     lv_style_set_border_width(&g_button, 0);
     lv_style_set_text_color(&g_button, lv_color_hex(0x0B0B0F));
 
-    /* Focus glow: subtle (LV_OPA_90) accent border on the focused part. */
+    /* Focus: bright white text on the focused item — no border, no glow. */
     lv_style_reset(&g_focus);
-    lv_style_set_border_color(&g_focus, t->accent_focus);
-    lv_style_set_border_opa(&g_focus, LV_OPA_90);
-    lv_style_set_border_width(&g_focus, 4);
-    lv_style_set_border_side(&g_focus, LV_BORDER_SIDE_FULL);
+    lv_style_set_text_color(&g_focus, lv_color_hex(0xFFFFFF));
 }
 
 /* ── Persistence ────────────────────────────────────────────────────────── */

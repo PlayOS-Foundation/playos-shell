@@ -202,6 +202,9 @@ action_row(lv_obj_t *page, int *y, const char *label,
     lv_obj_t *lbl = lv_label_create(row);
 
     lv_label_set_text(lbl, label);
+    lv_obj_set_width(lbl, lv_pct(100));
+    lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(lbl);
     lv_obj_set_style_text_font(row, &lv_font_montserrat_20, 0);
 
     lv_obj_add_event_cb(row, back_key_cb, LV_EVENT_KEY, NULL);
@@ -1145,6 +1148,9 @@ build_network_tab(lv_obj_t *page)
     lv_obj_t *rescan_lbl = lv_label_create(rescan);
 
     lv_label_set_text(rescan_lbl, "Rescan");
+    lv_obj_set_width(rescan_lbl, lv_pct(100));
+    lv_obj_set_style_text_align(rescan_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(rescan_lbl);
     lv_obj_set_size(rescan, lv_pct(30), sh(0.055f));
     lv_obj_set_pos(rescan, sh(0.02f), y);
     lv_obj_add_style(rescan, st->surface, 0);
@@ -1156,6 +1162,9 @@ build_network_tab(lv_obj_t *page)
     lv_obj_t *disc_lbl = lv_label_create(disc);
 
     lv_label_set_text(disc_lbl, "Disconnect");
+    lv_obj_set_width(disc_lbl, lv_pct(100));
+    lv_obj_set_style_text_align(disc_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(disc_lbl);
     lv_obj_set_size(disc, lv_pct(30), sh(0.055f));
     lv_obj_set_pos(disc, lv_pct(100) - lv_pct(30) - sh(0.02f), y);
     lv_obj_add_style(disc, st->surface, 0);
