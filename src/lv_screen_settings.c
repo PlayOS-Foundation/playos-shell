@@ -73,6 +73,20 @@ static int         g_input_chip_count;
 static lv_obj_t   *g_input_lt;
 static lv_obj_t   *g_input_rt;
 
+/* Network-tab widgets (Sprint 18 T8), driven by the screen_network.c logic
+ * layer through the net_* API. */
+static lv_timer_t *g_net_timer;
+static lv_obj_t   *g_net_state;
+static lv_obj_t   *g_net_lan;
+static lv_obj_t   *g_net_ip;
+static lv_obj_t   *g_net_pass_label;
+static lv_obj_t   *g_net_pass_value;
+static lv_obj_t   *g_net_pass_hint;
+static lv_obj_t   *g_net_list;
+static lv_obj_t   *g_net_message;
+static int         g_net_last_count = -1;
+static int         g_net_rows_built;
+
 /* Height of a fraction of the output, so layout stays proportional. */
 static int
 sh(float frac)
@@ -851,17 +865,334 @@ build_system_tab(lv_obj_t *page)
     }
 }
 
+/* ── Network tab (Sprint 18 T8: AP list + OSK passphrase flow) ─────────── */
+
+static int
+net_bars_for(int dbm)
+{
+    if (dbm >= -55) return 4;
+    if (dbm >= -65) return 3;
+    if (dbm >= -75) return 2;
+    if (dbm >= -85) return 1;
+    return 0;
+}
+
+static void
+net_row_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_CLICKED)
+        return;
+
+    uintptr_t idx = (uintptr_t)lv_event_get_user_data(e);
+
+    net_cursor_set((int)idx);
+    net_select((int)idx);
+}
+
+static void
+net_rescan_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED)
+        net_rescan();
+}
+
+static void
+net_disconnect_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED)
+        net_disconnect();
+}
+
+/* Rebuild the AP rows inside the list container. Rows are the focusables of
+ * the Network tab; the settings group is refilled afterwards. */
+static void
+net_rebuild_rows(void)
+{
+    const struct playos_theme_styles *st = ts();
+    int count = net_ap_count();
+
+    lv_obj_clean(g_net_list);
+
+    /* Drop the previous generation from the tab's focusable set. */
+    g_focus_count[TAB_NETWORK] = 0;
+
+    if (net_scanning() && !net_have_scanned()) {
+        lv_obj_t *lbl = lv_label_create(g_net_list);
+
+        lv_label_set_text(lbl, "Scanning...");
+        lv_obj_add_style(lbl, st->text_secondary, 0);
+        lv_obj_set_style_text_font(lbl, &lv_font_montserrat_20, 0);
+    } else if (count == 0) {
+        lv_obj_t *lbl = lv_label_create(g_net_list);
+
+        lv_label_set_text(lbl, net_have_scanned() ? "No networks found"
+                                                  : "Press Rescan to scan");
+        lv_obj_add_style(lbl, st->text_secondary, 0);
+        lv_obj_set_style_text_font(lbl, &lv_font_montserrat_20, 0);
+    } else {
+        int row_h = sh(0.062f);
+
+        for (int i = 0; i < count; i++) {
+            struct net_ap_view ap;
+
+            net_ap_get(i, &ap);
+
+            lv_obj_t *row = lv_button_create(g_net_list);
+
+            lv_obj_set_width(row, lv_pct(100));
+            lv_obj_set_height(row, row_h);
+            lv_obj_add_style(row, st->surface, 0);
+            lv_obj_add_style(row, st->focus, LV_PART_MAIN | LV_STATE_FOCUSED);
+            lv_obj_add_event_cb(row, net_row_cb, LV_EVENT_CLICKED,
+                                (void *)(uintptr_t)i);
+            lv_obj_add_event_cb(row, back_key_cb, LV_EVENT_KEY, NULL);
+
+            /* Signal bars first, then the SSID (so long names never sit on
+             * the bars), then security right-aligned. */
+            int bars = net_bars_for(ap.dbm);
+            int bar_w = sh(0.008f);
+            int bar_gap = sh(0.014f);
+
+            for (int b = 0; b < 4; b++) {
+                lv_obj_t *bar = lv_obj_create(row);
+
+                lv_obj_set_size(bar, bar_w, sh(0.015f) + b * sh(0.008f));
+                lv_obj_align(bar, LV_ALIGN_LEFT_MID,
+                             sh(0.02f) + b * bar_gap, sh(0.004f) * (3 - b));
+                lv_obj_set_style_bg_color(bar,
+                                          b < bars
+                                              ? playos_theme_get()->accent
+                                              : playos_theme_get()->panel,
+                                          0);
+                lv_obj_set_style_bg_opa(bar, b < bars ? LV_OPA_COVER
+                                                      : LV_OPA_50, 0);
+                lv_obj_set_style_border_width(bar, 0, 0);
+            }
+
+            lv_obj_t *ssid = lv_label_create(row);
+
+            lv_label_set_text(ssid, ap.ssid);
+            lv_obj_align(ssid, LV_ALIGN_LEFT_MID, sh(0.085f), 0);
+            lv_obj_set_style_text_font(ssid, &lv_font_montserrat_20, 0);
+
+            lv_obj_t *sec = lv_label_create(row);
+
+            lv_label_set_text(sec, ap.security);
+            lv_obj_align(sec, LV_ALIGN_RIGHT_MID, -sh(0.02f), 0);
+            lv_obj_add_style(sec, st->text_secondary, 0);
+            lv_obj_set_style_text_font(sec, &lv_font_montserrat_14, 0);
+
+            reg(TAB_NETWORK, row);
+        }
+    }
+
+    g_net_rows_built = 1;
+}
+
+static void
+net_timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+
+    if (!g_s || !g_net_state)
+        return;
+
+    net_tick();
+    net_pass_poll();
+
+    /* Link-state rows. */
+    const char *state = net_state();
+    char line[160];
+
+    if (strcmp(state, "connected") == 0 && net_ssid()[0])
+        snprintf(line, sizeof(line), "Connected - %s", net_ssid());
+    else if (strcmp(state, "connecting") == 0)
+        snprintf(line, sizeof(line), "Connecting...");
+    else
+        snprintf(line, sizeof(line), "Not connected");
+
+    lv_label_set_text(g_net_state, line);
+
+    if (g_net_lan) {
+        if (net_lan_ip()[0]) {
+            lv_obj_clear_flag(g_net_lan, LV_OBJ_FLAG_HIDDEN);
+            lv_label_set_text_fmt(g_net_lan, "LAN   %s", net_lan_ip());
+        } else {
+            lv_obj_add_flag(g_net_lan, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
+    if (g_net_ip) {
+        if (net_ip()[0]) {
+            lv_obj_clear_flag(g_net_ip, LV_OBJ_FLAG_HIDDEN);
+            lv_label_set_text_fmt(g_net_ip, "IP   %s", net_ip());
+        } else {
+            lv_obj_add_flag(g_net_ip, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
+    /* OSK passphrase mirror. */
+    if (g_net_pass_label) {
+        if (net_kb_open()) {
+            lv_obj_clear_flag(g_net_pass_label, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(g_net_pass_value, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(g_net_pass_hint, LV_OBJ_FLAG_HIDDEN);
+            lv_label_set_text(g_net_pass_value, net_pass_masked());
+        } else {
+            lv_obj_add_flag(g_net_pass_label, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(g_net_pass_value, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(g_net_pass_hint, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
+    /* Rebuild the AP rows when the scan result changes. */
+    if (net_ap_count() != g_net_last_count) {
+        g_net_last_count = net_ap_count();
+        net_rebuild_rows();
+
+        if (active_tab() == TAB_NETWORK) {
+            refill_group();
+
+            if (net_ap_count() > 0) {
+                lv_obj_t *first = g_focusables[TAB_NETWORK][0];
+
+                if (first)
+                    lv_group_focus_obj(first);
+            }
+        }
+    }
+
+    if (g_net_message) {
+        const char *msg = net_message();
+
+        if (msg && msg[0])
+            lv_label_set_text(g_net_message, msg);
+        else
+            lv_label_set_text(g_net_message, "");
+    }
+}
+
 static void
 build_network_tab(lv_obj_t *page)
 {
     const struct playos_theme_styles *st = ts();
+    int y = sh(0.02f);
 
-    lv_obj_t *lbl = lv_label_create(page);
+    /* Wi-Fi state (updated by the timer). */
+    g_net_state = lv_label_create(page);
 
-    lv_label_set_text(lbl, "Wi-Fi panel arrives in T8.");
-    lv_obj_center(lbl);
-    lv_obj_add_style(lbl, st->text_secondary, 0);
-    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_20, 0);
+    lv_label_set_text(g_net_state, "Not connected");
+    lv_obj_set_pos(g_net_state, sh(0.02f), y);
+    lv_obj_set_style_text_font(g_net_state, &lv_font_montserrat_20, 0);
+    y += sh(0.04f);
+
+    g_net_lan = lv_label_create(page);
+    lv_label_set_text(g_net_lan, "");
+    lv_obj_set_pos(g_net_lan, sh(0.02f), y);
+    lv_obj_add_style(g_net_lan, st->text_secondary, 0);
+    lv_obj_set_style_text_font(g_net_lan, &lv_font_montserrat_14, 0);
+    lv_obj_add_flag(g_net_lan, LV_OBJ_FLAG_HIDDEN);
+    y += sh(0.03f);
+
+    g_net_ip = lv_label_create(page);
+    lv_label_set_text(g_net_ip, "");
+    lv_obj_set_pos(g_net_ip, sh(0.02f), y);
+    lv_obj_add_style(g_net_ip, st->text_secondary, 0);
+    lv_obj_set_style_text_font(g_net_ip, &lv_font_montserrat_14, 0);
+    lv_obj_add_flag(g_net_ip, LV_OBJ_FLAG_HIDDEN);
+    y += sh(0.03f);
+
+    /* OSK passphrase mirror (shown only while the OSK is open). */
+    g_net_pass_label = lv_label_create(page);
+    lv_label_set_text(g_net_pass_label, "Passphrase");
+    lv_obj_set_pos(g_net_pass_label, sh(0.02f), y);
+    lv_obj_add_style(g_net_pass_label, st->text_secondary, 0);
+    lv_obj_set_style_text_font(g_net_pass_label, &lv_font_montserrat_14, 0);
+    lv_obj_add_flag(g_net_pass_label, LV_OBJ_FLAG_HIDDEN);
+
+    g_net_pass_value = lv_label_create(page);
+    lv_label_set_text(g_net_pass_value, "-");
+    lv_obj_align(g_net_pass_value, LV_ALIGN_TOP_RIGHT, -sh(0.02f), y);
+    lv_obj_set_style_text_font(g_net_pass_value, &lv_font_montserrat_20, 0);
+    lv_obj_add_flag(g_net_pass_value, LV_OBJ_FLAG_HIDDEN);
+    y += sh(0.035f);
+
+    g_net_pass_hint = lv_label_create(page);
+    lv_label_set_text(g_net_pass_hint,
+                      "Use the on-screen keyboard - Done commits, B cancels");
+    lv_obj_set_pos(g_net_pass_hint, sh(0.02f), y);
+    lv_obj_add_style(g_net_pass_hint, st->text_secondary, 0);
+    lv_obj_set_style_text_font(g_net_pass_hint, &lv_font_montserrat_14, 0);
+    lv_obj_add_flag(g_net_pass_hint, LV_OBJ_FLAG_HIDDEN);
+    y += sh(0.03f);
+
+    /* AP list: scrollable, focus scrolls into view. */
+    int list_h = sh(0.42f);
+
+    g_net_list = lv_obj_create(page);
+    lv_obj_set_size(g_net_list, lv_pct(100), list_h);
+    lv_obj_set_pos(g_net_list, 0, y);
+    lv_obj_set_flex_flow(g_net_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(g_net_list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_scroll_dir(g_net_list, LV_DIR_VER);
+    lv_obj_add_flag(g_net_list, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    lv_obj_set_style_bg_opa(g_net_list, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(g_net_list, 0, 0);
+    lv_obj_set_style_pad_all(g_net_list, 0, 0);
+    lv_obj_set_style_pad_row(g_net_list, sh(0.008f), 0);
+    y += list_h + sh(0.02f);
+
+    /* Message + controls. */
+    g_net_message = lv_label_create(page);
+    lv_label_set_text(g_net_message, "");
+    lv_obj_set_pos(g_net_message, sh(0.02f), y);
+    lv_obj_set_style_text_font(g_net_message, &lv_font_montserrat_14, 0);
+    y += sh(0.035f);
+
+    lv_obj_t *rescan = lv_button_create(page);
+    lv_obj_t *rescan_lbl = lv_label_create(rescan);
+
+    lv_label_set_text(rescan_lbl, "Rescan");
+    lv_obj_set_size(rescan, lv_pct(30), sh(0.055f));
+    lv_obj_set_pos(rescan, sh(0.02f), y);
+    lv_obj_add_style(rescan, st->surface, 0);
+    lv_obj_add_style(rescan, st->focus, LV_PART_MAIN | LV_STATE_FOCUSED);
+    lv_obj_add_event_cb(rescan, net_rescan_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(rescan, back_key_cb, LV_EVENT_KEY, NULL);
+
+    lv_obj_t *disc = lv_button_create(page);
+    lv_obj_t *disc_lbl = lv_label_create(disc);
+
+    lv_label_set_text(disc_lbl, "Disconnect");
+    lv_obj_set_size(disc, lv_pct(30), sh(0.055f));
+    lv_obj_set_pos(disc, lv_pct(100) - lv_pct(30) - sh(0.02f), y);
+    lv_obj_add_style(disc, st->surface, 0);
+    lv_obj_add_style(disc, st->focus, LV_PART_MAIN | LV_STATE_FOCUSED);
+    lv_obj_add_event_cb(disc, net_disconnect_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(disc, back_key_cb, LV_EVENT_KEY, NULL);
+
+    y += sh(0.07f);
+
+    lv_obj_t *hint = lv_label_create(page);
+
+    lv_label_set_text(hint, "A connect   Rescan/Disconnect rows above   B back");
+    lv_obj_set_pos(hint, sh(0.02f), y);
+    lv_obj_add_style(hint, st->text_secondary, 0);
+    lv_obj_set_style_text_font(hint, &lv_font_montserrat_14, 0);
+
+    /* Initial rows + focusable registration. */
+    g_net_last_count = -1;
+    net_rebuild_rows();
+
+    /* The action buttons are focusables too; the AP rows come first so the
+     * initial focus lands on the first network. */
+    reg(TAB_NETWORK, rescan);
+    reg(TAB_NETWORK, disc);
+
+    if (!g_net_timer)
+        g_net_timer = lv_timer_create(net_timer_cb, 200, NULL);
+    lv_timer_resume(g_net_timer);
 }
 
 /* ── Screen builder ────────────────────────────────────────────────────── */
@@ -903,6 +1234,14 @@ tab_changed_cb(lv_event_t *e)
             lv_timer_resume(g_input_timer);
         else
             lv_timer_pause(g_input_timer);
+    }
+
+    /* The Network tab's scan/status/OSK timer runs only while visible. */
+    if (g_net_timer) {
+        if (tab == TAB_NETWORK)
+            lv_timer_resume(g_net_timer);
+        else
+            lv_timer_pause(g_net_timer);
     }
 
     refill_group();

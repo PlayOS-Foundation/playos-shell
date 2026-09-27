@@ -727,3 +727,178 @@ int screen_network_keyboard_open(void)
 {
     return g.kb_open;
 }
+
+/* ── LVGL view API (Sprint 18 T8) ────────────────────────────────────────
+ * The LVGL Network panel drives the same logic state; these accessors and
+ * actions keep the scan/status/connect/OSK behaviour in this one file. */
+
+int
+net_ap_count(void)
+{
+    return g.count;
+}
+
+void
+net_ap_get(int i, struct net_ap_view *out)
+{
+    if (!out || i < 0 || i >= g.count) {
+        if (out)
+            memset(out, 0, sizeof(*out));
+        return;
+    }
+
+    snprintf(out->ssid, sizeof(out->ssid), "%s", g.ap[i].ssid);
+    snprintf(out->security, sizeof(out->security), "%s", g.ap[i].security);
+    out->dbm = g.ap[i].dbm;
+}
+
+int
+net_cursor(void)
+{
+    return g.cursor;
+}
+
+void
+net_cursor_set(int i)
+{
+    if (i >= 0 && i < g.count)
+        g.cursor = i;
+}
+
+int
+net_scanning(void)
+{
+    return g.scanning;
+}
+
+int
+net_have_scanned(void)
+{
+    return g.have_scanned;
+}
+
+const char *
+net_state(void)
+{
+    return g.state;
+}
+
+const char *
+net_ssid(void)
+{
+    return g.ssid;
+}
+
+const char *
+net_ip(void)
+{
+    return g.ip;
+}
+
+const char *
+net_lan_ip(void)
+{
+    return g.lan_ip;
+}
+
+const char *
+net_message(void)
+{
+    return g.message;
+}
+
+int
+net_kb_open(void)
+{
+    return g.kb_open;
+}
+
+const char *
+net_pass_masked(void)
+{
+    static char masked[NET_PASS_MAX + 2];
+
+    for (int i = 0; i < g.pass_len && i < NET_PASS_MAX; i++)
+        masked[i] = '*';
+
+    if (g.pass_len == 0) {
+        masked[0] = '-';
+        masked[1] = '\0';
+    } else {
+        masked[g.pass_len]     = '_';
+        masked[g.pass_len + 1] = '\0';
+    }
+    return masked;
+}
+
+void
+net_tick(void)
+{
+    scan_poll();
+
+    if (now_s() >= g.next_status)
+        status_poll();
+
+    if (!g.scanning && now_s() >= g.next_scan)
+        scan_start();
+}
+
+void
+net_select(int idx)
+{
+    if (idx < 0 || idx >= g.count)
+        return;
+
+    const net_ap *ap = &g.ap[idx];
+
+    if (strcmp(ap->security, "open") == 0)
+        connect_to(ap, "");
+    else
+        pass_request(ap);
+}
+
+void
+net_rescan(void)
+{
+    if (!g.scanning) {
+        snprintf(g.message, sizeof(g.message), "Scanning...");
+        scan_start();
+    }
+}
+
+void
+net_disconnect(void)
+{
+    disconnect_radio();
+}
+
+void
+net_pass_poll(void)
+{
+    if (!g.osk_req)
+        return;
+
+    PlayOSTextEvent ev;
+
+    while (playos_input_poll_text(&ev)) {
+        if (ev.type == PLAYOS_TEXT_EVENT_CHANGED) {
+            snprintf(g.pass, sizeof(g.pass), "%.*s",
+                     (int)sizeof(g.pass) - 1, ev.text);
+            g.pass_len = (int)strlen(g.pass);
+        } else if (ev.type == PLAYOS_TEXT_EVENT_COMMITTED) {
+            snprintf(g.pass, sizeof(g.pass), "%.*s",
+                     (int)sizeof(g.pass) - 1, ev.text);
+            g.pass_len = (int)strlen(g.pass);
+            g.osk_req  = 0;
+            g.kb_open  = 0;
+            if (g.pass_len > 0 && g.count > 0)
+                connect_to(&g.ap[g.cursor], g.pass);
+            else
+                snprintf(g.message, sizeof(g.message), "Empty passphrase");
+        } else {
+            g.osk_req = 0;
+            g.kb_open = 0;
+            snprintf(g.message, sizeof(g.message), "Cancelled");
+        }
+    }
+}

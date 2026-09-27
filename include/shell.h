@@ -274,6 +274,35 @@ int  settings_adjust_brightness(struct playos_shell *s, int delta);
 bool settings_scan_update_bundle(struct playos_shell *s);
 bool settings_install_payload_present(struct playos_shell *s);
 
+/* ── Network logic layer (defined in screen_network.c, Sprint 18 T8) ─────
+ * The LVGL Network panel consumes the same scan/status/connect/OSK logic as
+ * the raylib panel; only the presentation differs. */
+struct net_ap_view {
+    char ssid[64];
+    char security[16];
+    int  dbm;
+};
+
+int  net_ap_count(void);
+void net_ap_get(int i, struct net_ap_view *out);
+int  net_cursor(void);
+void net_cursor_set(int i);
+int  net_scanning(void);
+int  net_have_scanned(void);
+const char *net_state(void);          /* "connected" / "connecting" / "off" */
+const char *net_ssid(void);
+const char *net_ip(void);
+const char *net_lan_ip(void);
+const char *net_message(void);
+int  net_kb_open(void);               /* system OSK is up and owns input */
+const char *net_pass_masked(void);    /* display mask + trailing cursor */
+
+void net_tick(void);                  /* scan poll + status + rescan cadence */
+void net_select(int idx);             /* A: open -> connect, secured -> OSK */
+void net_rescan(void);                /* Y */
+void net_disconnect(void);            /* X */
+void net_pass_poll(void);             /* drain OSK text events (every frame) */
+
 /* S14-T6: recovery menu shown when launched with PLAYOS_RECOVERY=1. */
 void screen_recovery_enter(struct playos_shell *s);
 void screen_recovery_update(struct playos_shell *s);

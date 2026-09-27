@@ -143,6 +143,14 @@ keypad_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         return;
     }
 
+    /* Sprint 18 T8: while the system OSK is up it owns the controller, so
+     * the shell's widgets must not act on the same buttons. */
+    if (screen_network_keyboard_open()) {
+        data->key   = last_key;
+        data->state = LV_INDEV_STATE_RELEASED;
+        return;
+    }
+
     if (shell_input_button_held(s, PLAYOS_BUTTON_DPAD_UP))
         data->key = LV_KEY_PREV;
     else if (shell_input_button_held(s, PLAYOS_BUTTON_DPAD_DOWN))
@@ -173,6 +181,13 @@ ptr_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     int n;
 
     (void)indev;
+
+    /* The OSK overlay owns touch while it is up (it is composited over the
+     * shell, and both read the same evdev stream). */
+    if (screen_network_keyboard_open()) {
+        data->state = LV_INDEV_STATE_RELEASED;
+        return;
+    }
 
     n = playos_input_get_touch_state(pts, PLAYOS_TOUCH_POINT_MAX);
     for (int i = 0; i < n; i++) {
