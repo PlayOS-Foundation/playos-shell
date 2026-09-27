@@ -47,7 +47,7 @@ static const char *g_tab_names[TAB_COUNT] = {
     "Display", "Audio", "Power", "System", "Network", "Input", "Appearance",
 };
 
-#define MAX_ROWS 24
+#define MAX_ROWS 48
 
 /* ── State ─────────────────────────────────────────────────────────────── */
 
@@ -74,7 +74,10 @@ static lv_obj_t   *g_input_lt;
 static lv_obj_t   *g_input_rt;
 
 /* Network-tab widgets (Sprint 18 T8), driven by the screen_network.c logic
- * layer through the net_* API. */
+ * layer through the net_* API. The AP rows are a fixed pool created once —
+ * updates only change labels/visibility, never the object tree (deleting
+ * flex children from a timer callback corrupts LVGL's deferred deletion). */
+#define NET_POOL_ROWS 32
 static lv_timer_t *g_net_timer;
 static lv_obj_t   *g_net_state;
 static lv_obj_t   *g_net_lan;
@@ -84,8 +87,14 @@ static lv_obj_t   *g_net_pass_value;
 static lv_obj_t   *g_net_pass_hint;
 static lv_obj_t   *g_net_list;
 static lv_obj_t   *g_net_message;
+static lv_obj_t   *g_net_status;                 /* Scanning... / No networks */
+static lv_obj_t   *g_net_rows[NET_POOL_ROWS];
+static lv_obj_t   *g_net_row_ssid[NET_POOL_ROWS];
+static lv_obj_t   *g_net_row_sec[NET_POOL_ROWS];
+static lv_obj_t   *g_net_row_bars[NET_POOL_ROWS][4];
 static int         g_net_last_count = -1;
-static int         g_net_rows_built;
+static int         g_net_last_have_scanned = -1;
+static char        g_net_last_status[48];
 
 /* Height of a fraction of the output, so layout stays proportional. */
 static int
@@ -905,90 +914,68 @@ net_disconnect_cb(lv_event_t *e)
         net_disconnect();
 }
 
-/* Rebuild the AP rows inside the list container. Rows are the focusables of
- * the Network tab; the settings group is refilled afterwards. */
+/* Refresh the fixed AP row pool from the net_* state: labels, bar colours and
+ * visibility. Never creates or deletes objects — object-tree churn from a
+ * timer callback is what crashed the original rebuild approach. */
 static void
-net_rebuild_rows(void)
+net_refresh_rows(int refocus)
 {
-    const struct playos_theme_styles *st = ts();
     int count = net_ap_count();
+    int have  = net_have_scanned();
 
-    lv_obj_clean(g_net_list);
+    /* One status label covers Scanning... / No networks / Press Rescan. */
+    if (g_net_status) {
+        const char *txt =
+            count > 0            ? ""
+            : net_scanning() && !have ? "Scanning..."
+            : have                    ? "No networks found"
+                                      : "Press Rescan to scan";
 
-    /* Drop the previous generation from the tab's focusable set. */
-    g_focus_count[TAB_NETWORK] = 0;
+        if (strcmp(g_net_last_status, txt) != 0) {
+            snprintf(g_net_last_status, sizeof(g_net_last_status), "%s", txt);
+            lv_label_set_text(g_net_status, txt);
+        }
+        if (count > 0)
+            lv_obj_add_flag(g_net_status, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_clear_flag(g_net_status, LV_OBJ_FLAG_HIDDEN);
+    }
 
-    if (net_scanning() && !net_have_scanned()) {
-        lv_obj_t *lbl = lv_label_create(g_net_list);
+    for (int i = 0; i < NET_POOL_ROWS; i++) {
+        lv_obj_t *row = g_net_rows[i];
 
-        lv_label_set_text(lbl, "Scanning...");
-        lv_obj_add_style(lbl, st->text_secondary, 0);
-        lv_obj_set_style_text_font(lbl, &lv_font_montserrat_20, 0);
-    } else if (count == 0) {
-        lv_obj_t *lbl = lv_label_create(g_net_list);
+        if (!row)
+            continue;
 
-        lv_label_set_text(lbl, net_have_scanned() ? "No networks found"
-                                                  : "Press Rescan to scan");
-        lv_obj_add_style(lbl, st->text_secondary, 0);
-        lv_obj_set_style_text_font(lbl, &lv_font_montserrat_20, 0);
-    } else {
-        int row_h = sh(0.062f);
+        if (i >= count) {
+            lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
 
-        for (int i = 0; i < count; i++) {
-            struct net_ap_view ap;
+        struct net_ap_view ap;
 
-            net_ap_get(i, &ap);
+        net_ap_get(i, &ap);
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text(g_net_row_ssid[i], ap.ssid);
+        lv_label_set_text(g_net_row_sec[i], ap.security);
 
-            lv_obj_t *row = lv_button_create(g_net_list);
+        int bars = net_bars_for(ap.dbm);
 
-            lv_obj_set_width(row, lv_pct(100));
-            lv_obj_set_height(row, row_h);
-            lv_obj_add_style(row, st->surface, 0);
-            lv_obj_add_style(row, st->focus, LV_PART_MAIN | LV_STATE_FOCUSED);
-            lv_obj_add_event_cb(row, net_row_cb, LV_EVENT_CLICKED,
-                                (void *)(uintptr_t)i);
-            lv_obj_add_event_cb(row, back_key_cb, LV_EVENT_KEY, NULL);
-
-            /* Signal bars first, then the SSID (so long names never sit on
-             * the bars), then security right-aligned. */
-            int bars = net_bars_for(ap.dbm);
-            int bar_w = sh(0.008f);
-            int bar_gap = sh(0.014f);
-
-            for (int b = 0; b < 4; b++) {
-                lv_obj_t *bar = lv_obj_create(row);
-
-                lv_obj_set_size(bar, bar_w, sh(0.015f) + b * sh(0.008f));
-                lv_obj_align(bar, LV_ALIGN_LEFT_MID,
-                             sh(0.02f) + b * bar_gap, sh(0.004f) * (3 - b));
-                lv_obj_set_style_bg_color(bar,
-                                          b < bars
-                                              ? playos_theme_get()->accent
-                                              : playos_theme_get()->panel,
-                                          0);
-                lv_obj_set_style_bg_opa(bar, b < bars ? LV_OPA_COVER
-                                                      : LV_OPA_50, 0);
-                lv_obj_set_style_border_width(bar, 0, 0);
-            }
-
-            lv_obj_t *ssid = lv_label_create(row);
-
-            lv_label_set_text(ssid, ap.ssid);
-            lv_obj_align(ssid, LV_ALIGN_LEFT_MID, sh(0.085f), 0);
-            lv_obj_set_style_text_font(ssid, &lv_font_montserrat_20, 0);
-
-            lv_obj_t *sec = lv_label_create(row);
-
-            lv_label_set_text(sec, ap.security);
-            lv_obj_align(sec, LV_ALIGN_RIGHT_MID, -sh(0.02f), 0);
-            lv_obj_add_style(sec, st->text_secondary, 0);
-            lv_obj_set_style_text_font(sec, &lv_font_montserrat_14, 0);
-
-            reg(TAB_NETWORK, row);
+        for (int b = 0; b < 4; b++) {
+            lv_obj_set_style_bg_color(g_net_row_bars[i][b],
+                                      b < bars ? playos_theme_get()->accent
+                                               : playos_theme_get()->panel, 0);
+            lv_obj_set_style_bg_opa(g_net_row_bars[i][b],
+                                    b < bars ? LV_OPA_COVER : LV_OPA_50, 0);
         }
     }
 
-    g_net_rows_built = 1;
+    if (refocus) {
+        if (count > 0)
+            lv_group_focus_obj(g_net_rows[0]);
+        else
+            lv_group_focus_obj(lv_tabview_get_tab_bar(g_tv));
+    }
 }
 
 static void
@@ -1049,21 +1036,21 @@ net_timer_cb(lv_timer_t *timer)
         }
     }
 
-    /* Rebuild the AP rows when the scan result changes. */
-    if (net_ap_count() != g_net_last_count) {
+    /* Refresh the AP row pool; refill + refocus only when the result set
+     * changed, so the user's focus is never yanked mid-navigation. */
+    if (net_ap_count() != g_net_last_count ||
+        net_have_scanned() != g_net_last_have_scanned) {
         g_net_last_count = net_ap_count();
-        net_rebuild_rows();
+        g_net_last_have_scanned = net_have_scanned();
 
         if (active_tab() == TAB_NETWORK) {
             refill_group();
-
-            if (net_ap_count() > 0) {
-                lv_obj_t *first = g_focusables[TAB_NETWORK][0];
-
-                if (first)
-                    lv_group_focus_obj(first);
-            }
+            net_refresh_rows(true);
+        } else {
+            net_refresh_rows(false);
         }
+    } else {
+        net_refresh_rows(false);
     }
 
     if (g_net_message) {
@@ -1185,14 +1172,64 @@ build_network_tab(lv_obj_t *page)
     lv_obj_add_style(hint, st->text_secondary, 0);
     lv_obj_set_style_text_font(hint, &lv_font_montserrat_14, 0);
 
-    /* Initial rows + focusable registration. */
-    g_net_last_count = -1;
-    net_rebuild_rows();
+    /* ── Fixed AP row pool (created once; the timer only updates them) ── */
+    int row_h = sh(0.062f);
 
-    /* The action buttons are focusables too; the AP rows come first so the
-     * initial focus lands on the first network. */
+    g_net_status = lv_label_create(g_net_list);
+
+    lv_label_set_text(g_net_status, "");
+    lv_obj_add_style(g_net_status, st->text_secondary, 0);
+    lv_obj_set_style_text_font(g_net_status, &lv_font_montserrat_20, 0);
+    lv_obj_add_flag(g_net_status, LV_OBJ_FLAG_HIDDEN);
+    g_net_last_status[0] = '\0';
+
+    for (int i = 0; i < NET_POOL_ROWS; i++) {
+        lv_obj_t *row = lv_button_create(g_net_list);
+
+        lv_obj_set_size(row, lv_pct(100), row_h);
+        lv_obj_add_style(row, st->surface, 0);
+        lv_obj_add_style(row, st->focus, LV_PART_MAIN | LV_STATE_FOCUSED);
+        lv_obj_add_event_cb(row, net_row_cb, LV_EVENT_CLICKED,
+                            (void *)(uintptr_t)i);
+        lv_obj_add_event_cb(row, back_key_cb, LV_EVENT_KEY, NULL);
+        lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
+
+        for (int b = 0; b < 4; b++) {
+            lv_obj_t *bar = lv_obj_create(row);
+
+            lv_obj_set_size(bar, sh(0.008f), sh(0.015f) + b * sh(0.008f));
+            lv_obj_align(bar, LV_ALIGN_LEFT_MID,
+                         sh(0.02f) + b * sh(0.014f), sh(0.004f) * (3 - b));
+            lv_obj_set_style_bg_color(bar, playos_theme_get()->panel, 0);
+            lv_obj_set_style_bg_opa(bar, LV_OPA_50, 0);
+            lv_obj_set_style_border_width(bar, 0, 0);
+            g_net_row_bars[i][b] = bar;
+        }
+
+        g_net_row_ssid[i] = lv_label_create(row);
+
+        lv_label_set_text(g_net_row_ssid[i], "");
+        lv_obj_align(g_net_row_ssid[i], LV_ALIGN_LEFT_MID, sh(0.085f), 0);
+        lv_obj_set_style_text_font(g_net_row_ssid[i], &lv_font_montserrat_20, 0);
+
+        g_net_row_sec[i] = lv_label_create(row);
+
+        lv_label_set_text(g_net_row_sec[i], "");
+        lv_obj_align(g_net_row_sec[i], LV_ALIGN_RIGHT_MID, -sh(0.02f), 0);
+        lv_obj_add_style(g_net_row_sec[i], st->text_secondary, 0);
+        lv_obj_set_style_text_font(g_net_row_sec[i], &lv_font_montserrat_14, 0);
+
+        g_net_rows[i] = row;
+        reg(TAB_NETWORK, row);
+    }
+
+    /* Action buttons are focusables too (after the pool rows). */
     reg(TAB_NETWORK, rescan);
     reg(TAB_NETWORK, disc);
+
+    g_net_last_count = -1;
+    g_net_last_have_scanned = -1;
+    net_refresh_rows(false);
 
     if (!g_net_timer)
         g_net_timer = lv_timer_create(net_timer_cb, 200, NULL);
