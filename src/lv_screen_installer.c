@@ -507,6 +507,7 @@ lv_screen_installer_create(struct playos_shell *s, lv_group_t *group)
     g_s = s;
     g_group = group;
     g_hold_start = 0.0;
+    g_hold_bar = NULL;   /* re-entry: the old bar was freed with the screen */
     g_last_stage = -1;
     g_last_confirm = -1;
 

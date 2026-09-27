@@ -1320,6 +1320,27 @@ lv_screen_settings_create(struct playos_shell *s, lv_group_t *group)
     g_s = s;
     g_group = group;
 
+    /* Re-entry: pause the per-tab timers and drop every widget pointer from
+     * the previous visit. lv_obj_clean() has already freed those widgets, so
+     * a running timer with a stale pointer is a use-after-free. */
+    if (g_input_timer)
+        lv_timer_pause(g_input_timer);
+    if (g_net_timer)
+        lv_timer_pause(g_net_timer);
+    g_net_state      = NULL;
+    g_net_lan        = NULL;
+    g_net_ip         = NULL;
+    g_net_pass_label = NULL;
+    g_net_pass_value = NULL;
+    g_net_pass_hint  = NULL;
+    g_net_list       = NULL;
+    g_net_message    = NULL;
+    g_net_status     = NULL;
+    g_input_raw      = NULL;
+    g_input_mask     = NULL;
+    g_input_lt       = NULL;
+    g_input_rt       = NULL;
+
     for (int i = 0; i < TAB_COUNT; i++) {
         g_page_built[i] = 0;
         g_focus_count[i] = 0;
