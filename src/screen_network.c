@@ -55,23 +55,17 @@ static struct {
     int    have_scanned;
     double next_scan;
 
-    /* keyboard state: letters vs digits/symbols, caps-lock, password visible */
-    int    kb_sym;
-    int    kb_caps;
-    int    kb_show;
-
     /* link state, polled from NetworkStatus */
     char   state[24];
     char   ssid[NET_SSID_MAX];
     char   ip[64];
     double next_status;
 
-    /* passphrase keyboard */
+    /* passphrase entry (Sprint 17: the system OSK owns the keyboard) */
     int    kb_open;
+    int    osk_req;             /* a text request is in flight */
     char   pass[NET_PASS_MAX + 1];
     int    pass_len;
-    int    kb_row;
-    int    kb_col;
 
     char   message[96];
 
@@ -372,45 +366,34 @@ static void disconnect_radio(void)
 #endif
 }
 
-/* ── passphrase keyboard ──────────────────────────────────────────────── */
+/* ── passphrase entry (Sprint 17: the system OSK) ─────────────────────── */
 
-/* Two layouts, switched at runtime with R1: letters, and digits/symbols. Both
- * are three 10-key rows so the cell width is the same in either mode. */
-static const char *const KB_LAYOUTS[2][3] = {
-    { "qwertyuiop", "asdfghjkl-", "zxcvbnm_. " },
-    { "1234567890", "!@#$%^&*()", "-_+=:;,.? " },
-};
-#define KB_NROWS 3
-/* The active layout; g.kb_sym picks the second one. */
-#define KB_ROWS (KB_LAYOUTS[g.kb_sym])
-
-static void kb_reset(void)
+/* The shell no longer draws its own keyboard. It asks the compositor for the
+ * system on-screen keyboard — rendered by the overlay, so an untrusted game
+ * cannot present a fake one — and mirrors the text it returns into its field.
+ * While the request is in flight the OSK owns the controller, so the shell
+ * suspends its own input handling (see screen_network_update). */
+static void pass_request(const net_ap *ap)
 {
+    PlayOSTextRequest req;
+
     g.pass_len = 0;
-    g.pass[0] = '\0';
-    g.kb_row = 0;
-    g.kb_col = 0;
-    g.kb_caps = 0;
-    g.kb_sym = 0;
-    g.kb_show = 0;
-}
+    g.pass[0]  = '\0';
+    g.kb_open  = 1;
 
-static void kb_type(char c)
-{
-    /* CAPS-LOCK applies to letters, and only in the letters layout. */
-    if (g.kb_caps && !g.kb_sym && c >= 'a' && c <= 'z')
-        c = (char)(c - 'a' + 'A');
+    req.prompt  = ap->ssid;
+    req.max_len = NET_PASS_MAX;
+    req.masked  = 1;
 
-    if (g.pass_len < NET_PASS_MAX) {
-        g.pass[g.pass_len++] = c;
-        g.pass[g.pass_len] = '\0';
+    g.osk_req = (playos_input_request_text(&req) == 0);
+    if (g.osk_req) {
+        snprintf(g.message, sizeof(g.message), "Passphrase for %.40s",
+                 ap->ssid);
+    } else {
+        g.kb_open = 0;
+        snprintf(g.message, sizeof(g.message),
+                 "On-screen keyboard unavailable");
     }
-}
-
-static void kb_delete(void)
-{
-    if (g.pass_len > 0)
-        g.pass[--g.pass_len] = '\0';
 }
 
 /* ── public API ───────────────────────────────────────────────────────── */
@@ -426,6 +409,35 @@ void screen_network_enter(struct playos_shell *s)
 
 void screen_network_update(struct playos_shell *s)
 {
+    /* Sprint 17: while the system OSK is up it owns the controller, so the
+     * shell suspends its own input handling and only mirrors the text the OSK
+     * returns. The compositor raised the overlay over this shell screen. */
+    if (g.osk_req) {
+        PlayOSTextEvent ev;
+
+        while (playos_input_poll_text(&ev)) {
+            if (ev.type == PLAYOS_TEXT_EVENT_CHANGED) {
+                snprintf(g.pass, sizeof(g.pass), "%.*s", (int)sizeof(g.pass) - 1, ev.text);
+                g.pass_len = (int)strlen(g.pass);
+            } else if (ev.type == PLAYOS_TEXT_EVENT_COMMITTED) {
+                snprintf(g.pass, sizeof(g.pass), "%.*s", (int)sizeof(g.pass) - 1, ev.text);
+                g.pass_len = (int)strlen(g.pass);
+                g.osk_req  = 0;
+                g.kb_open  = 0;
+                if (g.pass_len > 0 && g.count > 0)
+                    connect_to(&g.ap[g.cursor], g.pass);
+                else
+                    snprintf(g.message, sizeof(g.message), "Empty passphrase");
+            } else {
+                g.osk_req = 0;
+                g.kb_open = 0;
+                snprintf(g.message, sizeof(g.message), "Cancelled");
+            }
+        }
+
+        return;
+    }
+
     scan_poll();
 
     if (now_s() >= g.next_status)
@@ -433,61 +445,6 @@ void screen_network_update(struct playos_shell *s)
 
     if (!g.scanning && now_s() >= g.next_scan)
         scan_start();
-
-    if (g.kb_open) {
-        /* Rows 0..KB_NROWS-1 are the character grid; row KB_NROWS is a control
-         * row (CAPS, 123/ABC, SPACE, DEL, SHOW/HIDE). Deliberately NOT on the
-         * shoulder buttons: L1/R1 already belong to the settings screen. */
-        const int ctrl_row = KB_NROWS;
-        int row_len = (g.kb_row == ctrl_row) ? 5
-                                             : (int)strlen(KB_ROWS[g.kb_row]);
-
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-            g.kb_row = (g.kb_row > 0) ? g.kb_row - 1 : ctrl_row;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
-            g.kb_row = (g.kb_row < ctrl_row) ? g.kb_row + 1 : 0;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
-            g.kb_col = (g.kb_col > 0) ? g.kb_col - 1 : row_len - 1;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
-            g.kb_col = (g.kb_col + 1) % row_len;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            if (g.kb_row == ctrl_row) {
-                switch (g.kb_col) {
-                case 0:  g.kb_caps = !g.kb_caps; break;
-                case 1:  g.kb_sym = !g.kb_sym;   break;
-                case 2:  kb_type(' ');           break;
-                case 3:  kb_delete();            break;
-                default: g.kb_show = !g.kb_show; break;
-                }
-            } else {
-                kb_type(KB_ROWS[g.kb_row][g.kb_col]);
-            }
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            kb_delete();
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST)) {
-            g.kb_open = 0;
-            snprintf(g.message, sizeof(g.message), "Cancelled");
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH) ||
-                   shell_input_button_pressed(s, PLAYOS_BUTTON_START)) {
-            if (g.pass_len > 0 && g.count > 0) {
-                g.kb_open = 0;
-                connect_to(&g.ap[g.cursor], g.pass);
-            } else {
-                snprintf(g.message, sizeof(g.message),
-                         "Enter a passphrase first");
-            }
-        }
-
-        /* The row may have changed shape; keep the column inside it. Five keys
-         * on the control row, so SHOW/HIDE (the last one) stays reachable. */
-        int cols = (g.kb_row == ctrl_row) ? 5 : (int)strlen(KB_ROWS[g.kb_row]);
-        if (g.kb_col >= cols)
-            g.kb_col = cols - 1;
-        if (g.kb_col < 0)
-            g.kb_col = 0;
-
-        return;
-    }
 
     /* List navigation. */
     if (g.count > 0) {
@@ -502,10 +459,7 @@ void screen_network_update(struct playos_shell *s)
             if (strcmp(ap->security, "open") == 0) {
                 connect_to(ap, "");
             } else {
-                kb_reset();
-                g.kb_open = 1;
-                snprintf(g.message, sizeof(g.message),
-                         "Passphrase for %.40s", ap->ssid);
+                pass_request(ap);
             }
         }
     }
@@ -591,7 +545,7 @@ void screen_network_draw(struct playos_shell *s, float x, float *y,
          * where typing goes, and a lone dash means nothing typed yet. */
         char masked[NET_PASS_MAX + 2];
         for (int i = 0; i < g.pass_len; i++)
-            masked[i] = g.kb_show ? g.pass[i] : '*';
+            masked[i] = '*';
 
         if (g.pass_len == 0) {
             masked[0] = '-';
@@ -609,83 +563,14 @@ void screen_network_draw(struct playos_shell *s, float x, float *y,
                          *y, txt, 0.95f, 0.95f, 0.6f, 1.0f);
         *y += row_h * 1.2f;
 
-        /* Spread the keys across the content width. Sizing them from the glyph
-         * width left the whole keyboard ~165px wide on a 1920px screen — about
-         * 8% of it, and the smallest text on the display. Key height follows
-         * the width, capped by the height left below the passphrase line. */
-        float cell = (((float)s->output_width - 2.0f * x) * 0.94f) / 10.2f;
-        float kb_rh = cell * 1.15f;
-
-        /* Character rows plus one control row. Two rows are reserved below for
-         * the button hints, so nothing is drawn past the viewport bottom — the
-         * hint line used to be cut off mid-glyph. */
-        const int kb_rows_total = KB_NROWS + 1;
-        float kb_avail = content_bottom - *y - row_h * 2.0f;
-        if (kb_avail > 0.0f && kb_avail / (float)kb_rows_total < kb_rh)
-            kb_rh = kb_avail / (float)kb_rows_total;
-        if (kb_rh < txt * 3.5f)
-            kb_rh = txt * 3.5f;
-
-        /* One text size for the whole panel, as everywhere else in Settings. */
-        float kb_scale = txt;
-
-        for (int r = 0; r < KB_NROWS; r++) {
-            const char *row = KB_ROWS[r];
-            float cx = x;
-
-            for (int c = 0; row[c]; c++) {
-                if (r == g.kb_row && c == g.kb_col)
-                    render_draw_rect(cx, *y, cell, kb_rh,
-                                     0.20f, 0.45f, 0.85f, 0.85f);
-
-                char ch[2] = { row[c], '\0' };
-                /* Show what caps-lock will actually type. */
-                if (g.kb_caps && !g.kb_sym && ch[0] >= 'a' && ch[0] <= 'z')
-                    ch[0] = (char)(ch[0] - 'a' + 'A');
-
-                render_draw_text(ch,
-                                 cx + (cell - render_text_width(ch, kb_scale)) * 0.5f,
-                                 *y + (kb_rh - kb_scale * 7.0f) * 0.5f,
-                                 kb_scale, 0.95f, 0.95f, 0.95f, 1.0f);
-                cx += cell * 1.02f;
-            }
-            *y += kb_rh * 1.12f;
-        }
-
-        /* Control row: CAPS, letters<->digits, SPACE, DEL, SHOW/HIDE. On the
-         * grid rather than on a shoulder button, which the settings screen
-         * already uses. */
-        {
-            const char *labels[5];
-            labels[0] = g.kb_caps ? "CAPS*" : "caps";
-            labels[1] = g.kb_sym ? "abc" : "123";
-            labels[2] = "SPACE";
-            labels[3] = "DEL";
-            labels[4] = g.kb_show ? "HIDE" : "SHOW";
-
-            float ccell = (((float)s->output_width - 2.0f * x) * 0.94f) / 5.10f;
-            float cx = x;
-
-            for (int c = 0; c < 5; c++) {
-                if (g.kb_row == KB_NROWS && c == g.kb_col)
-                    render_draw_rect(cx, *y, ccell, kb_rh,
-                                     0.20f, 0.45f, 0.85f, 0.85f);
-                else if ((c == 0 && g.kb_caps) || (c == 4 && g.kb_show))
-                    render_draw_rect(cx, *y, ccell, kb_rh,
-                                     0.85f, 0.45f, 0.15f, 0.85f);
-
-                render_draw_text(labels[c],
-                                 cx + (ccell - render_text_width(labels[c], kb_scale)) * 0.5f,
-                                 *y + (kb_rh - kb_scale * 7.0f) * 0.5f,
-                                 kb_scale, 0.95f, 0.95f, 0.95f, 1.0f);
-                cx += ccell * 1.02f;
-            }
-            *y += kb_rh * 1.12f;
-        }
-
-        *y += txt * 2.0f;
-        render_draw_text("A select   B delete   X cancel   Y connect",
-                         x, *y, small, 0.55f, 0.55f, 0.65f, 1.0f);
+        /* Sprint 17: the keyboard is the overlay's system OSK, not a shell
+         * widget (an untrusted game cannot fake it, and one keyboard serves the
+         * shell and games). This field mirrors what the OSK returns. */
+        render_draw_text("Use the on-screen keyboard (touch or d-pad)",
+                         x, *y, small, 0.75f, 0.75f, 0.85f, 1.0f);
+        *y += row_h * 2.0f;
+        render_draw_text("Done commits   B cancels", x, *y, small,
+                         0.55f, 0.55f, 0.65f, 1.0f);
         *y += row_h;
         return;
     }
