@@ -33,6 +33,7 @@
 #include <stdlib.h>
 
 #include "shell.h"
+#include "theme.h"
 #include "playos/playos_input.h"
 #include "playos/playos_logging.h"
 
@@ -218,16 +219,15 @@ placeholder_btn_cb(lv_event_t *e)
 static void
 build_placeholder(void)
 {
+    const struct playos_theme_styles *ts = playos_theme_styles();
     lv_obj_t *scr = lv_screen_active();
     char      line[96];
 
-    lv_obj_set_style_bg_color(scr, lv_color_hex(0x0B0B0F), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_add_style(scr, ts->screen, 0);
 
     lv_obj_t *title = lv_label_create(scr);
 
-    lv_label_set_text(title, "PlayOS shell - LVGL (Sprint 18 T2)");
-    lv_obj_set_style_text_color(title, lv_color_hex(0xEDF2FF), LV_PART_MAIN);
+    lv_label_set_text(title, "PlayOS shell - LVGL (Sprint 18)");
     lv_obj_set_style_text_font(title, &lv_font_montserrat_28, LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 24);
 
@@ -236,7 +236,7 @@ build_placeholder(void)
     snprintf(line, sizeof(line), "screen \"%s\" not converted yet",
              screen_name(g.screen));
     lv_label_set_text(sub, line);
-    lv_obj_set_style_text_color(sub, lv_color_hex(0x8FA0C0), LV_PART_MAIN);
+    lv_obj_add_style(sub, ts->text_secondary, 0);
     lv_obj_align(sub, LV_ALIGN_TOP_MID, 0, 64);
 
     /* A focusable row: proves the keypad indev, the group and gridnav. */
@@ -247,8 +247,7 @@ build_placeholder(void)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_bg_color(row, lv_color_hex(0x14141B), LV_PART_MAIN);
-    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_add_style(row, ts->surface, 0);
 
     lv_group_remove_all_objs(g.group);
 
@@ -257,10 +256,8 @@ build_placeholder(void)
         lv_obj_t *lbl = lv_label_create(btn);
 
         lv_label_set_text_fmt(lbl, "Item %d", i + 1);
-        lv_obj_set_style_bg_color(btn, lv_color_hex(0x3E6FA8), LV_PART_MAIN);
-        lv_obj_set_style_border_width(btn, 4, LV_PART_MAIN | LV_STATE_FOCUSED);
-        lv_obj_set_style_border_color(btn, lv_color_hex(0xE8B45A),
-                                      LV_PART_MAIN | LV_STATE_FOCUSED);
+        lv_obj_add_style(btn, ts->button, 0);
+        lv_obj_add_style(btn, ts->focus, LV_PART_MAIN | LV_STATE_FOCUSED);
         lv_obj_add_event_cb(btn, placeholder_btn_cb, LV_EVENT_CLICKED, NULL);
         lv_group_add_obj(g.group, btn);
         if (i == 0)
@@ -297,6 +294,10 @@ shell_lvgl_init(struct playos_shell *shell, int width, int height)
     g.h     = height;
 
     lv_init();
+
+    /* Sprint 18 T3: load /data/config/theme (blue default) and build the
+     * shared styles before any screen tree is constructed. */
+    playos_theme_init();
 
     Image img = GenImageColor(g.w, g.h, BLANK);
 
