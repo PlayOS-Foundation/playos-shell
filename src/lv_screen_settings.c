@@ -1251,6 +1251,29 @@ tab_changed_cb(lv_event_t *e)
     refill_group();
 }
 
+/* Shoulder-button tab switching (the raylib Settings used L1/R1 for tabs).
+ * dir is -1 (L1) or +1 (R1); wraps around the strip. lv_tabview_set_active()
+ * does not emit VALUE_CHANGED, so run the same side effects manually. */
+void
+lv_screen_settings_shoulder(int dir)
+{
+    if (!g_tv || !g_s)
+        return;
+
+    int tab = lv_tabview_get_tab_active(g_tv);
+    int next = tab + dir;
+
+    if (next < 0)
+        next = TAB_COUNT - 1;
+    if (next >= TAB_COUNT)
+        next = 0;
+    if (next == tab)
+        return;
+
+    lv_tabview_set_active(g_tv, (uint32_t)next, LV_ANIM_OFF);
+    tab_changed_cb(NULL);
+}
+
 void
 lv_screen_settings_create(struct playos_shell *s, lv_group_t *group)
 {

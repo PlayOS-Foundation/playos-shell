@@ -389,6 +389,15 @@ shell_lvgl_frame(struct playos_shell *shell, float dt_seconds)
     g.shell = shell;
     ensure_screen();
 
+    /* Sprint 18: shoulder buttons — the raylib Settings switched tabs with
+     * L1/R1; keep that muscle memory on the LVGL tabview. */
+    if (g.screen == SCREEN_SETTINGS && !screen_network_keyboard_open()) {
+        if (shell_input_button_pressed(shell, PLAYOS_BUTTON_L1))
+            lv_screen_settings_shoulder(-1);
+        else if (shell_input_button_pressed(shell, PLAYOS_BUTTON_R1))
+            lv_screen_settings_shoulder(+1);
+    }
+
     lv_tick_inc((uint32_t)(dt_seconds * 1000.0f));
 
     g.flushed_this_frame = 0;

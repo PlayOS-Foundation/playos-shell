@@ -23,6 +23,9 @@ void lv_screen_home_create(struct playos_shell *s, lv_group_t *group);
 /* Sprint 18 T5: Settings — themed tabview + the Appearance tab. */
 void lv_screen_settings_create(struct playos_shell *s, lv_group_t *group);
 
+/* Shoulder-button tab switching: dir is -1 (L1) or +1 (R1), wraps. */
+void lv_screen_settings_shoulder(int dir);
+
 /* Sprint 18 T6: Library — scrolling game list with PNG icons. */
 void lv_screen_library_create(struct playos_shell *s, lv_group_t *group);
 
