@@ -1063,6 +1063,12 @@ main(int argc, char *argv[])
             }
         }
 
+        /* Pump LVGL every iteration so its indevs sample the gamepad at the
+         * full loop rate. The idle policy below may still defer presenting,
+         * but input/timers must never run at the ~8 fps idle draw pace. */
+        if (!s->is_suspended && shell_lvgl_enabled())
+            shell_lvgl_frame(s);
+
         /* Draw current screen — skip while suspended/backgrounded.
          *
          * S14 P4: redraw only when something can have changed; idle, settle at
@@ -1109,11 +1115,9 @@ main(int argc, char *argv[])
                 shell_status_refresh(s);
 
                 if (shell_lvgl_enabled()) {
-                    /* The LVGL shell draws the current screen itself (converted
-                     * screens, or the placeholder for not-yet-converted ones).
-                     * Its status chrome and toasts arrive with each converted
-                     * screen; until then the placeholder owns the frame. */
-                    shell_lvgl_frame(s, GetFrameTime());
+                    /* The pump above already rendered into the texture; the
+                     * draw branch just presents it. */
+                    shell_lvgl_draw();
                 } else {
                     switch (s->current_screen) {
                     case SCREEN_HOME:        screen_home_draw(s);        break;

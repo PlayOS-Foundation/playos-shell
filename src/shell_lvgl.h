@@ -21,9 +21,14 @@ struct playos_shell;
  * Safe to call when disabled. */
 void shell_lvgl_init(struct playos_shell *shell, int width, int height);
 
-/* Pumps LVGL (tick + timers), renders its texture and updates the full-rate
- * hint. Call once per frame while the LVGL shell is active. */
-void shell_lvgl_frame(struct playos_shell *shell, float dt_seconds);
+/* Pumps LVGL (tick + timers + indev reads) at the shell loop rate so input
+ * stays responsive even while the idle policy defers presenting. Computes its
+ * own dt from CLOCK_MONOTONIC — raylib's GetFrameTime() freezes when frames
+ * are skipped. */
+void shell_lvgl_frame(struct playos_shell *shell);
+
+/* Presents the LVGL texture through raylib (one textured quad). */
+void shell_lvgl_draw(void);
 
 /* S14 P4 idle policy: 1 while LVGL has pending work (a flush happened last
  * frame or animations are running), so animated LVGL UI runs at full rate

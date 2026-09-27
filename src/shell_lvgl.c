@@ -32,6 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <time.h>
 
 #include "src/libs/fsdrv/lv_fsdrv.h"
 
@@ -128,14 +129,15 @@ flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 
 /* ── Input indevs ───────────────────────────────────────────────────────── */
 
-/* One key per poll, sampled from *held* state. LVGL's keypad device wants a
- * level (PRESSED while the button is down), not the shell's one-frame
- * pressed() edge — sampling an edge from LVGL's periodic read drops taps
- * (Sprint 22, verified on device). */
+/* One key per poll. Held buttons are reported as levels (LVGL repeats them
+ * while held); taps that arrive and vanish between LVGL polls are latched and
+ * delivered as a one-shot press + release pair, so quick taps are never lost. */
 static void
 keypad_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     static uint32_t last_key;
+    static uint32_t pending_key;   /* edge-latched tap */
+    static int      pending_done;  /* latched press was delivered */
     struct playos_shell *s = g.shell;
 
     (void)indev;
@@ -154,26 +156,61 @@ keypad_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         return;
     }
 
+    uint32_t key = 0;
+
     if (shell_input_button_held(s, PLAYOS_BUTTON_DPAD_UP))
-        data->key = LV_KEY_PREV;
+        key = LV_KEY_PREV;
     else if (shell_input_button_held(s, PLAYOS_BUTTON_DPAD_DOWN))
-        data->key = LV_KEY_NEXT;
+        key = LV_KEY_NEXT;
     else if (shell_input_button_held(s, PLAYOS_BUTTON_DPAD_LEFT))
-        data->key = LV_KEY_LEFT;
+        key = LV_KEY_LEFT;
     else if (shell_input_button_held(s, PLAYOS_BUTTON_DPAD_RIGHT))
-        data->key = LV_KEY_RIGHT;
+        key = LV_KEY_RIGHT;
     else if (shell_input_button_held(s, PLAYOS_BUTTON_SOUTH))
-        data->key = LV_KEY_ENTER;    /* A */
+        key = LV_KEY_ENTER;    /* A */
     else if (shell_input_button_held(s, PLAYOS_BUTTON_EAST))
-        data->key = LV_KEY_ESC;      /* B */
-    else {
-        data->key   = last_key;      /* LVGL needs the released key for the edge */
-        data->state = LV_INDEV_STATE_RELEASED;
+        key = LV_KEY_ESC;      /* B */
+
+    if (key != 0) {
+        last_key    = key;
+        pending_key = 0;
+        data->key   = key;
+        data->state = LV_INDEV_STATE_PRESSED;
         return;
     }
 
-    last_key    = data->key;
-    data->state = LV_INDEV_STATE_PRESSED;
+    /* Latch a fresh edge so a tap shorter than the idle interval still
+     * reaches LVGL as press + release across two consecutive pumps. */
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP))
+        pending_key = LV_KEY_PREV;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN))
+        pending_key = LV_KEY_NEXT;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT))
+        pending_key = LV_KEY_LEFT;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT))
+        pending_key = LV_KEY_RIGHT;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH))
+        pending_key = LV_KEY_ENTER;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST))
+        pending_key = LV_KEY_ESC;
+
+    if (pending_key != 0) {
+        if (!pending_done) {
+            last_key     = pending_key;
+            data->key    = pending_key;
+            data->state  = LV_INDEV_STATE_PRESSED;
+            pending_done = 1;
+        } else {
+            data->key    = pending_key;
+            data->state  = LV_INDEV_STATE_RELEASED;
+            pending_key  = 0;
+            pending_done = 0;
+        }
+        return;
+    }
+
+    data->key   = last_key;      /* LVGL needs the released key for the edge */
+    data->state = LV_INDEV_STATE_RELEASED;
 }
 
 /* Touch from libplayos (evdev), normalised 0..1, scaled to the display. */
@@ -412,10 +449,27 @@ shell_lvgl_init(struct playos_shell *shell, int width, int height)
 }
 
 void
-shell_lvgl_frame(struct playos_shell *shell, float dt_seconds)
+shell_lvgl_frame(struct playos_shell *shell)
 {
+    static struct timespec last_pump;
+    struct timespec now;
+    float dt_seconds = 0.0f;
+
     if (!g.inited)
         return;
+
+    /* raylib's GetFrameTime() freezes while the idle policy skips
+     * EndDrawing(), so tick LVGL from the wall clock instead. */
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (last_pump.tv_sec || last_pump.tv_nsec) {
+        dt_seconds = (float)(now.tv_sec - last_pump.tv_sec) +
+                     (float)(now.tv_nsec - last_pump.tv_nsec) / 1e9f;
+        if (dt_seconds < 0.0f)
+            dt_seconds = 0.0f;
+        if (dt_seconds > 0.25f)   /* clamp a suspend/long stall */
+            dt_seconds = 0.25f;
+    }
+    last_pump = now;
 
     g.shell = shell;
     ensure_screen();
@@ -433,8 +487,6 @@ shell_lvgl_frame(struct playos_shell *shell, float dt_seconds)
 
     g.flushed_this_frame = 0;
     lv_timer_handler();
-
-    DrawTexture(g.tex, 0, 0, WHITE);
 
     /* Animations run inside lv_timer_handler, so ask *after* the pump. */
     g.wants_full_rate = g.flushed_this_frame || lv_anim_count_running() > 0;
@@ -461,6 +513,13 @@ shell_lvgl_frame(struct playos_shell *shell, float dt_seconds)
     }
 }
 
+void
+shell_lvgl_draw(void)
+{
+    if (g.inited)
+        DrawTexture(g.tex, 0, 0, WHITE);
+}
+
 int
 shell_lvgl_needs_full_rate(void)
 {
@@ -485,10 +544,11 @@ void shell_lvgl_init(struct playos_shell *shell, int width, int height)
 {
     (void)shell; (void)width; (void)height;
 }
-void shell_lvgl_frame(struct playos_shell *shell, float dt_seconds)
+void shell_lvgl_frame(struct playos_shell *shell)
 {
-    (void)shell; (void)dt_seconds;
+    (void)shell;
 }
+void shell_lvgl_draw(void) { }
 int  shell_lvgl_needs_full_rate(void) { return 0; }
 void shell_lvgl_shutdown(void) { }
 
