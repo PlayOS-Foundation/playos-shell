@@ -79,6 +79,7 @@ typedef struct {
     struct wl_egl_window    *egl_window;
     struct playos_manager_v1 *playos_manager;
     struct playos_overlay_v1  *playos_overlay;
+    struct playos_text_v1     *playos_text;   // text-entry (OSK) transport, S17
 
     EGLDisplay egl_display;
     EGLSurface egl_surface;
@@ -115,6 +116,90 @@ static int  playos_wayland_connect(void);                      // Connect to Way
 // Static helpers
 //----------------------------------------------------------------------------------
 
+//----------------------------------------------------------------------------------
+// Text entry / OSK transport (Sprint 17, ADR-0013)
+//----------------------------------------------------------------------------------
+// libplayos exposes playos_input_request_text()/poll_text() and reaches this
+// transport through weak hooks (defined strong, below). The events arrive on
+// this same Wayland connection and default queue that the frame pump already
+// dispatches, so no second connection or read loop is needed.
+//
+// raylib builds with C_VISIBILITY_PRESET hidden, so the hooks must be marked
+// default-visibility or libplayos's weak reference stays NULL (no text entry).
+#if defined(__GNUC__)
+    #define PLAYOS_PLATFORM_HOOK __attribute__((visibility("default")))
+#else
+    #define PLAYOS_PLATFORM_HOOK
+#endif
+
+#define PLAYOS_TEXT_QCAP 16
+
+static PlayOSTextEvent text_events[PLAYOS_TEXT_QCAP];
+static unsigned text_events_head = 0;   // push index
+static unsigned text_events_tail = 0;   // pop index
+
+static void
+text_events_reset(void)
+{
+    text_events_head = 0;
+    text_events_tail = 0;
+}
+
+static void
+text_events_push(PlayOSTextEventType type, const char *text)
+{
+    unsigned next = (text_events_head + 1u) % PLAYOS_TEXT_QCAP;
+    if (next == text_events_tail)
+        return;   // full: drop (the queue drains every frame)
+
+    PlayOSTextEvent *ev = &text_events[text_events_head];
+    memset(ev, 0, sizeof(*ev));
+    ev->type = type;
+    if (text != NULL)
+        strncpy(ev->text, text, sizeof(ev->text) - 1);
+
+    text_events_head = next;
+}
+
+static int
+text_events_pop(PlayOSTextEvent *out)
+{
+    if (text_events_tail == text_events_head)
+        return 0;
+
+    *out = text_events[text_events_tail];
+    text_events_tail = (text_events_tail + 1u) % PLAYOS_TEXT_QCAP;
+    return 1;
+}
+
+static void
+text_handle_changed(void *data, struct playos_text_v1 *proxy, const char *text)
+{
+    (void)data; (void)proxy;
+    text_events_push(PLAYOS_TEXT_EVENT_CHANGED, text);
+}
+
+static void
+text_handle_committed(void *data, struct playos_text_v1 *proxy, const char *text)
+{
+    (void)data; (void)proxy;
+    text_events_push(PLAYOS_TEXT_EVENT_COMMITTED, text);
+}
+
+static void
+text_handle_cancelled(void *data, struct playos_text_v1 *proxy)
+{
+    (void)data; (void)proxy;
+    text_events_push(PLAYOS_TEXT_EVENT_CANCELLED, NULL);
+}
+
+// Every member must be set: libwayland aborts on a NULL listener slot.
+static const struct playos_text_v1_listener text_listener = {
+    .changed   = text_handle_changed,
+    .committed = text_handle_committed,
+    .cancelled = text_handle_cancelled,
+};
+
 // Registry listener: bind Wayland globals used by the shell.
 static void
 registry_handle_global(void *data, struct wl_registry *registry,
@@ -133,7 +218,11 @@ registry_handle_global(void *data, struct wl_registry *registry,
                                                    &playos_manager_v1_interface, 1);
     } else if (strcmp(interface, playos_overlay_v1_interface.name) == 0) {
         platform.playos_overlay = wl_registry_bind(registry, name,
-                                                   &playos_overlay_v1_interface, 1);
+                                                   &playos_overlay_v1_interface, 2);
+    } else if (strcmp(interface, playos_text_v1_interface.name) == 0) {
+        platform.playos_text = wl_registry_bind(registry, name,
+                                                &playos_text_v1_interface, 1);
+        playos_text_v1_add_listener(platform.playos_text, &text_listener, NULL);
     }
 }
 
@@ -764,6 +853,50 @@ RLAPI int platform_playos_preconnect(void)
 }
 
 //----------------------------------------------------------------------------------
+// Text-entry transport hooks
+//----------------------------------------------------------------------------------
+// Strong definitions that satisfy libplayos's weak references. Marked with
+// default visibility because raylib is built with C_VISIBILITY_PRESET hidden.
+
+PLAYOS_PLATFORM_HOOK int playos__platform_text_supported(void)
+{
+    return platform.playos_text != NULL;
+}
+
+PLAYOS_PLATFORM_HOOK void playos__platform_text_cancel(void)
+{
+    if (platform.playos_text != NULL)
+    {
+        playos_text_v1_dismiss(platform.playos_text);
+        if (platform.wl_display != NULL) wl_display_flush(platform.wl_display);
+    }
+    text_events_reset();
+}
+
+PLAYOS_PLATFORM_HOOK int playos__platform_text_request(const PlayOSTextRequest *req)
+{
+    if (platform.playos_text == NULL || req == NULL) return -1;
+
+    // Start each request with an empty queue so a stale commit/cancel from a
+    // previous request cannot be read as this one's.
+    text_events_reset();
+
+    playos_text_v1_request_text(platform.playos_text,
+                                (req->prompt != NULL) ? req->prompt : "",
+                                req->max_len,
+                                (req->masked != 0) ? 1u : 0u);
+
+    if (platform.wl_display != NULL) wl_display_flush(platform.wl_display);
+    return 0;
+}
+
+PLAYOS_PLATFORM_HOOK int playos__platform_text_poll(PlayOSTextEvent *ev)
+{
+    if (ev == NULL) return 0;
+    return text_events_pop(ev);
+}
+
+//----------------------------------------------------------------------------------
 // Module Internal Functions Definition
 //----------------------------------------------------------------------------------
 
@@ -953,6 +1086,7 @@ void ClosePlatform(void)
     }
 
     if (platform.egl_window)    wl_egl_window_destroy(platform.egl_window);
+    if (platform.playos_text)     playos_text_v1_destroy(platform.playos_text);
     if (platform.playos_overlay)  playos_overlay_v1_destroy(platform.playos_overlay);
     if (platform.playos_manager) playos_manager_v1_destroy(platform.playos_manager);
     if (platform.xdg_toplevel)  xdg_toplevel_destroy(platform.xdg_toplevel);
