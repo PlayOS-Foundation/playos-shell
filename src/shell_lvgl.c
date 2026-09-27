@@ -34,6 +34,7 @@
 
 #include "shell.h"
 #include "theme.h"
+#include "lv_screens.h"
 #include "playos/playos_input.h"
 #include "playos/playos_logging.h"
 
@@ -273,7 +274,18 @@ ensure_screen(void)
     if (!g.screen_built || g.screen != g.shell->current_screen) {
         g.screen = g.shell->current_screen;
         lv_obj_clean(lv_screen_active());
-        build_placeholder();
+
+        /* Converted screens dispatch to their LVGL builders; everything not
+         * yet converted keeps the placeholder until its task lands. */
+        switch (g.screen) {
+        case SCREEN_HOME:
+            lv_screen_home_create(g.shell, g.group);
+            break;
+        default:
+            build_placeholder();
+            break;
+        }
+
         /* PARTIAL mode only repaints invalidated areas and the texture persists
          * between frames, so repaint everything on a screen (re)build. */
         lv_obj_invalidate(lv_screen_active());

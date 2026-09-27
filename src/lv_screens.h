@@ -1,0 +1,23 @@
+/*
+ * playos-shell/src/lv_screens.h — Sprint 18: converted LVGL screen builders.
+ *
+ * Each converted screen is a small module that constructs the screen's widget
+ * tree on the active LVGL screen, adds its focusable objects to the shell's
+ * group, and focuses the first item. The shell_lvgl core dispatches to these
+ * builders instead of the placeholder. Logic (the state machine, trusted IPC,
+ * launch flows) stays in main.c / the screen_*_enter handlers — these modules
+ * are presentation only.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef PLAYOS_LV_SCREENS_H
+#define PLAYOS_LV_SCREENS_H
+
+#include <lvgl.h>
+
+struct playos_shell;
+
+/* Sprint 18 T4: Home — wordmark, subtitle, Library/Settings menu, footer. */
+void lv_screen_home_create(struct playos_shell *s, lv_group_t *group);
+
+#endif /* PLAYOS_LV_SCREENS_H */

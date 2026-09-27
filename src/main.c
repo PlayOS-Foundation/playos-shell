@@ -646,7 +646,7 @@ shell_refresh_boot_slot(struct playos_shell *s)
 
 /* ── Screen navigation helpers ───────────────────────────────────────── */
 
-static void
+void
 shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
 {
     s->previous_screen = s->current_screen;

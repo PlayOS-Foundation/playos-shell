@@ -231,6 +231,12 @@ void shell_handle_lifecycle(struct playos_shell *s);
 void shell_set_toast(struct playos_shell *s, const char *msg);
 void shell_refresh_boot_slot(struct playos_shell *s);
 
+/* ── Screen switching (defined in main.c) ───────────────────────────────
+ * Sets previous/current screen and runs the target's screen_*_enter logic.
+ * The LVGL screens call this too, so the state machine and the enter-time
+ * data loading (library scan, Wi-Fi scan, ...) stay in one place. */
+void shell_switch_screen(struct playos_shell *s, enum playos_screen screen);
+
 /* ── Screen functions (defined in screen_*.c) ────────────────────────── */
 
 void screen_home_enter(struct playos_shell *s);
