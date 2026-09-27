@@ -216,7 +216,8 @@ if(PLAYOS_SHELL_EXPERIMENTAL_LVGL)
     target_sources(playos-shell PRIVATE src/theme.c src/lv_screen_home.c
                                              src/lv_screen_settings.c
                                              src/lv_screen_library.c
-                                             src/lv_screen_game_detail.c)
+                                             src/lv_screen_game_detail.c
+                                             src/lv_screen_recovery.c)
 endif()
 
 target_link_libraries(playos-shell PRIVATE ${RAYLIB_LIB})

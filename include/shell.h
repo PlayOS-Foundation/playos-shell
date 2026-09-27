@@ -308,6 +308,12 @@ void screen_recovery_enter(struct playos_shell *s);
 void screen_recovery_update(struct playos_shell *s);
 void screen_recovery_draw(struct playos_shell *s);
 
+/* Recovery logic helpers (defined in screen_recovery.c), shared with the
+ * LVGL recovery view. */
+void recovery_log_load(struct playos_shell *s);
+int  recovery_log_tail(struct playos_shell *s, char *out, size_t out_sz);
+void recovery_rollback(struct playos_shell *s);
+
 /* S14-T10: app-style installer front-end (disk picker + destructive confirm)
  * launched from Settings, handing the chosen disk to the runtime installer. */
 void screen_installer_enter(struct playos_shell *s);

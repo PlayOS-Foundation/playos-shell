@@ -305,6 +305,9 @@ ensure_screen(void)
         case SCREEN_GAME_DETAIL:
             lv_screen_game_detail_create(g.shell, g.group);
             break;
+        case SCREEN_RECOVERY:
+            lv_screen_recovery_create(g.shell, g.group);
+            break;
         default:
             build_placeholder();
             break;

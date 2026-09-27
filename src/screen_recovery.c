@@ -32,7 +32,7 @@ static const char *const recovery_items[RECOVERY_ITEMS] = {
 
 /* ── Log helpers ─────────────────────────────────────────────────────── */
 
-static void
+void
 recovery_log_load(struct playos_shell *s)
 {
     s->recovery_log_count = 0;
@@ -51,6 +51,71 @@ recovery_log_load(struct playos_shell *s)
         s->recovery_log_count++;
     }
     closedir(d);
+}
+
+/* Read the tail of s->recovery_log_path into out (last 8KB, last 16 lines,
+ * NUL-terminated) so the LVGL content view can show it in one label.
+ * Returns 0 on success, -1 when the file cannot be opened. */
+int
+recovery_log_tail(struct playos_shell *s, char *out, size_t out_sz)
+{
+    FILE *f;
+
+    if (!s || !out || out_sz < 2)
+        return -1;
+
+    f = fopen(s->recovery_log_path, "r");
+    if (!f) {
+        snprintf(out, out_sz, "Cannot open log");
+        return -1;
+    }
+
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    long start = size > 8192 ? size - 8192 : 0;
+    fseek(f, start, SEEK_SET);
+
+    char buf[9000];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+
+    buf[n] = '\0';
+    fclose(f);
+
+    /* Keep the last RECOVERY_CONTENT_LINES lines. */
+    char lines[RECOVERY_CONTENT_LINES][RECOVERY_CONTENT_LINE_LEN];
+    int idx = 0, line_count = 0;
+    char *save = NULL;
+
+    for (char *tok = strtok_r(buf, "\n", &save); tok;
+         tok = strtok_r(NULL, "\n", &save)) {
+        size_t len = strlen(tok);
+
+        if (len >= RECOVERY_CONTENT_LINE_LEN)
+            len = RECOVERY_CONTENT_LINE_LEN - 1;
+        memcpy(lines[idx], tok, len);
+        lines[idx][len] = '\0';
+        idx = (idx + 1) % RECOVERY_CONTENT_LINES;
+        if (line_count < RECOVERY_CONTENT_LINES)
+            line_count++;
+    }
+
+    out[0] = '\0';
+    size_t used = 0;
+    int start_idx = line_count < RECOVERY_CONTENT_LINES ? 0 : idx;
+
+    for (int i = 0; i < line_count; i++) {
+        int pos = (start_idx + i) % RECOVERY_CONTENT_LINES;
+        size_t len = strlen(lines[pos]);
+
+        if (used + len + 2 >= out_sz)
+            break;
+        memcpy(out + used, lines[pos], len);
+        used += len;
+        out[used++] = '\n';
+        out[used] = '\0';
+    }
+
+    return 0;
 }
 
 static void
@@ -150,7 +215,7 @@ recovery_draw_logs(struct playos_shell *s)
 
 /* ── Rollback ────────────────────────────────────────────────────────── */
 
-static void
+void
 recovery_rollback(struct playos_shell *s)
 {
     /* A/B slot metadata is owned by playos-init (boot_slot.c), which applies
