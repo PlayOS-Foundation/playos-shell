@@ -203,6 +203,49 @@ installer_scan_disks(struct playos_shell *s)
 
 /* ── Screen hooks ─────────────────────────────────────────────────────── */
 
+/* The hold-to-confirm action, shared with the LVGL installer view: validate
+ * the target, start the screen-less worker, and move into the progress stage
+ * (or the error card). */
+void
+installer_confirm_start(struct playos_shell *s)
+{
+    const char *target = s->installer_path[s->installer_cursor];
+
+    PLAYOS_LOG_I("shell", "installer: starting install to %s", target);
+    s->installer_confirm = false;
+    s->installer_hold_start = 0.0;
+#ifdef PLAYOS_TRUSTED_IPC
+    /* S14.5-T4: validate the target, then start the screen-less worker. */
+    char prep_err[192] = {0};
+
+    if (playos_trusted_prepare_install(-1, target, prep_err,
+                                       sizeof(prep_err)) != 0) {
+        snprintf(s->install_error, sizeof(s->install_error), "%s",
+                 prep_err[0] ? prep_err : "Target cannot be installed");
+        s->install_stage = SHELL_INSTALL_ERROR;
+        s->install_stage_since = s->elapsed_time;
+    } else if (playos_trusted_start_installer_target(-1, target,
+                                                     s->installer_payload_dev) != 0) {
+        snprintf(s->install_error, sizeof(s->install_error),
+                 "Could not start the install");
+        s->install_stage = SHELL_INSTALL_ERROR;
+        s->install_stage_since = s->elapsed_time;
+    } else {
+        s->install_stage_since = s->elapsed_time;
+        s->install_stage = SHELL_INSTALL_PROGRESS;
+        s->install_step = 0;
+        s->install_count = 8;
+        s->install_percent = 0;
+        snprintf(s->install_step_name, sizeof(s->install_step_name),
+                 "Starting install...");
+    }
+#else
+    shell_set_toast(s, "Installer unavailable (no trusted IPC)");
+    s->current_screen = SCREEN_SETTINGS;
+    screen_settings_enter(s);
+#endif
+}
+
 void
 screen_installer_enter(struct playos_shell *s)
 {

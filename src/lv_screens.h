@@ -32,4 +32,7 @@ void lv_screen_game_detail_create(struct playos_shell *s, lv_group_t *group);
 /* Sprint 18 T9: Recovery — menu, factory-reset confirm, log list + tail. */
 void lv_screen_recovery_create(struct playos_shell *s, lv_group_t *group);
 
+/* Sprint 18 T10: Installer — disk picker, hold-to-confirm, progress/errors. */
+void lv_screen_installer_create(struct playos_shell *s, lv_group_t *group);
+
 #endif /* PLAYOS_LV_SCREENS_H */

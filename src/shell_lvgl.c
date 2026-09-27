@@ -308,6 +308,9 @@ ensure_screen(void)
         case SCREEN_RECOVERY:
             lv_screen_recovery_create(g.shell, g.group);
             break;
+        case SCREEN_INSTALLER:
+            lv_screen_installer_create(g.shell, g.group);
+            break;
         default:
             build_placeholder();
             break;

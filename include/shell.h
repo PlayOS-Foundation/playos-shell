@@ -320,6 +320,9 @@ void screen_installer_enter(struct playos_shell *s);
 void screen_installer_update(struct playos_shell *s);
 void screen_installer_draw(struct playos_shell *s);
 
+/* Installer hold-to-confirm action, shared with the LVGL installer view. */
+void installer_confirm_start(struct playos_shell *s);
+
 /* ── Full-output capture (defined in screencopy.c) ───────────────────── */
 
 /* Capture the composited output (game, overlay and shell together) into a

@@ -555,7 +555,9 @@ input_timer_cb(lv_timer_t *timer)
 {
     (void)timer;
 
-    if (!g_s || !g_input_raw)
+    /* The timer outlives screen switches; never touch widgets that belong to
+     * a Settings screen that is no longer visible. */
+    if (!g_s || g_s->current_screen != SCREEN_SETTINGS || !g_input_raw)
         return;
 
     if (g_s->raw_evdev_valid) {
@@ -994,7 +996,9 @@ net_timer_cb(lv_timer_t *timer)
 {
     (void)timer;
 
-    if (!g_s || !g_net_state)
+    /* The timer outlives screen switches; never touch widgets that belong to
+     * a Settings screen that is no longer visible. */
+    if (!g_s || g_s->current_screen != SCREEN_SETTINGS || !g_net_state)
         return;
 
     net_tick();
