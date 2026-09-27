@@ -22,8 +22,11 @@
 #include "playos-runtime/trusted_control.h"
 #endif
 
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,7 +61,8 @@ static struct {
     /* link state, polled from NetworkStatus */
     char   state[24];
     char   ssid[NET_SSID_MAX];
-    char   ip[64];
+    char   ip[64];        /* Wi-Fi address, from NetworkStatus */
+    char   lan_ip[64];    /* wired address, read from the kernel */
     double next_status;
 
     /* passphrase entry (Sprint 17: the system OSK owns the keyboard) */
@@ -305,10 +309,42 @@ static void scan_poll(void)
     }
 }
 
+/* The wired (LAN) address is kernel state, not playos-net state: dhcpcd owns
+ * that interface, so read it directly. Wi-Fi names start with "wl"; any other
+ * non-loopback interface that is up with an IPv4 is the wired link. */
+static void update_lan_ip(void)
+{
+    struct ifaddrs *ifs = NULL;
+
+    g.lan_ip[0] = '\0';
+
+    if (getifaddrs(&ifs) != 0)
+        return;
+
+    for (struct ifaddrs *ifa = ifs; ifa != NULL; ifa = ifa->ifa_next) {
+        const struct sockaddr_in *sin;
+
+        if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET)
+            continue;
+        if (!(ifa->ifa_flags & IFF_UP) || (ifa->ifa_flags & IFF_LOOPBACK))
+            continue;
+        if (strncmp(ifa->ifa_name, "wl", 2) == 0)
+            continue;   /* wireless: reported by NetworkStatus */
+
+        sin = (const struct sockaddr_in *)ifa->ifa_addr;
+        if (inet_ntop(AF_INET, &sin->sin_addr, g.lan_ip, sizeof(g.lan_ip)))
+            break;
+    }
+
+    freeifaddrs(ifs);
+}
+
 /* Fast requests: safe to run inline. */
 static void status_poll(void)
 {
     g.next_status = now_s() + NET_STATUS_S;
+
+    update_lan_ip();
 
 #ifdef PLAYOS_TRUSTED_IPC
     static char buf[1024];
@@ -526,6 +562,18 @@ void screen_network_draw(struct playos_shell *s, float x, float *y,
                          render_text_width(line, txt),
                      *y, txt, 0.9f, 0.9f, 0.9f, 1.0f);
     *y += row_h;
+
+    /* Wired LAN address, shown above the Wi-Fi one when a dock gives a lease.
+     * dhcpcd manages the wired link (metric 2000, so Wi-Fi still wins the
+     * default route), and the address is read from the kernel, not playos-net. */
+    if (g.lan_ip[0]) {
+        render_draw_text("LAN", x, *y, small, 0.6f, 0.6f, 0.7f, 1.0f);
+        render_draw_text(g.lan_ip,
+                         (float)s->output_width - x -
+                             render_text_width(g.lan_ip, txt),
+                         *y, txt, 0.9f, 0.9f, 0.9f, 1.0f);
+        *y += row_h;
+    }
 
     if (g.ip[0]) {
         render_draw_text("IP", x, *y, small, 0.6f, 0.6f, 0.7f, 1.0f);
