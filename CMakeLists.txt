@@ -118,12 +118,12 @@ set(OPENGL_VERSION "ES 3.0" CACHE STRING "raylib OpenGL version" FORCE)
 
 add_subdirectory(external/raylib)
 
-# ── LVGL UI spike (Sprint 22) ─────────────────────────────────────────────────
+# ── LVGL shell (Sprint 18, Path 1 — promoted from the Sprint 22 spike) ─────────
 # LVGL is a widget layer *on top of* raylib, not a second rendering backend: it
 # draws into a raylib-managed texture through its flush_cb, so ADR-0006 holds.
-# It now comes from the playos-lvgl package rather than being built in-tree, so
-# the overlay links the same copy once the OSK moves there.
-option(PLAYOS_SHELL_EXPERIMENTAL_LVGL "Build the LVGL UI spike (Sprint 22)" OFF)
+# It comes from the playos-lvgl package rather than being built in-tree, so
+# the overlay links the same copy (the OSK).
+option(PLAYOS_SHELL_EXPERIMENTAL_LVGL "Build the LVGL shell layer (Sprint 18)" OFF)
 if(PLAYOS_SHELL_EXPERIMENTAL_LVGL)
     find_library(LVGL_LIB lvgl HINTS ${CMAKE_SYSROOT}/usr/lib ${CMAKE_PREFIX_PATH}/lib)
     if(NOT LVGL_LIB)
@@ -133,7 +133,7 @@ if(PLAYOS_SHELL_EXPERIMENTAL_LVGL)
     find_path(LVGL_INCLUDE_DIR lvgl.h
         HINTS "${LVGL_LIB_DIR}/../include" "${CMAKE_PREFIX_PATH}/include"
         REQUIRED)
-    message(STATUS "playos-shell: LVGL spike ENABLED (Sprint 22, Path 1) via ${LVGL_LIB}")
+    message(STATUS "playos-shell: LVGL layer ENABLED (Sprint 18, Path 1) via ${LVGL_LIB}")
 endif()
 
 
@@ -156,7 +156,7 @@ set(RAYLIB_LIB raylib)
 # ── Shell source files ─────────────────────────────────────────────────
 set(SHELL_SOURCES
     src/main.c
-    src/lvgl_spike.c
+    src/shell_lvgl.c
     src/input.c
     src/gamepad_db.c
     src/screen_home.c
