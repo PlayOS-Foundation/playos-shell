@@ -281,6 +281,9 @@ ensure_screen(void)
         case SCREEN_HOME:
             lv_screen_home_create(g.shell, g.group);
             break;
+        case SCREEN_SETTINGS:
+            lv_screen_settings_create(g.shell, g.group);
+            break;
         default:
             build_placeholder();
             break;

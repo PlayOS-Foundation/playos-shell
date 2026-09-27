@@ -20,4 +20,7 @@ struct playos_shell;
 /* Sprint 18 T4: Home — wordmark, subtitle, Library/Settings menu, footer. */
 void lv_screen_home_create(struct playos_shell *s, lv_group_t *group);
 
+/* Sprint 18 T5: Settings — themed tabview + the Appearance tab. */
+void lv_screen_settings_create(struct playos_shell *s, lv_group_t *group);
+
 #endif /* PLAYOS_LV_SCREENS_H */

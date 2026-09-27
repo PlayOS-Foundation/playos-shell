@@ -268,6 +268,12 @@ int  screen_network_keyboard_open(void);
  * (the Live Input Test diagnostic). */
 bool screen_settings_wants_full_rate(const struct playos_shell *s);
 
+/* Settings logic helpers (defined in screen_settings.c), shared with the
+ * LVGL Settings view so the logic layer stays in one place. */
+int  settings_adjust_brightness(struct playos_shell *s, int delta);
+bool settings_scan_update_bundle(struct playos_shell *s);
+bool settings_install_payload_present(struct playos_shell *s);
+
 /* S14-T6: recovery menu shown when launched with PLAYOS_RECOVERY=1. */
 void screen_recovery_enter(struct playos_shell *s);
 void screen_recovery_update(struct playos_shell *s);

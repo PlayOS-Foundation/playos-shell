@@ -213,7 +213,8 @@ if(PLAYOS_SHELL_EXPERIMENTAL_LVGL)
     # The theme module and the converted LVGL screens talk to LVGL directly,
     # so they are only built with the LVGL layer (the raylib path has no LVGL
     # types to consume).
-    target_sources(playos-shell PRIVATE src/theme.c src/lv_screen_home.c)
+    target_sources(playos-shell PRIVATE src/theme.c src/lv_screen_home.c
+                                             src/lv_screen_settings.c)
 endif()
 
 target_link_libraries(playos-shell PRIVATE ${RAYLIB_LIB})

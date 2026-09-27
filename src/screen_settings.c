@@ -183,8 +183,8 @@ settings_system_scroll_to_cursor(struct playos_shell *s)
 
 /* Adjust display brightness by delta percent, writing through the platform-api
  * backlight helper. Returns the new cached value, or -1 when unsupported. */
-static int
-display_adjust_brightness(struct playos_shell *s, int delta)
+int
+settings_adjust_brightness(struct playos_shell *s, int delta)
 {
     int current = s->display_brightness_valid ? s->display_brightness : 50;
     int target = current + delta;
@@ -219,7 +219,7 @@ display_adjust_brightness(struct playos_shell *s, int delta)
 /* Scan /data/updates for exactly one *.playosb bundle. Returns true and
  * records its path in s->update_bundle_path when there is exactly one;
  * otherwise clears the found flag and returns false. */
-static bool
+bool
 settings_scan_update_bundle(struct playos_shell *s)
 {
     s->update_bundle_found = false;
@@ -348,7 +348,7 @@ settings_payload_on_device(const char *dev)
  * payload. The internal disk's playos-a slot cannot pass - it is a squashfs
  * slot, not an ext2/ext4 filesystem with a rootfs.squashfs file in it. Removable
  * disks are tried first only to keep the common case fast. */
-static bool
+bool
 settings_install_payload_present(struct playos_shell *s)
 {
     s->installer_payload_dev[0] = '\0';
@@ -603,9 +603,9 @@ screen_settings_update(struct playos_shell *s)
         }
 
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP))
-            display_adjust_brightness(s, 5);
+            settings_adjust_brightness(s, 5);
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN))
-            display_adjust_brightness(s, -5);
+            settings_adjust_brightness(s, -5);
     } else if (s->settings_tab != TAB_NETWORK) {
         /* Read-only tabs: scroll the info block so it can grow later.
          *
