@@ -1,6 +1,6 @@
 # AGENTS.md — playos-shell
 
-> **Implementation status:** 🟡 Partial implementation — Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). Direct evdev input for all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure). Manifest JSON parsing added for game names/versions/descriptions. Lifecycle events handled (TERMINATE, SUSPEND, RESUME). Per-call IPC pattern for game launch. Stub manifests in refdistro overlay. Sprint 28 replaced the LVGL plan with the raylib Media Bar: `screen_home.c` owns the category rail and Games column, and `media_bar.*` provides the model, focus and geometry.
+> **Implementation status:** 🟢 Media Bar complete (Sprints 28–29). Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). `screen_home.c` owns the category rail and the Games, Settings, Network and System columns; `media_bar.*` provides the model, focus, geometry and item actions; `media_bar_theme.c/.h` owns the blue/dark palettes with `/data/config/theme` persistence. `SCREEN_SETTINGS` is the five-tab panel (Display, Audio, Power, Input, Appearance); `screen_system.c` owns update/install/screenshot/restart/power actions; Recovery and Installer are restyled rail-less scenes. Direct evdev input for all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure), plus touch on the Media Bar. Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
 
 This repository implements the **PlayOS shell** — a controller-first, fullscreen Raylib 6.0 application that runs permanently as a Wayland client (EGL/GLES2 driven by the vendored Raylib PlayOS backend). It is the UI the user sees at boot and between games: the home screen, game library, settings, and system overlay trigger.
 
@@ -14,11 +14,14 @@ Before touching any file here, read:
 ## Shell Screen Map
 
 ```
-HOME (Media Bar root)
+HOME (Media Bar root — four native category columns)
   ├── Games    ── GAME_DETAIL (detail panel)
-  ├── Settings ── SETTINGS (current tab)
-  ├── Network  ── SETTINGS (Network tab, until S29)
-  └── System   ── SETTINGS (System tab, until S29)
+  ├── Settings ── SETTINGS (five-tab panel, no tab strip)
+  ├── Network  ── link state, AP list, Rescan, Disconnect (live column)
+  └── System   ── update, install, screenshot, restart, power off (live column)
+
+RECOVERY   ── boot mode (`PLAYOS_RECOVERY=1`), rail-less scene
+INSTALLER  ── launched from System, rail-less flow
 ```
 
 Navigation is **always controller-only** — no mouse, no keyboard (keyboard may be used in dev mode only).  
@@ -30,13 +33,17 @@ The `B` button always means "back". The `A` button means "select/confirm".
 src/
 ├── main.c              ← Entry point: shell state, evdev input, lifecycle poll, screen update/draw loop
 ├── input.c             ← Direct evdev input: all standard buttons/axes + reserved SYSTEM/QUICK_MENU
-├── media_bar.c/.h          ← Media Bar state, focus, repeat, easing, rail/column draw
+├── media_bar.c/.h          ← Media Bar state, focus, repeat, easing, columns, item actions
 ├── media_bar_background.c  ← layered wave background
-├── media_bar_theme.c/.h    ← palette + original category glyphs
+├── media_bar_theme.c/.h    ← blue/dark palettes, load/save, category icons
 ├── screen_home.c       ← Media Bar root scene (SCREEN_HOME)
 ├── screen_library.c    ← manifest/icon loader + Games column data
 ├── screen_game_detail.c← Media Bar detail panel + launch confirm
-├── screen_settings.c   ← Settings tabs (routed from the rail)
+├── screen_settings.c   ← five-tab Settings panel (no tab strip)
+├── screen_system.c     ← System column actions: update, install, screenshot, restart, power
+├── screen_network.c    ← net_* view API used by the Network column and OSK flow
+├── screen_recovery.c   ← rail-less recovery scene
+├── screen_installer.c  ← rail-less install flow
 └── render_util.c       ← Thin Raylib wrappers (BeginDrawing/EndDrawing, DrawRectangleRec, DrawTextEx)
 
 external/raylib/
@@ -56,7 +63,7 @@ CMakeLists.txt
 - **No direct IPC socket access** — use `libplayos` (from `playos-platform-api`) for system, storage, lifecycle, and logging. **Exception for input:** the shell is trusted and needs SYSTEM/QUICK_MENU buttons that `libplayos` input API strips. The shell reads controller input directly through the evdev backend (see Sprint 5 review decision). Long term, this will move to a privileged compositor protocol.
 - **Launch flow**: shell sends `playos_session_manager.launch_game` → compositor handles the rest → shell receives a lifecycle event when game exits. The shell must not assume the game has started until the compositor confirms.
 - **60 fps target**: all screen renders must complete within 16ms. No blocking I/O on the render thread.
-- **Media Bar routing**: `SCREEN_HOME` owns the rail; Games is native. Settings/Network/System route to `SCREEN_SETTINGS` with a pending tab; B returns to HOME with the category preserved. Do not add screen states for categories.
+- **Media Bar routing**: `SCREEN_HOME` owns the rail and all four category columns. Settings is the only category that opens a screen (`SCREEN_SETTINGS`, five tabs); Network and System act in place. Recovery is a boot mode (`PLAYOS_RECOVERY=1`) and Installer is launched from System — both are rail-less. B returns to HOME with the category preserved. Do not add screen states for categories.
 
 ## Rendering (Sprint 5.5 — Raylib 6.0)
 
@@ -111,6 +118,11 @@ cmake -B build
 cmake --build build
 # Dev: run inside a nested Wayland session (see playos-spec/src/dev-environment.md)
 WAYLAND_DISPLAY=wayland-1 ./build/playos-shell
+# Dev: start on a named screen for screenshots (no controller input needed)
+PLAYOS_DEBUG_SCREEN=system ./build/playos-shell
+# Debug screen names: home, settings, display, audio, power, input, appearance,
+# network, system, recovery, installer. On a dev unit the same names can be
+# written to /data/config/shell-debug-screen; the file is absent in production.
 ```
 
 ## What NOT to Do

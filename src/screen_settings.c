@@ -407,11 +407,25 @@ draw_power_tab(struct playos_shell *s)
     float x = (float)w * 0.12f;
     float y = (float)h * 0.28f;
     char batt[64], temp[96], prof[64];
+    char cpu[16], gpu[16];
+    const char *profile = "Balanced";
+
+    if (s->power_info.active_profile == PLAYOS_PERF_POWER_SAVE)
+        profile = "Power Save";
+    else if (s->power_info.active_profile == PLAYOS_PERF_PERFORMANCE)
+        profile = "Performance";
 
     snprintf(batt, sizeof(batt), "%d%%", s->power_info.battery_percent);
-    snprintf(temp, sizeof(temp), "CPU %dC  GPU %dC",
-             s->power_info.cpu_temp_c, s->power_info.gpu_temp_c);
-    snprintf(prof, sizeof(prof), "Profile %d", s->power_info.active_profile);
+    if (s->power_info.cpu_temp_c >= 0)
+        snprintf(cpu, sizeof(cpu), "%dC", s->power_info.cpu_temp_c);
+    else
+        snprintf(cpu, sizeof(cpu), "--");
+    if (s->power_info.gpu_temp_c >= 0)
+        snprintf(gpu, sizeof(gpu), "%dC", s->power_info.gpu_temp_c);
+    else
+        snprintf(gpu, sizeof(gpu), "--");
+    snprintf(temp, sizeof(temp), "CPU %s  GPU %s", cpu, gpu);
+    snprintf(prof, sizeof(prof), "%s", profile);
 
     draw_info(s, "Battery", s->power_info.battery_percent >= 0 ? batt : "--",
               x, &y, base * 0.58f);

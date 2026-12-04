@@ -256,12 +256,9 @@ void screen_home_enter(struct playos_shell *s);
 void screen_home_update(struct playos_shell *s);
 void screen_home_draw(struct playos_shell *s);
 
-void screen_library_enter(struct playos_shell *s);
 void screen_library_load(struct playos_shell *s, bool force);
 bool screen_library_draw_icon(struct playos_shell *s, int index,
                               float x, float y, float size, float alpha);
-void screen_library_update(struct playos_shell *s);
-void screen_library_draw(struct playos_shell *s);
 
 void screen_game_detail_enter(struct playos_shell *s);
 void screen_game_detail_update(struct playos_shell *s);

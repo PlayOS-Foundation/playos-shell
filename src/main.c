@@ -717,6 +717,62 @@ shell_detect_dpi_scale(void)
     return 1.0f;
 }
 
+/* Dev-only: start on a named screen so a screenshot run can cover panels
+ * without controller input. Set PLAYOS_DEBUG_SCREEN, or write the name to
+ * /data/config/shell-debug-screen (absent on production units).
+ * Values: home, settings, display, audio, power, input, appearance,
+ *         network, system, recovery, installer. */
+static void
+shell_debug_screen_override(struct playos_shell *s)
+{
+    const char *wanted = getenv("PLAYOS_DEBUG_SCREEN");
+    char value[32];
+    value[0] = '\0';
+
+    if (!wanted || !wanted[0]) {
+        FILE *f = fopen("/data/config/shell-debug-screen", "r");
+        if (!f)
+            return;
+        if (!fgets(value, sizeof(value), f)) {
+            fclose(f);
+            return;
+        }
+        fclose(f);
+        size_t n = strlen(value);
+        while (n > 0 && (value[n - 1] == '\n' || value[n - 1] == '\r'))
+            value[--n] = '\0';
+        wanted = value;
+    }
+    if (!wanted || !wanted[0])
+        return;
+
+    if (strcmp(wanted, "home") == 0)
+        return;
+
+    if (strcmp(wanted, "network") == 0 ||
+        strcmp(wanted, "system") == 0) {
+        s->media_bar.category = (strcmp(wanted, "network") == 0)
+                                ? MEDIA_BAR_NETWORK : MEDIA_BAR_SYSTEM;
+        s->media_bar.item = 0;
+        shell_switch_screen(s, SCREEN_HOME);
+    } else if (strcmp(wanted, "recovery") == 0) {
+        s->recovery_mode = 1;
+        shell_switch_screen(s, SCREEN_RECOVERY);
+    } else if (strcmp(wanted, "installer") == 0) {
+        shell_switch_screen(s, SCREEN_INSTALLER);
+    } else {
+        int tab = SHELL_TAB_DISPLAY;
+        if (strcmp(wanted, "audio") == 0)           tab = SHELL_TAB_AUDIO;
+        else if (strcmp(wanted, "power") == 0)      tab = SHELL_TAB_POWER;
+        else if (strcmp(wanted, "input") == 0)      tab = SHELL_TAB_INPUT;
+        else if (strcmp(wanted, "appearance") == 0) tab = SHELL_TAB_APPEARANCE;
+        s->settings_pending_tab = tab;
+        shell_switch_screen(s, SCREEN_SETTINGS);
+    }
+
+    PLAYOS_LOG_I("shell", "debug screen override: %s", wanted);
+}
+
 /* ── Main ────────────────────────────────────────────────────────────── */
 
 int
@@ -836,6 +892,8 @@ main(int argc, char *argv[])
         shell_switch_screen(s, SCREEN_RECOVERY);
     else
         shell_switch_screen(s, SCREEN_HOME);
+
+    shell_debug_screen_override(s);
 
     /* ── Signal handlers ── */
     signal(SIGTERM, handle_signal);
