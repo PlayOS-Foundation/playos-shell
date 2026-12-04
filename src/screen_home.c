@@ -1,8 +1,9 @@
 /**
- * screen_home.c — PlayOS Media Bar root scene (Sprint 28)
+ * screen_home.c — PlayOS Media Bar root scene (Sprints 28–29)
  *
- * The root owns the category rail and the Games column. Other categories
- * temporarily route to the existing Settings tabs; Sprint 29 converts them.
+ * The root owns the category rail and all four category columns. Settings
+ * opens the five-tab panel; Network and System act in place; Recovery and
+ * Installer are separate rail-less scenes.
  *
  * SPDX-License-Identifier: MIT
  */
