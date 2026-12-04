@@ -114,6 +114,8 @@ WAYLAND_DISPLAY=wayland-1 ./build/playos-shell
 - Do not read from the filesystem for game metadata at runtime — metadata is cached by `playos-init` at boot and served via IPC.
 - Do not launch games by exec()-ing directly — always go through `launcher.c` which uses the Wayland protocol.
 - Do not draw the overlay UI here — that is `playos-overlay`'s job.
+- Do not reintroduce LVGL into the shell. The LVGL shell path was retired in Sprint 28;
+  `playos-lvgl` is only for the overlay OSK (ADR-0014).
 - Do not add a web browser, terminal emulator, or any non-gaming UI surface.
 - Do not add mouse/touchscreen handling for production — controller only.
 
