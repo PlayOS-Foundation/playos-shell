@@ -9,6 +9,7 @@
 
 #include "shell.h"
 #include "media_bar.h"
+#include "playos/playos_logging.h"
 
 void
 screen_home_enter(struct playos_shell *s)
@@ -18,6 +19,10 @@ screen_home_enter(struct playos_shell *s)
      * so Settings/Detail round-trips return to the right place. */
     screen_library_load(s, false);
     media_bar_enter(s, -1);
+    PLAYOS_LOG_I("shell", "media_bar: category %d (%s), games %d",
+                 s->media_bar.category,
+                 media_bar_category_label(s->media_bar.category),
+                 s->game_count);
 }
 
 void
