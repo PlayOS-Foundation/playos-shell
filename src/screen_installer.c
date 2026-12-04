@@ -15,6 +15,8 @@
  */
 #define _DEFAULT_SOURCE 1
 #include "shell.h"
+#include "media_bar.h"
+#include "media_bar_theme.h"
 #include "playos-runtime/trusted_control.h"
 #include "playos/playos_input.h"
 #include "playos/playos_logging.h"
@@ -466,7 +468,9 @@ screen_installer_draw(struct playos_shell *s)
     /* Every screen owns a full-frame clear: the shell's renderer keeps the
      * previous frame's pixels, so without this the Settings screen stayed
      * visible underneath and the two overlapped (seen on hardware). */
-    render_begin_frame(0.06f, 0.12f, 0.22f, 1.0f);
+    const struct media_bar_theme *t = media_bar_theme_get();
+    render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
+    media_bar_background_draw(s);
 
     float w = (float)s->output_width;
     float h = (float)s->output_height;

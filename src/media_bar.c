@@ -106,31 +106,135 @@ move_category(struct playos_shell *s, int delta)
     set_category(s, next);
 }
 
+static int
+item_count(struct playos_shell *s, int category)
+{
+    switch (category) {
+    case MEDIA_BAR_GAMES:
+        return s->game_count;
+    case MEDIA_BAR_SETTINGS:
+        return 5;
+    case MEDIA_BAR_NETWORK: {
+        int n = 1; /* link state */
+        if (net_have_scanned())
+            n += net_ap_count();
+        return n + 2; /* Rescan, Disconnect */
+    }
+    case MEDIA_BAR_SYSTEM:
+        return 7;
+    default:
+        return 0;
+    }
+}
+
+static void
+item_text(struct playos_shell *s, int category, int idx,
+          char *label, size_t labelsz, char *value, size_t valuesz)
+{
+    label[0] = '\0';
+    value[0] = '\0';
+
+    if (category == MEDIA_BAR_GAMES) {
+        if (idx >= 0 && idx < s->game_count) {
+            snprintf(label, labelsz, "%s", s->game_names[idx]);
+            snprintf(value, valuesz, "%s", s->game_versions[idx]);
+        }
+        return;
+    }
+    if (category == MEDIA_BAR_SETTINGS) {
+        static const char *names[5] = {
+            "Display", "Audio", "Power", "Input", "Appearance"
+        };
+        if (idx < 0 || idx > 4)
+            return;
+        snprintf(label, labelsz, "%s", names[idx]);
+        if (idx == 0) {
+            if (s->display_brightness_valid)
+                snprintf(value, valuesz, "%d%%", s->display_brightness);
+            else
+                snprintf(value, valuesz, "--");
+        } else if (idx == 1) {
+            snprintf(value, valuesz, "ALSA");
+        } else if (idx == 2) {
+            snprintf(value, valuesz, "Profile %d", s->power_info.active_profile);
+        } else if (idx == 3) {
+            snprintf(value, valuesz, "Diagnostic");
+        } else {
+            snprintf(value, valuesz, "%s", media_bar_theme_id());
+        }
+        return;
+    }
+    if (category == MEDIA_BAR_NETWORK) {
+        int aps = net_have_scanned() ? net_ap_count() : 0;
+        if (idx == 0) {
+            const char *st = net_state();
+            snprintf(label, labelsz, "Network");
+            if (st && strcmp(st, "connected") == 0)
+                snprintf(value, valuesz, "%s", net_ssid());
+            else
+                snprintf(value, valuesz, "%s", st ? st : "off");
+        } else if (idx <= aps) {
+            struct net_ap_view ap;
+            net_ap_get(idx - 1, &ap);
+            snprintf(label, labelsz, "%s", ap.ssid);
+            snprintf(value, valuesz, "%s · %d dBm", ap.security, ap.dbm);
+        } else if (idx == aps + 1) {
+            snprintf(label, labelsz, "Rescan");
+            snprintf(value, valuesz, "%s", net_scanning() ? "scanning" : "");
+        } else {
+            snprintf(label, labelsz, "Disconnect");
+        }
+        return;
+    }
+    if (category == MEDIA_BAR_SYSTEM) {
+        static const char *names[7] = {
+            "Check for Update", "Apply Update", "Restart to Apply",
+            "Install PlayOS", "Screenshot", "Restart", "Power Off"
+        };
+        if (idx < 0 || idx > 6)
+            return;
+        snprintf(label, labelsz, "%s", names[idx]);
+        if (idx == 0)
+            snprintf(value, valuesz, "%s", s->update_bundle_found ? "found" : "none");
+        else if (idx == 1)
+            snprintf(value, valuesz, "%s", s->update_in_progress ? "applying" :
+                     s->update_bundle_found ? "ready" : "--");
+        else if (idx == 2)
+            snprintf(value, valuesz, "%s", s->update_ready ? "ready" : "--");
+        else if (idx == 3)
+            snprintf(value, valuesz, "%s", s->install_payload_present ? "USB" : "--");
+        else if (idx == 4)
+            snprintf(value, valuesz, "%s", s->screenshot_enabled ? "On" : "Off");
+    }
+}
+
 static void
 move_item(struct playos_shell *s, int delta)
 {
     struct media_bar_state *mb = &s->media_bar;
+    int count = item_count(s, mb->category);
     int next;
 
-    if (s->game_count <= 0)
+    if (count <= 0)
         return;
-
     next = mb->item + delta;
     if (next < 0)
         next = 0;
-    if (next >= s->game_count)
-        next = s->game_count - 1;
-
+    if (next >= count)
+        next = count - 1;
     if (next != mb->item) {
         mb->item = next;
         mb->anim_until = s->elapsed_time + MB_ANIM_ITEM_S;
     }
 }
-
 static void
 activate(struct playos_shell *s)
 {
     struct media_bar_state *mb = &s->media_bar;
+    int count = item_count(s, mb->category);
+
+    if (mb->item < 0 || mb->item >= count)
+        return;
 
     switch (mb->category) {
     case MEDIA_BAR_GAMES:
@@ -139,23 +243,36 @@ activate(struct playos_shell *s)
             shell_switch_screen(s, SCREEN_GAME_DETAIL);
         }
         break;
-    case MEDIA_BAR_SETTINGS:
-        s->settings_pending_tab = s->settings_tab;
+    case MEDIA_BAR_SETTINGS: {
+        static const int tabs[5] = {
+            SHELL_TAB_DISPLAY, SHELL_TAB_AUDIO, SHELL_TAB_POWER,
+            SHELL_TAB_INPUT, SHELL_TAB_APPEARANCE
+        };
+        s->settings_pending_tab = tabs[mb->item];
         shell_switch_screen(s, SCREEN_SETTINGS);
         break;
-    case MEDIA_BAR_NETWORK:
-        s->settings_pending_tab = SHELL_TAB_NETWORK;
-        shell_switch_screen(s, SCREEN_SETTINGS);
+    }
+    case MEDIA_BAR_NETWORK: {
+        int aps = net_have_scanned() ? net_ap_count() : 0;
+        if (mb->item == 0) {
+            net_rescan();
+        } else if (mb->item <= aps) {
+            net_cursor_set(mb->item - 1);
+            net_select(mb->item - 1);
+        } else if (mb->item == aps + 1) {
+            net_rescan();
+        } else {
+            net_disconnect();
+        }
         break;
+    }
     case MEDIA_BAR_SYSTEM:
-        s->settings_pending_tab = SHELL_TAB_SYSTEM;
-        shell_switch_screen(s, SCREEN_SETTINGS);
+        screen_system_activate(s, mb->item);
         break;
     default:
         break;
     }
 }
-
 void
 media_bar_enter(struct playos_shell *s, int category)
 {
@@ -183,8 +300,11 @@ media_bar_enter(struct playos_shell *s, int category)
         mb->anim_until = s->elapsed_time + MB_ANIM_CATEGORY_S;
     }
 
-    if (mb->item >= s->game_count)
-        mb->item = (s->game_count > 0) ? s->game_count - 1 : 0;
+    {
+        int count = item_count(s, mb->category);
+        if (mb->item >= count)
+            mb->item = (count > 0) ? count - 1 : 0;
+    }
 }
 
 static void
@@ -220,9 +340,6 @@ handle_vertical_repeat(struct playos_shell *s, int dir,
 {
     struct media_bar_state *mb = &s->media_bar;
 
-    if (mb->category != MEDIA_BAR_GAMES)
-        return;
-
     if (pressed) {
         move_item(s, dir < 0 ? -1 : 1);
         mb->repeat_dir = dir;
@@ -242,6 +359,57 @@ handle_vertical_repeat(struct playos_shell *s, int dir,
     }
 }
 
+static void
+handle_touch(struct playos_shell *s, float w, float h)
+{
+    struct media_bar_state *mb = &s->media_bar;
+    PlayOSTouchPoint pts[PLAYOS_TOUCH_POINT_MAX];
+    int n = playos_input_get_touch_state(pts, PLAYOS_TOUCH_POINT_MAX);
+
+    if (n <= 0) {
+        mb->touch_down = false;
+        return;
+    }
+    if (net_kb_open())
+        return;
+
+    float tx = pts[0].x * w;
+    float ty = pts[0].y * h;
+    float focus_y = h * MB_ITEM_FOCUS_FRAC;
+    float pitch = h * MB_ITEM_PITCH_FRAC;
+
+    if (!mb->touch_down) {
+        mb->touch_down = true;
+        mb->touch_last_y = ty;
+
+        if (ty > h * 0.24f && ty < h * 0.60f) {
+            float active_x = w * MB_ACTIVE_X_FRAC;
+            float cpitch = w * MB_CATEGORY_PITCH_FRAC;
+            int best = mb->category;
+            float bestd = 1.0e9f;
+            for (int i = 0; i < MEDIA_BAR_CATEGORY_COUNT; i++) {
+                float cx = active_x + (float)i * cpitch - mb->category_offset;
+                float d = fabsf(tx - cx);
+                if (d < bestd) { bestd = d; best = i; }
+            }
+            set_category(s, best);
+        } else if (ty > h * 0.55f && ty < h * 0.95f) {
+            int count = item_count(s, mb->category);
+            int idx = (int)lroundf((ty - focus_y + mb->item_offset) / pitch);
+            if (idx < 0) idx = 0;
+            if (idx >= count) idx = count > 0 ? count - 1 : 0;
+            if (count > 0) {
+                mb->item = idx;
+                mb->anim_until = s->elapsed_time + MB_ANIM_ITEM_S;
+                activate(s);
+            }
+        }
+    } else if (fabsf(ty - mb->touch_last_y) > pitch * 0.60f) {
+        move_item(s, ty > mb->touch_last_y ? 1 : -1);
+        mb->touch_last_y = ty;
+    }
+}
+
 void
 media_bar_update(struct playos_shell *s)
 {
@@ -253,8 +421,20 @@ media_bar_update(struct playos_shell *s)
     float ax, ay;
     int sx, sy;
 
+    if (s->power_confirm || s->update_restart_confirm) {
+        screen_system_update_modal(s);
+        return;
+    }
+
     if (!mb->initialized)
         media_bar_enter(s, MEDIA_BAR_GAMES);
+
+    if (mb->category == MEDIA_BAR_NETWORK) {
+        net_tick();
+        net_pass_poll();
+        if (net_kb_open())
+            return;
+    }
 
     cat_target = (float)mb->category * w * MB_CATEGORY_PITCH_FRAC;
     item_target = (float)mb->item * h * MB_ITEM_PITCH_FRAC;
@@ -279,7 +459,6 @@ media_bar_update(struct playos_shell *s)
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_R1))
         move_category(s, 1);
 
-    /* Analog stick edges: one step per deflection, no auto-repeat. */
     ax = s->controller.axes[PLAYOS_AXIS_LEFT_X];
     ay = s->controller.axes[PLAYOS_AXIS_LEFT_Y];
     sx = (ax > MB_STICK_THRESHOLD) ? 1 : (ax < -MB_STICK_THRESHOLD) ? -1 : 0;
@@ -293,6 +472,8 @@ media_bar_update(struct playos_shell *s)
         move_item(s, sy);
     mb->stick_y = sy;
 
+    handle_touch(s, w, h);
+
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH))
         activate(s);
 
@@ -301,7 +482,6 @@ media_bar_update(struct playos_shell *s)
         set_category(s, MEDIA_BAR_GAMES);
     }
 }
-
 bool
 media_bar_busy(const struct playos_shell *s)
 {
@@ -443,6 +623,60 @@ draw_games_column(struct playos_shell *s, float w, float h)
 }
 
 static void
+draw_category_column(struct playos_shell *s, float w, float h)
+{
+    struct media_bar_state *mb = &s->media_bar;
+    const struct media_bar_theme *t = media_bar_theme_get();
+    float focus_y = h * MB_ITEM_FOCUS_FRAC;
+    float pitch = h * MB_ITEM_PITCH_FRAC;
+    float label_x = w * MB_ITEM_LABEL_X_FRAC;
+    float base = h / 240.0f * s->dpi_scale;
+    int count = item_count(s, mb->category);
+
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < count; i++) {
+            bool active = (i == mb->item);
+            char label[160], value[128];
+            float y = focus_y + (float)i * pitch - mb->item_offset;
+            int dist = i - mb->item;
+            float alpha = active ? 1.0f : (abs(dist) == 1) ? 0.58f : 0.28f;
+            float label_scale = base * (active ? 0.58f : 0.46f);
+            float value_scale = base * (active ? 0.42f : 0.34f);
+            float label_y = y - label_scale * 5.0f;
+
+            if ((pass == 0) == active)
+                continue;
+            if (y < -pitch || y > h + pitch)
+                continue;
+
+            item_text(s, mb->category, i, label, sizeof(label),
+                      value, sizeof(value));
+
+            if (active) {
+                render_draw_rect(label_x - label_scale * 1.5f,
+                                 label_y - label_scale * 1.2f,
+                                 w - label_x - base * 2.0f,
+                                 label_scale * 9.0f,
+                                 t->accent_r, t->accent_g, t->accent_b, 0.16f);
+            }
+
+            render_begin_scissor((int)label_x, 0,
+                                 (int)(w - label_x), (int)h);
+            render_draw_text(label, label_x, label_y, label_scale,
+                             t->text_r, t->text_g, t->text_b, alpha);
+            if (value[0]) {
+                float vw = render_text_width(value, value_scale);
+                render_draw_text(value, w * 0.90f - vw,
+                                 label_y + label_scale * 1.0f,
+                                 value_scale, t->dim_r, t->dim_g, t->dim_b,
+                                 alpha);
+            }
+            render_end_scissor();
+        }
+    }
+}
+
+static void
 draw_category_hint(struct playos_shell *s, float w, float h)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
@@ -452,9 +686,9 @@ draw_category_hint(struct playos_shell *s, float w, float h)
     float tw;
 
     switch (s->media_bar.category) {
-    case MEDIA_BAR_SETTINGS: hint = "A: OPEN SETTINGS"; break;
-    case MEDIA_BAR_NETWORK:  hint = "A: OPEN NETWORK SETTINGS"; break;
-    case MEDIA_BAR_SYSTEM:   hint = "A: OPEN SYSTEM SETTINGS"; break;
+    case MEDIA_BAR_SETTINGS: hint = "A: OPEN PANEL    B: BACK"; break;
+    case MEDIA_BAR_NETWORK:  hint = "A: CONNECT / ACTION    B: BACK"; break;
+    case MEDIA_BAR_SYSTEM:   hint = "A: RUN ACTION    B: BACK"; break;
     default:                 hint = "D-PAD: NAVIGATE    A: SELECT"; break;
     }
 
@@ -487,6 +721,11 @@ media_bar_draw(struct playos_shell *s)
 
     if (s->media_bar.category == MEDIA_BAR_GAMES)
         draw_games_column(s, (float)w, (float)h);
+    else
+        draw_category_column(s, (float)w, (float)h);
 
     draw_category_hint(s, (float)w, (float)h);
+
+    if (s->power_confirm || s->update_restart_confirm)
+        screen_system_draw_modal(s);
 }

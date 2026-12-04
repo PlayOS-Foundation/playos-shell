@@ -14,6 +14,8 @@
 #include "raylib.h"
 
 #include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
 
 
 /* ── Lucide category icons (ISC) ────────────────────────────────────────
@@ -53,7 +55,9 @@ load_category_icons(void)
     }
 }
 
-static const struct media_bar_theme k_theme = {
+#define THEME_CONF "/data/config/theme"
+
+static const struct media_bar_theme k_blue = {
     .bg_r = 0.030f, .bg_g = 0.050f, .bg_b = 0.100f,
     .text_r = 0.930f, .text_g = 0.950f, .text_b = 1.000f,
     .dim_r = 0.430f, .dim_g = 0.490f, .dim_b = 0.610f,
@@ -61,10 +65,55 @@ static const struct media_bar_theme k_theme = {
     .focus_r = 0.850f, .focus_g = 0.920f, .focus_b = 1.000f,
 };
 
+static const struct media_bar_theme k_dark = {
+    .bg_r = 0.025f, .bg_g = 0.025f, .bg_b = 0.035f,
+    .text_r = 0.940f, .text_g = 0.940f, .text_b = 0.960f,
+    .dim_r = 0.500f, .dim_g = 0.510f, .dim_b = 0.560f,
+    .accent_r = 0.910f, .accent_g = 0.700f, .accent_b = 0.350f,
+    .focus_r = 0.950f, .focus_g = 0.790f, .focus_b = 0.450f,
+};
+
+static const struct media_bar_theme *g_active = &k_blue;
+
 const struct media_bar_theme *
 media_bar_theme_get(void)
 {
-    return &k_theme;
+    return g_active;
+}
+
+const char *
+media_bar_theme_id(void)
+{
+    return (g_active == &k_dark) ? "dark" : "blue";
+}
+
+void
+media_bar_theme_load(void)
+{
+    char buf[32] = {0};
+    FILE *f = fopen(THEME_CONF, "r");
+    if (f) {
+        if (fgets(buf, sizeof(buf), f))
+            buf[strcspn(buf, "\n\r")] = '\0';
+        fclose(f);
+    }
+    g_active = (strcmp(buf, "dark") == 0) ? &k_dark : &k_blue;
+}
+
+int
+media_bar_theme_set(const char *id)
+{
+    if (!id || (strcmp(id, "blue") != 0 && strcmp(id, "dark") != 0))
+        return -1;
+    g_active = (strcmp(id, "dark") == 0) ? &k_dark : &k_blue;
+
+    mkdir("/data/config", 0755);
+    FILE *f = fopen(THEME_CONF, "w");
+    if (!f)
+        return -1;
+    fprintf(f, "%s\n", media_bar_theme_id());
+    fclose(f);
+    return 0;
 }
 
 static const char *

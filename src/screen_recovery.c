@@ -8,6 +8,8 @@
  */
 #define _DEFAULT_SOURCE 1
 #include "shell.h"
+#include "media_bar.h"
+#include "media_bar_theme.h"
 #include "playos-runtime/trusted_control.h"
 #include "playos/playos_input.h"
 #include "playos/playos_logging.h"
@@ -323,7 +325,9 @@ screen_recovery_draw(struct playos_shell *s)
 {
     /* A screen always clears the frame first (same class of bug as the
      * installer screen): the renderer keeps the previous frame's pixels. */
-    render_begin_frame(0.06f, 0.12f, 0.22f, 1.0f);
+    const struct media_bar_theme *t = media_bar_theme_get();
+    render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
+    media_bar_background_draw(s);
 
     if (s->recovery_log_view) {
         recovery_draw_logs(s);

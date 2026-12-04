@@ -27,7 +27,6 @@ struct playos_manager_v1;
 
 enum playos_screen {
     SCREEN_HOME,
-    SCREEN_LIBRARY,
     SCREEN_GAME_DETAIL,
     SCREEN_SETTINGS,
     SCREEN_RECOVERY,
@@ -39,9 +38,8 @@ enum playos_settings_tab {
     SHELL_TAB_DISPLAY = 0,
     SHELL_TAB_AUDIO,
     SHELL_TAB_POWER,
-    SHELL_TAB_SYSTEM,
-    SHELL_TAB_NETWORK,
     SHELL_TAB_INPUT,
+    SHELL_TAB_APPEARANCE,
     SHELL_TAB_COUNT
 };
 
@@ -340,6 +338,11 @@ void screen_installer_draw(struct playos_shell *s);
 
 /* Installer hold-to-confirm action, shared with the Media Bar installer view. */
 void installer_confirm_start(struct playos_shell *s);
+
+/* System category actions and confirm overlays (Sprint 29). */
+void screen_system_activate(struct playos_shell *s, int item);
+void screen_system_update_modal(struct playos_shell *s);
+void screen_system_draw_modal(struct playos_shell *s);
 
 /* ── Full-output capture (defined in screencopy.c) ───────────────────── */
 

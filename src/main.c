@@ -663,7 +663,6 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
 
     switch (screen) {
     case SCREEN_HOME:        screen_home_enter(s);        break;
-    case SCREEN_LIBRARY:     screen_library_enter(s);     break;
     case SCREEN_GAME_DETAIL: screen_game_detail_enter(s); break;
     case SCREEN_SETTINGS:    screen_settings_enter(s);    break;
     case SCREEN_RECOVERY:    screen_recovery_enter(s);    break;
@@ -1064,7 +1063,6 @@ main(int argc, char *argv[])
         if (!s->is_suspended) {
             switch (s->current_screen) {
             case SCREEN_HOME:        screen_home_update(s);        break;
-            case SCREEN_LIBRARY:     screen_library_update(s);     break;
             case SCREEN_GAME_DETAIL: screen_game_detail_update(s); break;
             case SCREEN_SETTINGS:    screen_settings_update(s);    break;
             case SCREEN_RECOVERY:    screen_recovery_update(s);    break;
@@ -1117,7 +1115,6 @@ main(int argc, char *argv[])
 
                 switch (s->current_screen) {
                 case SCREEN_HOME:        screen_home_draw(s);        break;
-                case SCREEN_LIBRARY:     screen_library_draw(s);     break;
                 case SCREEN_GAME_DETAIL: screen_game_detail_draw(s); break;
                 case SCREEN_SETTINGS:    screen_settings_draw(s);    break;
                 case SCREEN_RECOVERY:    screen_recovery_draw(s);    break;

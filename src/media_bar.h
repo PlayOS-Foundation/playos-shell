@@ -32,6 +32,9 @@ struct media_bar_state {
     int    repeat_dir;        /* -1 left/up, +1 right/down, 0 idle */
     int    stick_x;           /* analog-stick edge tracking */
     int    stick_y;
+    bool   touch_down;        /* previous touch state */
+    float  touch_last_y;      /* last drag position */
+    double touch_debounce;    /* ignore duplicate taps */
     bool   initialized;
 };
 

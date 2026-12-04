@@ -146,6 +146,7 @@ set(SHELL_SOURCES
     src/screen_library.c
     src/screen_game_detail.c
     src/screen_settings.c
+    src/screen_system.c
     src/screen_network.c
     src/screen_recovery.c
     src/screen_installer.c
