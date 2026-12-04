@@ -362,8 +362,12 @@ library_load_icons(struct playos_shell *s, const char *games_path)
 /* ── Enter: scan games directory ──────────────────────────────────────── */
 
 void
-screen_library_enter(struct playos_shell *s)
+screen_library_load(struct playos_shell *s, bool force)
 {
+    if (!force && s->library_scanned)
+        return;
+
+    s->library_scanned = true;
     s->game_count = 0;
     s->selected_game_index = 0;
 
@@ -422,6 +426,12 @@ screen_library_enter(struct playos_shell *s)
 
     PLAYOS_LOG_I("shell", "library: found %d games in %s",
                  s->game_count, games_path);
+}
+
+void
+screen_library_enter(struct playos_shell *s)
+{
+    screen_library_load(s, true);
 }
 
 /* ── Update: controller navigation ────────────────────────────────────── */
@@ -671,4 +681,31 @@ screen_library_draw(struct playos_shell *s)
     render_draw_text(hints, ((float)w - hints_w) * 0.5f,
                      (float)h - hint_scale * 45.0f,
                      hint_scale, 0.5f, 0.5f, 0.6f, 1.0f);
+}
+
+/* ── Media Bar icon access (Sprint 28) ────────────────────────────────── */
+
+bool
+screen_library_draw_icon(struct playos_shell *s, int index,
+                         float x, float y, float size, float alpha)
+{
+    if (index < 0 || index >= s->game_count)
+        return false;
+    if (!s->game_has_icon[index] || !s_game_icons_loaded[index])
+        return false;
+
+    Texture2D tex = s_game_icons[index];
+
+    if (tex.id == 0 || tex.width <= 0 || tex.height <= 0)
+        return false;
+
+    if (alpha < 0.0f) alpha = 0.0f;
+    if (alpha > 1.0f) alpha = 1.0f;
+
+    Rectangle src = { 0.0f, 0.0f, (float)tex.width, (float)tex.height };
+    Rectangle dst = { x, y, size, size };
+    Color tint = { 255, 255, 255, (unsigned char)(alpha * 255.0f) };
+
+    DrawTexturePro(tex, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
+    return true;
 }

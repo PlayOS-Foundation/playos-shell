@@ -8,6 +8,8 @@
  */
 
 #include "shell.h"
+#include "media_bar.h"
+#include "media_bar_theme.h"
 #include "playos/playos_logging.h"
 
 #include <stdio.h>
@@ -68,9 +70,9 @@ screen_game_detail_update(struct playos_shell *s)
         /* Stay on this screen */
     }
 
-    /* B: back to library. If a game is running, tell init to terminate it
-     * first — otherwise the game keeps running and its foregrounded surface
-     * stays on top of the shell. */
+    /* B: back to the Media Bar Games column. If a game is running, tell init
+     * to terminate it first — otherwise the game keeps running and its
+     * foregrounded surface stays on top of the shell. */
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
 #ifdef PLAYOS_TRUSTED_IPC
         if (s->game_running) {
@@ -79,8 +81,8 @@ screen_game_detail_update(struct playos_shell *s)
             s->game_running = false;
         }
 #endif
-        s->current_screen = SCREEN_LIBRARY;
-        screen_library_enter(s);
+        s->current_screen = SCREEN_HOME;
+        screen_home_enter(s);
         return;
     }
 }
@@ -92,73 +94,76 @@ screen_game_detail_draw(struct playos_shell *s)
 {
     int w = s->output_width;
     int h = s->output_height;
-
-    /* ── Background ── */
-    render_begin_frame(0.06f, 0.12f, 0.22f, 1.0f);
-
-    float title_scale = (float)h / 240.0f * s->dpi_scale;
-    float sub_scale   = title_scale * 0.55f;
-    float hint_scale  = sub_scale * 0.8f;
-
-    /* ── Game title (display name from manifest, fallback to id) ── */
+    const struct media_bar_theme *t = media_bar_theme_get();
     int idx = s->selected_game_index;
-    const char *display_name = s->game_names[idx];
-    if (!display_name[0])
-        display_name = s->game_ids[idx];
+    const char *name = s->game_names[idx];
+    const char *version = s->game_versions[idx];
+    const char *desc = s->game_descriptions[idx];
+    float base = (float)h / 240.0f * s->dpi_scale;
+    float panel_x = (float)w * 0.16f;
+    float panel_y = (float)h * 0.16f;
+    float panel_w = (float)w * 0.68f;
+    float panel_h = (float)h * 0.62f;
+    float icon = (float)h * 0.22f;
+    float title_scale = base * 0.85f;
+    float body_scale = base * 0.50f;
+    float hint_scale = base * 0.42f;
+    float desc_x, desc_y;
 
-    float title_w = render_text_width(display_name, title_scale);
-    float title_x = ((float)w - title_w) * 0.5f;
-    float title_y = (float)h * 0.12f;
+    /* Keep the rail and Games column visible behind a modal detail card: the
+     * detail is a zoomed panel, not a separate visual world. */
+    media_bar_draw(s);
 
-    render_draw_text(display_name, title_x, title_y, title_scale,
-                     1.0f, 1.0f, 1.0f, 1.0f);
+    render_draw_rect(0.0f, 0.0f, (float)w, (float)h,
+                     t->bg_r, t->bg_g, t->bg_b, 0.55f);
+    render_draw_rect(panel_x, panel_y, panel_w, panel_h,
+                     0.055f, 0.085f, 0.150f, 0.97f);
+    render_draw_rect(panel_x, panel_y, panel_w, (float)h * 0.004f,
+                     t->accent_r, t->accent_g, t->accent_b, 0.90f);
 
-    /* ── Version subtitle ── */
-    if (s->game_versions[idx][0]) {
+    if (!name[0])
+        name = s->game_ids[idx];
+
+    render_draw_text(name, panel_x + base * 2.0f, panel_y + base * 2.0f,
+                     title_scale, t->text_r, t->text_g, t->text_b, 1.0f);
+
+    if (version[0]) {
         char ver[128];
-        snprintf(ver, sizeof(ver), "v%s", s->game_versions[idx]);
-        float ver_w = render_text_width(ver, sub_scale);
-        render_draw_text(ver, ((float)w - ver_w) * 0.5f,
-                         title_y + title_scale * 10.0f,
-                         sub_scale, 0.4f, 0.6f, 0.8f, 1.0f);
+        snprintf(ver, sizeof(ver), "v%s", version);
+        render_draw_text(ver, panel_x + base * 2.0f,
+                         panel_y + base * 2.0f + title_scale * 10.0f,
+                         body_scale * 0.8f, t->dim_r, t->dim_g, t->dim_b,
+                         1.0f);
     }
 
-    /* ── Icon placeholder ── */
-    float icon_size = 160.0f;
-    float icon_x = ((float)w - icon_size) * 0.5f;
-    float icon_y = title_y + title_scale * 16.0f;
+    if (!screen_library_draw_icon(s, idx,
+                                  panel_x + base * 2.0f,
+                                  panel_y + base * 7.0f,
+                                  icon, 1.0f)) {
+        render_draw_rect(panel_x + base * 2.0f, panel_y + base * 7.0f,
+                         icon, icon, 0.14f, 0.20f, 0.30f, 1.0f);
+        render_draw_text("?", panel_x + base * 2.0f + icon * 0.38f,
+                         panel_y + base * 7.0f + icon * 0.30f,
+                         icon / 62.0f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
+    }
 
-    render_draw_rect(icon_x, icon_y, icon_size, icon_size,
-                     0.15f, 0.25f, 0.40f, 1.0f);
-
-    float q_scale = 5.0f;
-    const char *q = "?";
-    float q_w = render_text_width(q, q_scale);
-    render_draw_text(q,
-                     icon_x + (icon_size - q_w) * 0.5f,
-                     icon_y + icon_size * 0.35f,
-                     q_scale, 0.5f, 0.5f, 0.5f, 1.0f);
-
-    /* ── Description from manifest (fallback to placeholder) ── */
-    float desc_y = icon_y + icon_size + 20.0f;
-    const char *desc = s->game_descriptions[idx];
     if (!desc[0])
         desc = "No description available.";
-    float desc_w = render_text_width(desc, sub_scale);
-    render_draw_text(desc, ((float)w - desc_w) * 0.5f, desc_y,
-                     sub_scale, 0.5f, 0.5f, 0.6f, 1.0f);
 
-    /* ── Launch hint ── */
-    float launch_y = (float)h * 0.55f;
-    const char *launch = "Press [A] to Launch";
-    float launch_w = render_text_width(launch, sub_scale);
-    render_draw_text(launch, ((float)w - launch_w) * 0.5f, launch_y,
-                     sub_scale, 0.84f, 0.42f, 0.0f, 1.0f);
+    desc_x = panel_x + base * 4.0f + icon;
+    desc_y = panel_y + base * 7.0f;
+    render_begin_scissor((int)desc_x, (int)panel_y,
+                         (int)(panel_x + panel_w - desc_x),
+                         (int)panel_h);
+    render_draw_text(desc, desc_x, desc_y, body_scale,
+                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
+    render_end_scissor();
 
-    /* ── Navigation hint ── */
-    const char *back = "[B] Back to Library";
-    float back_w = render_text_width(back, hint_scale);
-    render_draw_text(back, ((float)w - back_w) * 0.5f,
-                     (float)h - hint_scale * 45.0f,
-                     hint_scale, 0.5f, 0.5f, 0.6f, 1.0f);
+    render_draw_text("A: Launch", panel_x + base * 2.0f,
+                     panel_y + panel_h - base * 5.0f, body_scale,
+                     t->accent_r, t->accent_g, t->accent_b, 1.0f);
+    render_draw_text("B: Back to Games",
+                     panel_x + base * 16.0f,
+                     panel_y + panel_h - base * 5.0f, hint_scale,
+                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }

@@ -32,15 +32,13 @@
 
 /* ── Tab definitions ───────────────────────────────────────────────────── */
 
-enum {
-    TAB_DISPLAY = 0,
-    TAB_AUDIO,
-    TAB_POWER,
-    TAB_SYSTEM,
-    TAB_NETWORK,
-    TAB_INPUT,
-    TAB_COUNT
-};
+#define TAB_DISPLAY SHELL_TAB_DISPLAY
+#define TAB_AUDIO   SHELL_TAB_AUDIO
+#define TAB_POWER   SHELL_TAB_POWER
+#define TAB_SYSTEM  SHELL_TAB_SYSTEM
+#define TAB_NETWORK SHELL_TAB_NETWORK
+#define TAB_INPUT   SHELL_TAB_INPUT
+#define TAB_COUNT   SHELL_TAB_COUNT
 
 static const char *tab_names[TAB_COUNT] = {
     "Display",
@@ -411,7 +409,11 @@ screen_settings_wants_full_rate(const struct playos_shell *s)
 void
 screen_settings_enter(struct playos_shell *s)
 {
-    s->settings_tab = TAB_DISPLAY;
+    int pending = s->settings_pending_tab;
+
+    s->settings_pending_tab = -1;
+    s->settings_tab = (pending >= 0 && pending < TAB_COUNT)
+                          ? pending : TAB_DISPLAY;
     s->settings_tab_scroll = 0.0f;
     s->settings_content_scroll = 0.0f;
     s->settings_power_cursor = 0;

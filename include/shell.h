@@ -11,6 +11,7 @@
 #include <time.h>
 
 #include "playos/playos_input.h"
+#include "media_bar.h"
 
 /* S14 P4 tunables */
 #define PLAYOS_INPUT_ACTIVE_S          0.6   /* keep full rate this long after input */
@@ -31,6 +32,17 @@ enum playos_screen {
     SCREEN_SETTINGS,
     SCREEN_RECOVERY,
     SCREEN_INSTALLER,     /* S14-T10: app-style install front-end */
+};
+
+/* Settings tab order, shared with the Media Bar router. */
+enum playos_settings_tab {
+    SHELL_TAB_DISPLAY = 0,
+    SHELL_TAB_AUDIO,
+    SHELL_TAB_POWER,
+    SHELL_TAB_SYSTEM,
+    SHELL_TAB_NETWORK,
+    SHELL_TAB_INPUT,
+    SHELL_TAB_COUNT
 };
 
 /* ── Reserved-button evdev nodes ────────────────────────────────────────
@@ -54,8 +66,9 @@ struct playos_shell {
     bool               running;
     bool               configured;
 
-    /* ── Home menu cursor ── */
-    int    home_cursor;           /* 0 = Library, 1 = Settings */
+    /* ── Home menu cursor / Media Bar (Sprint 28) ── */
+    int    home_cursor;           /* legacy home cursor, unused by the rail */
+    struct media_bar_state media_bar;
 
     /* ── Input (evdev — trusted, keeps SYSTEM/QUICK_MENU) ── */
     int  evdev_fd;             /* Main gamepad node (face buttons, sticks) */
@@ -127,6 +140,7 @@ struct playos_shell {
     char   game_descriptions[64][256];/* Descriptions from manifest.json */
     bool   game_has_icon[64];         /* assets/icon.png exists and loaded */
     int    selected_game_index;
+    bool   library_scanned;            /* manifest scan already performed */
 
     /* ── Lifecycle ── */
     bool   is_suspended;
@@ -142,7 +156,8 @@ struct playos_shell {
     bool             display_brightness_valid;  /* display_brightness filled */
 
     /* ── Settings cursor ── */
-    int    settings_tab;            /* active tab (see TAB_* enum in screen_settings.c) */
+    int    settings_tab;            /* enum playos_settings_tab */
+    int    settings_pending_tab;    /* one-shot tab request for the next enter; -1 = none */
     int    recovery_mode;           /* 1 = launched with PLAYOS_RECOVERY=1 */
     int    recovery_cursor;         /* active recovery menu item */
     int    recovery_confirm;        /* 1 = confirm modal active */
@@ -244,6 +259,9 @@ void screen_home_update(struct playos_shell *s);
 void screen_home_draw(struct playos_shell *s);
 
 void screen_library_enter(struct playos_shell *s);
+void screen_library_load(struct playos_shell *s, bool force);
+bool screen_library_draw_icon(struct playos_shell *s, int index,
+                              float x, float y, float size, float alpha);
 void screen_library_update(struct playos_shell *s);
 void screen_library_draw(struct playos_shell *s);
 

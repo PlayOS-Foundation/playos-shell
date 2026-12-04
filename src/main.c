@@ -718,6 +718,7 @@ main(int argc, char *argv[])
     struct playos_shell shell_state;
     memset(&shell_state, 0, sizeof(shell_state));
     struct playos_shell *s = &shell_state;
+    s->settings_pending_tab = -1;
     g_shell = s;
 
     clock_gettime(CLOCK_MONOTONIC, &s->start_time);
@@ -1079,6 +1080,7 @@ main(int argc, char *argv[])
                 s->recovery_log_view ||
                 s->installer_confirm ||
                 s->installer_hold_start > 0.0 ||
+                media_bar_busy(s) ||
                 /* Diagnostics that must update live (stick/trigger readouts) */
                 (s->current_screen == SCREEN_SETTINGS &&
                  screen_settings_wants_full_rate(s));

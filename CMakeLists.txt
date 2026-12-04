@@ -140,6 +140,9 @@ set(SHELL_SOURCES
     src/input.c
     src/gamepad_db.c
     src/screen_home.c
+    src/media_bar.c
+    src/media_bar_background.c
+    src/media_bar_theme.c
     src/screen_library.c
     src/screen_game_detail.c
     src/screen_settings.c
