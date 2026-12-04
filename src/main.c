@@ -75,6 +75,9 @@ json_str_field(const char *json, const char *key, char *out, size_t outsz)
 /* ── Global (for signal handler) ─────────────────────────────────────── */
 static struct playos_shell *g_shell = NULL;
 
+/* SIGUSR1 is a dev-only remote screenshot trigger (SSH: kill -USR1). */
+static volatile sig_atomic_t g_screenshot_request = 0;
+
 /* ── UI sounds (Sprint 8) ───────────────────────────────────────────────
  * Procedurally generated short tones; unavailable (and gracefully skipped)
  * when no audio device exists, e.g. under QEMU/CI. */
@@ -267,6 +270,13 @@ handle_signal(int sig)
     PLAYOS_LOG_I("shell", "received signal %d, exiting", sig);
     if (g_shell)
         g_shell->running = false;
+}
+
+static void
+handle_screenshot_signal(int sig)
+{
+    (void)sig;
+    g_screenshot_request = 1;
 }
 
 /* ── Power / thermal status bar (Sprint 9) ─────────────────────────────── */
@@ -831,6 +841,7 @@ main(int argc, char *argv[])
     /* ── Signal handlers ── */
     signal(SIGTERM, handle_signal);
     signal(SIGINT,  handle_signal);
+    signal(SIGUSR1, handle_screenshot_signal);
 
     PLAYOS_LOG_I("shell", "entering main loop");
 
@@ -875,6 +886,12 @@ main(int argc, char *argv[])
                 PLAYOS_LOG_I("shell", "ARMOURY CRATE tap - showing overlay");
                 if (playos_trusted_show_overlay(-1) != 0)
                     PLAYOS_LOG_W("shell", "ShowOverlay failed");
+            }
+
+            if (g_screenshot_request) {
+                g_screenshot_request = 0;
+                PLAYOS_LOG_I("shell", "screenshot requested (SIGUSR1)");
+                s->screenshot_pending = true;
             }
 
             if (s->screenshot_pending) {

@@ -23,9 +23,9 @@
 #define MB_CATEGORY_ICON_FRAC    0.25f
 #define MB_CATEGORY_ICON_DIM_FRAC 0.16f
 #define MB_ITEM_FOCUS_FRAC       0.71f
-#define MB_ITEM_PITCH_FRAC       0.11f
-#define MB_ITEM_ICON_FRAC        0.25f
-#define MB_ITEM_ICON_DIM_FRAC    0.11f
+#define MB_ITEM_PITCH_FRAC       0.115f
+#define MB_ITEM_ICON_FRAC        0.22f
+#define MB_ITEM_ICON_DIM_FRAC    0.10f
 #define MB_ITEM_LABEL_X_FRAC     0.53f
 #define MB_ANIM_CATEGORY_S       0.25
 #define MB_ANIM_ITEM_S           0.20
@@ -366,13 +366,60 @@ draw_rail(struct playos_shell *s, float w, float h)
 }
 
 static void
+draw_game_row(struct playos_shell *s, int i, float w, float h,
+              float focus_y, float pitch, float label_x, float base,
+              int active)
+{
+    const struct media_bar_theme *t = media_bar_theme_get();
+    float y = focus_y + (float)i * pitch - s->media_bar.item_offset;
+    int dist = i - s->media_bar.item;
+    float scale = active ? 1.0f : (dist == 1 || dist == -1) ? 0.86f : 0.72f;
+    float alpha = active ? 1.0f : (abs(dist) == 1) ? 0.58f : 0.28f;
+    float size = h * (active ? MB_ITEM_ICON_FRAC
+                             : MB_ITEM_ICON_DIM_FRAC) * scale;
+    float label_scale = base * (active ? 0.58f : 0.46f);
+    float icon_x = w * MB_ACTIVE_X_FRAC - size * 0.5f;
+    float icon_y = y - size * 0.5f;
+    float label_y = y - label_scale * 5.0f;
+    const char *name = s->game_names[i];
+    const char *version = s->game_versions[i];
+
+    if (icon_y < -pitch || icon_y > h + pitch)
+        return;
+
+    draw_game_icon(s, i, icon_x, icon_y, size, alpha);
+
+    if (active) {
+        float tw = render_text_width(name, label_scale);
+        float max_w = w - label_x - base * 2.0f;
+        if (tw > max_w)
+            tw = max_w;
+        render_draw_rect(label_x - label_scale * 1.5f,
+                         label_y - label_scale * 1.2f,
+                         tw + label_scale * 3.0f,
+                         label_scale * 9.0f,
+                         t->accent_r, t->accent_g, t->accent_b, 0.16f);
+    }
+
+    render_begin_scissor((int)label_x, 0, (int)(w - label_x), (int)h);
+    render_draw_text(name, label_x, label_y, label_scale,
+                     t->text_r, t->text_g, t->text_b, alpha);
+    if (version[0] != '\0') {
+        render_draw_text(version, label_x,
+                         label_y + label_scale * 11.0f,
+                         label_scale * 0.62f,
+                         t->dim_r, t->dim_g, t->dim_b, alpha * 0.9f);
+    }
+    render_end_scissor();
+}
+
+static void
 draw_games_column(struct playos_shell *s, float w, float h)
 {
     struct media_bar_state *mb = &s->media_bar;
     const struct media_bar_theme *t = media_bar_theme_get();
     float focus_y = h * MB_ITEM_FOCUS_FRAC;
     float pitch = h * MB_ITEM_PITCH_FRAC;
-    float icon_x = w * MB_ACTIVE_X_FRAC;
     float label_x = w * MB_ITEM_LABEL_X_FRAC;
     float base = h / 240.0f * s->dpi_scale;
 
@@ -383,47 +430,15 @@ draw_games_column(struct playos_shell *s, float w, float h)
         return;
     }
 
-    for (int i = 0; i < s->game_count; i++) {
-        float y = focus_y + (float)i * pitch - mb->item_offset;
-        int dist = i - mb->item;
-        bool active = (dist == 0);
-        float scale = active ? 1.0f : (dist == 1 || dist == -1) ? 0.86f : 0.72f;
-        float alpha = active ? 1.0f : (abs(dist) == 1) ? 0.58f : 0.28f;
-        float size = h * (active ? MB_ITEM_ICON_FRAC
-                                 : MB_ITEM_ICON_DIM_FRAC) * scale;
-        float label_scale = base * (active ? 0.58f : 0.46f);
-        float icon_y = y - size * 0.5f;
-        const char *name = s->game_names[i];
-        const char *version = s->game_versions[i];
-
-        if (icon_y < -pitch || icon_y > h + pitch)
-            continue;
-
-        draw_game_icon(s, i, icon_x, icon_y, size, alpha);
-
-        if (active) {
-            float tw = render_text_width(name, label_scale);
-            float max_w = w - label_x - base * 2.0f;
-            if (tw > max_w)
-                tw = max_w;
-            render_draw_rect(label_x - label_scale * 1.5f,
-                             y - label_scale * 1.2f,
-                             tw + label_scale * 3.0f,
-                             label_scale * 9.0f,
-                             t->accent_r, t->accent_g, t->accent_b, 0.16f);
+    /* Draw the neighbours first, then the focused row, so the large active
+     * icon is never painted over by an adjacent row. */
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < s->game_count; i++) {
+            bool active = (i == mb->item);
+            if ((pass == 0) == active)
+                continue;
+            draw_game_row(s, i, w, h, focus_y, pitch, label_x, base, active);
         }
-
-        render_begin_scissor((int)label_x, 0,
-                             (int)(w - label_x), (int)h);
-        render_draw_text(name, label_x, y, label_scale,
-                         t->text_r, t->text_g, t->text_b, alpha);
-        if (version[0] != '\0') {
-            render_draw_text(version, label_x,
-                             y + label_scale * 11.0f,
-                             label_scale * 0.62f,
-                             t->dim_r, t->dim_g, t->dim_b, alpha * 0.9f);
-        }
-        render_end_scissor();
     }
 }
 
@@ -433,18 +448,18 @@ draw_category_hint(struct playos_shell *s, float w, float h)
     const struct media_bar_theme *t = media_bar_theme_get();
     const char *hint;
     float base = h / 240.0f * s->dpi_scale;
-    float scale = base * 0.42f;
+    float scale = base * 0.52f;
     float tw;
 
     switch (s->media_bar.category) {
-    case MEDIA_BAR_SETTINGS: hint = "A: Open Settings"; break;
-    case MEDIA_BAR_NETWORK:  hint = "A: Open Network settings"; break;
-    case MEDIA_BAR_SYSTEM:   hint = "A: Open System settings"; break;
-    default:                 hint = "D-Pad: Navigate    A: Select"; break;
+    case MEDIA_BAR_SETTINGS: hint = "A: OPEN SETTINGS"; break;
+    case MEDIA_BAR_NETWORK:  hint = "A: OPEN NETWORK SETTINGS"; break;
+    case MEDIA_BAR_SYSTEM:   hint = "A: OPEN SYSTEM SETTINGS"; break;
+    default:                 hint = "D-PAD: NAVIGATE    A: SELECT"; break;
     }
 
     tw = render_text_width(hint, scale);
-    render_draw_text(hint, (w - tw) * 0.5f, h * 0.92f,
+    render_draw_text(hint, (w - tw) * 0.5f, h * 0.90f,
                      scale, t->dim_r, t->dim_g, t->dim_b, 0.9f);
 }
 
