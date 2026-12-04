@@ -438,8 +438,14 @@ media_bar_update(struct playos_shell *s)
 
     cat_target = (float)mb->category * w * MB_CATEGORY_PITCH_FRAC;
     item_target = (float)mb->item * h * MB_ITEM_PITCH_FRAC;
-    mb->category_offset = ease_toward(mb->category_offset, cat_target, dt);
-    mb->item_offset = ease_toward(mb->item_offset, item_target, dt);
+    if (s->reduce_motion) {
+        mb->category_offset = cat_target;
+        mb->item_offset = item_target;
+        mb->anim_until = 0.0;
+    } else {
+        mb->category_offset = ease_toward(mb->category_offset, cat_target, dt);
+        mb->item_offset = ease_toward(mb->item_offset, item_target, dt);
+    }
 
     handle_repeat(s, -1,
                   shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT),
@@ -485,7 +491,7 @@ media_bar_update(struct playos_shell *s)
 bool
 media_bar_busy(const struct playos_shell *s)
 {
-    return s->media_bar.initialized &&
+    return !s->reduce_motion && s->media_bar.initialized &&
            s->elapsed_time < s->media_bar.anim_until;
 }
 
@@ -510,6 +516,38 @@ draw_game_icon(struct playos_shell *s, int index,
                      size / 62.0f, t->text_r, t->text_g, t->text_b, alpha);
 }
 
+/* Shared focus curve (Sprint 32). Reduce motion keeps the size/alpha steps
+ * but removes the scale delta, so rows stay legible without movement. */
+static float
+focus_scale(const struct playos_shell *s, int dist)
+{
+    if (dist == 0 || s->reduce_motion)
+        return 1.0f;
+    return (dist == 1 || dist == -1) ? 0.82f : 0.68f;
+}
+
+static float
+focus_alpha(int dist)
+{
+    if (dist == 0)
+        return 1.0f;
+    return (dist == 1 || dist == -1) ? 0.58f : 0.28f;
+}
+
+/* Two nested translucent rectangles: a soft halo plus the row wash. */
+static void
+focus_glow(const struct playos_shell *s, float x, float y,
+           float w, float h, float alpha)
+{
+    const struct media_bar_theme *t = media_bar_theme_get();
+    float pad = s->output_height * 0.004f;
+
+    render_draw_rect(x - pad, y - pad, w + pad * 2.0f, h + pad * 2.0f,
+                     t->accent_r, t->accent_g, t->accent_b, alpha * 0.45f);
+    render_draw_rect(x, y, w, h,
+                     t->accent_r, t->accent_g, t->accent_b, alpha);
+}
+
 static void
 draw_rail(struct playos_shell *s, float w, float h)
 {
@@ -524,8 +562,8 @@ draw_rail(struct playos_shell *s, float w, float h)
         float x = active_x + (float)i * pitch - mb->category_offset;
         int dist = i - mb->category;
         bool active = (dist == 0);
-        float scale = active ? 1.0f : (dist == 1 || dist == -1) ? 0.76f : 0.56f;
-        float alpha = active ? 1.0f : (dist == 1 || dist == -1) ? 0.55f : 0.28f;
+        float scale = focus_scale(s, dist);
+        float alpha = focus_alpha(dist);
         float size = h * (active ? MB_CATEGORY_ICON_FRAC
                                  : MB_CATEGORY_ICON_DIM_FRAC) * scale;
         float label_scale = base * (active ? 0.42f : 0.32f);
@@ -536,6 +574,10 @@ draw_rail(struct playos_shell *s, float w, float h)
 
         if (x < -pitch || x > w + pitch)
             continue;
+
+        if (active)
+            focus_glow(s, icon_x - size * 0.08f, icon_y - size * 0.08f,
+                       size * 1.16f, size * 1.16f, 0.10f);
 
         media_bar_category_icon(i, icon_x, icon_y, size, alpha);
         render_draw_text(label, x - label_w * 0.5f,
@@ -553,8 +595,8 @@ draw_game_row(struct playos_shell *s, int i, float w, float h,
     const struct media_bar_theme *t = media_bar_theme_get();
     float y = focus_y + (float)i * pitch - s->media_bar.item_offset;
     int dist = i - s->media_bar.item;
-    float scale = active ? 1.0f : (dist == 1 || dist == -1) ? 0.86f : 0.72f;
-    float alpha = active ? 1.0f : (abs(dist) == 1) ? 0.58f : 0.28f;
+    float scale = focus_scale(s, dist);
+    float alpha = focus_alpha(dist);
     float size = h * (active ? MB_ITEM_ICON_FRAC
                              : MB_ITEM_ICON_DIM_FRAC) * scale;
     float label_scale = base * (active ? 0.58f : 0.46f);
@@ -574,11 +616,10 @@ draw_game_row(struct playos_shell *s, int i, float w, float h,
         float max_w = w - label_x - base * 2.0f;
         if (tw > max_w)
             tw = max_w;
-        render_draw_rect(label_x - label_scale * 1.5f,
-                         label_y - label_scale * 1.2f,
-                         tw + label_scale * 3.0f,
-                         label_scale * 9.0f,
-                         t->accent_r, t->accent_g, t->accent_b, 0.16f);
+        focus_glow(s, label_x - label_scale * 1.5f,
+                   label_y - label_scale * 1.2f,
+                   tw + label_scale * 3.0f,
+                   label_scale * 9.0f, 0.16f);
     }
 
     render_begin_scissor((int)label_x, 0, (int)(w - label_x), (int)h);
@@ -639,7 +680,7 @@ draw_category_column(struct playos_shell *s, float w, float h)
             char label[160], value[128];
             float y = focus_y + (float)i * pitch - mb->item_offset;
             int dist = i - mb->item;
-            float alpha = active ? 1.0f : (abs(dist) == 1) ? 0.58f : 0.28f;
+            float alpha = focus_alpha(dist);
             float label_scale = base * (active ? 0.58f : 0.46f);
             float value_scale = base * (active ? 0.42f : 0.34f);
             float label_y = y - label_scale * 5.0f;
@@ -653,11 +694,10 @@ draw_category_column(struct playos_shell *s, float w, float h)
                       value, sizeof(value));
 
             if (active) {
-                render_draw_rect(label_x - label_scale * 1.5f,
-                                 label_y - label_scale * 1.2f,
-                                 w - label_x - base * 2.0f,
-                                 label_scale * 9.0f,
-                                 t->accent_r, t->accent_g, t->accent_b, 0.16f);
+                focus_glow(s, label_x - label_scale * 1.5f,
+                           label_y - label_scale * 1.2f,
+                           w - label_x - base * 2.0f,
+                           label_scale * 9.0f, 0.16f);
             }
 
             render_begin_scissor((int)label_x, 0,

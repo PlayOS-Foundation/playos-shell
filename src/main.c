@@ -78,12 +78,20 @@ static struct playos_shell *g_shell = NULL;
 /* SIGUSR1 is a dev-only remote screenshot trigger (SSH: kill -USR1). */
 static volatile sig_atomic_t g_screenshot_request = 0;
 
-/* ── UI sounds (Sprint 8) ───────────────────────────────────────────────
+/* ── UI sounds (Sprint 8, polished in Sprint 32) ────────────────────────
  * Procedurally generated short tones; unavailable (and gracefully skipped)
- * when no audio device exists, e.g. under QEMU/CI. */
+ * when no audio device exists, e.g. under QEMU/CI. Each tone is enveloped to
+ * avoid clicks and kept at a low peak so navigation stays unobtrusive. */
 static Sound g_nav_sound     = { 0 };
 static Sound g_confirm_sound = { 0 };
+static Sound g_back_sound    = { 0 };
+static Sound g_error_sound   = { 0 };
 static bool  g_audio_ready   = false;
+
+/* Newest capture preview (Sprint 32). Loaded on a successful capture and
+ * unloaded when its toast window expires or on exit. */
+static Texture2D g_shot_thumb = { 0 };
+static bool      g_shot_thumb_loaded = false;
 
 /* ADR-0007: audio has one foreground owner. A game owns the playback PCM while
  * it is foreground, so the shell must close its own device when a game starts —
@@ -96,10 +104,11 @@ static double g_audio_next_retry = 0.0;
 #define SHELL_TAU 6.283185307179586f
 
 static Sound
-shell_make_tone(float freq, float seconds)
+shell_make_tone(float freq, float seconds, float peak)
 {
     const int sample_rate = 44100;
     const int frames = (int)(sample_rate * seconds);
+    const int edge = sample_rate / 500;   /* 2 ms attack/release */
 
     Wave wave = { 0 };
     wave.frameCount = (unsigned int)frames;
@@ -113,7 +122,14 @@ shell_make_tone(float freq, float seconds)
     int16_t *samples = (int16_t *)wave.data;
     for (int i = 0; i < frames; i++) {
         const float t = (float)i / (float)sample_rate;
-        samples[i] = (int16_t)(11000.0f * sinf(SHELL_TAU * freq * t));
+        float env = 1.0f;
+        if (i < edge)
+            env = (float)i / (float)edge;
+        else if (i > frames - edge)
+            env = (float)(frames - i) / (float)edge;
+        if (env < 0.0f)
+            env = 0.0f;
+        samples[i] = (int16_t)(peak * env * sinf(SHELL_TAU * freq * t));
     }
 
     Sound sound = LoadSoundFromWave(wave);
@@ -121,18 +137,22 @@ shell_make_tone(float freq, float seconds)
     return sound;
 }
 
-static void
-shell_play_nav(void)
+void
+shell_ui_tone_play(struct playos_shell *s, enum shell_ui_tone tone)
 {
-    if (g_audio_ready && IsSoundValid(g_nav_sound))
-        PlaySound(g_nav_sound);
-}
+    if (!s || !s->ui_sounds || !g_audio_ready)
+        return;
 
-static void
-shell_play_confirm(void)
-{
-    if (g_audio_ready && IsSoundValid(g_confirm_sound))
-        PlaySound(g_confirm_sound);
+    Sound sound = (Sound){ 0 };
+    switch (tone) {
+    case SHELL_TONE_MOVE:    sound = g_nav_sound;     break;
+    case SHELL_TONE_CONFIRM: sound = g_confirm_sound; break;
+    case SHELL_TONE_BACK:    sound = g_back_sound;    break;
+    case SHELL_TONE_ERROR:   sound = g_error_sound;   break;
+    }
+
+    if (IsSoundValid(sound))
+        PlaySound(sound);
 }
 
 static void
@@ -179,6 +199,10 @@ shell_audio_bootstrap(void)
     if (g_audio_ready)
         return;
 
+    /* UI sounds disabled: do not hold the playback device at all. */
+    if (g_shell && !g_shell->ui_sounds)
+        return;
+
     /* A foreground game owns the playback device (ADR-0007); do not steal it
      * back until that game is gone. */
     if (g_game_foreground)
@@ -202,8 +226,11 @@ shell_audio_bootstrap(void)
         return;
     }
 
-    g_nav_sound = shell_make_tone(660.0f, 0.07f);
-    g_confirm_sound = shell_make_tone(880.0f, 0.12f);
+    /* Low peaks (-16..-20 dBFS) keep navigation unobtrusive. */
+    g_nav_sound     = shell_make_tone(880.0f,  0.045f, 3277.0f);
+    g_confirm_sound = shell_make_tone(1320.0f, 0.090f, 4125.0f);
+    g_back_sound    = shell_make_tone(660.0f,  0.055f, 3277.0f);
+    g_error_sound   = shell_make_tone(220.0f,  0.140f, 5193.0f);
 
     if (IsSoundValid(g_confirm_sound))
         PlaySound(g_confirm_sound);   /* startup chime */
@@ -219,6 +246,10 @@ shell_audio_shutdown(void)
             UnloadSound(g_nav_sound);
         if (IsSoundValid(g_confirm_sound))
             UnloadSound(g_confirm_sound);
+        if (IsSoundValid(g_back_sound))
+            UnloadSound(g_back_sound);
+        if (IsSoundValid(g_error_sound))
+            UnloadSound(g_error_sound);
 
         CloseAudioDevice();
     }
@@ -227,8 +258,23 @@ shell_audio_shutdown(void)
      * (rebuilding the tones) as soon as it is allowed to. */
     g_nav_sound = (Sound){ 0 };
     g_confirm_sound = (Sound){ 0 };
+    g_back_sound = (Sound){ 0 };
+    g_error_sound = (Sound){ 0 };
     g_audio_ready = false;
     g_audio_next_retry = 0.0;
+}
+
+void
+shell_ui_sounds_set_enabled(struct playos_shell *s, bool enabled)
+{
+    if (!s)
+        return;
+    s->ui_sounds = enabled;
+    if (!enabled) {
+        shell_audio_shutdown();
+    } else {
+        g_audio_next_retry = 0.0;   /* bootstrap on the next frame */
+    }
 }
 
 /* Hand the playback PCM to a game that is about to render (ADR-0007). */
@@ -468,7 +514,27 @@ shell_take_screenshot(struct playos_shell *s)
         s->screenshot_ok = false;
     }
 
-    s->screenshot_flash_until = s->elapsed_time + 1.5;
+    if (s->screenshot_ok) {
+        if (g_shot_thumb_loaded) {
+            UnloadTexture(g_shot_thumb);
+            g_shot_thumb_loaded = false;
+        }
+        Image thumb = LoadImage(path);
+        if (thumb.data != NULL) {
+            if (thumb.width > 640) {
+                int th = thumb.height * 640 / thumb.width;
+                ImageResize(&thumb, 640, th > 0 ? th : 360);
+            }
+            g_shot_thumb = LoadTextureFromImage(thumb);
+            g_shot_thumb_loaded = IsTextureValid(g_shot_thumb);
+            UnloadImage(thumb);
+        }
+        shell_toast_push(s, "Screenshot saved", 3.0);
+    } else {
+        shell_toast_push(s, "Screenshot failed", 3.0);
+    }
+
+    s->screenshot_flash_until = s->elapsed_time + 3.0;
     PLAYOS_LOG_I("shell", "screenshot -> %s (ok=%d)", path,
                  (int)s->screenshot_ok);
 }
@@ -539,18 +605,68 @@ shell_status_bar_setting_save(const struct playos_shell *s)
     fclose(f);
 }
 
-static void
-shell_screenshot_toast_draw(struct playos_shell *s)
-{
-    const char *msg = s->screenshot_ok ? "Screenshot saved" : "Screenshot failed";
-    float scale = (float)s->output_height / 240.0f * s->dpi_scale * 0.7f;
-    float w = render_text_width(msg, scale);
-    float x = ((float)s->output_width - w) * 0.5f;
-    float y = (float)s->output_height * 0.12f;
+/* ── Reduce-motion preference (persisted on /data) ──────────────────────
+ * Defaults to OFF; disables easing and focus scaling for accessibility. */
+#define SHELL_REDUCE_MOTION_CONF "/data/config/reduce-motion"
 
-    render_draw_rect(x - scale * 2.0f, y - scale, w + scale * 4.0f,
-                     scale * 9.0f, 0.0f, 0.0f, 0.0f, 0.75f);
-    render_draw_text(msg, x, y, scale, 1.0f, 1.0f, 1.0f, 1.0f);
+void
+shell_reduce_motion_setting_load(struct playos_shell *s)
+{
+    s->reduce_motion = false;
+
+    FILE *f = fopen(SHELL_REDUCE_MOTION_CONF, "r");
+    if (!f)
+        return;
+    int c = fgetc(f);
+    if (c == '0' || c == '1')
+        s->reduce_motion = (c == '1');
+    fclose(f);
+}
+
+void
+shell_reduce_motion_setting_save(const struct playos_shell *s)
+{
+    mkdir("/data/config", 0755);
+    FILE *f = fopen(SHELL_REDUCE_MOTION_CONF, "w");
+    if (!f) {
+        PLAYOS_LOG_W("shell", "cannot persist reduce-motion setting");
+        return;
+    }
+    fputc(s->reduce_motion ? '1' : '0', f);
+    fputc('\n', f);
+    fclose(f);
+}
+
+/* ── UI-sound preference (persisted on /data) ───────────────────────────
+ * Defaults to ON; the tones are quiet and can be switched off in Appearance. */
+#define SHELL_UI_SOUNDS_CONF "/data/config/ui-sounds"
+
+void
+shell_ui_sounds_setting_load(struct playos_shell *s)
+{
+    s->ui_sounds = true;
+
+    FILE *f = fopen(SHELL_UI_SOUNDS_CONF, "r");
+    if (!f)
+        return;
+    int c = fgetc(f);
+    if (c == '0' || c == '1')
+        s->ui_sounds = (c == '1');
+    fclose(f);
+}
+
+void
+shell_ui_sounds_setting_save(const struct playos_shell *s)
+{
+    mkdir("/data/config", 0755);
+    FILE *f = fopen(SHELL_UI_SOUNDS_CONF, "w");
+    if (!f) {
+        PLAYOS_LOG_W("shell", "cannot persist UI-sounds setting");
+        return;
+    }
+    fputc(s->ui_sounds ? '1' : '0', f);
+    fputc('\n', f);
+    fclose(f);
 }
 
 /* ── Transient toast + boot-slot reader (Sprint 11) ──────────────────────
@@ -559,12 +675,18 @@ shell_screenshot_toast_draw(struct playos_shell *s)
  * and the shell can learn which slot/version a pending update targets. */
 
 void
-shell_set_toast(struct playos_shell *s, const char *msg)
+shell_toast_push(struct playos_shell *s, const char *msg, double seconds)
 {
     if (!s || !msg)
         return;
     snprintf(s->toast_msg, sizeof(s->toast_msg), "%s", msg);
-    s->toast_until = s->elapsed_time + 4.0;
+    s->toast_until = s->elapsed_time + seconds;
+}
+
+void
+shell_set_toast(struct playos_shell *s, const char *msg)
+{
+    shell_toast_push(s, msg, 4.0);
 }
 
 static void
@@ -576,11 +698,39 @@ shell_toast_draw(struct playos_shell *s)
     float scale = (float)s->output_height / 240.0f * s->dpi_scale * 0.7f;
     float w = render_text_width(s->toast_msg, scale);
     float x = ((float)s->output_width - w) * 0.5f;
-    float y = (float)s->output_height * 0.12f;
+    /* Top-centre, clear of the screen heading at 0.12h and the wordmark. */
+    float y = (float)s->output_height * 0.035f;
 
     render_draw_rect(x - scale * 2.0f, y - scale, w + scale * 4.0f,
                      scale * 9.0f, 0.0f, 0.0f, 0.0f, 0.75f);
     render_draw_text(s->toast_msg, x, y, scale, 1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+static void
+shell_screenshot_thumb_draw(struct playos_shell *s)
+{
+    if (!g_shot_thumb_loaded || s->output_height <= 0)
+        return;
+
+    float bar_h = s->status_bar_enabled
+                      ? (float)s->output_height * 0.06f : 0.0f;
+    float hh = (float)s->output_height * 0.18f;
+    float ww = hh * (float)g_shot_thumb.width / (float)g_shot_thumb.height;
+    float margin = (float)s->output_height * 0.03f;
+    float x = (float)s->output_width - ww - margin;
+    float y = (float)s->output_height - bar_h - margin - hh;
+
+    DrawRectangle((int)(x - 2.0f), (int)(y - 2.0f),
+                  (int)ww + 4, (int)hh + 4, Fade(BLACK, 0.55f));
+    DrawTexturePro(g_shot_thumb,
+                   (Rectangle){ 0.0f, 0.0f,
+                                (float)g_shot_thumb.width,
+                                (float)g_shot_thumb.height },
+                   (Rectangle){ x, y, ww, hh },
+                   (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+    DrawRectangleLinesEx((Rectangle){ x - 2.0f, y - 2.0f,
+                                      ww + 4.0f, hh + 4.0f },
+                         2.0f, Fade(WHITE, 0.65f));
 }
 
 /* Minimal hand-rolled JSON string extractor — mirrors playos-init's
@@ -835,6 +985,8 @@ main(int argc, char *argv[])
     shell_screenshot_setting_load(s);
     /* Status bar preference also lives on /data and defaults to ON. */
     shell_status_bar_setting_load(s);
+    shell_reduce_motion_setting_load(s);
+    shell_ui_sounds_setting_load(s);
 
     s->output_width = 1920;
     s->output_height = 1080;
@@ -1001,18 +1153,19 @@ main(int argc, char *argv[])
         shell_audio_bootstrap();
         shell_audio_apply_defaults();
 
-        /* UI sounds: confirm on A, navigation on d-pad / shoulders / back. */
+        /* UI sounds: confirm on A, back on B, move on d-pad / shoulders. */
         if (!s->is_suspended) {
             if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH))
-                shell_play_confirm();
+                shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+            else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST))
+                shell_ui_tone_play(s, SHELL_TONE_BACK);
             else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) ||
                      shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) ||
                      shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT) ||
                      shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT) ||
                      shell_input_button_pressed(s, PLAYOS_BUTTON_L1) ||
-                     shell_input_button_pressed(s, PLAYOS_BUTTON_R1) ||
-                     shell_input_button_pressed(s, PLAYOS_BUTTON_EAST))
-                shell_play_nav();
+                     shell_input_button_pressed(s, PLAYOS_BUTTON_R1))
+                shell_ui_tone_play(s, SHELL_TONE_MOVE);
         }
 
         /* Lifecycle events from playos-init */
@@ -1221,9 +1374,13 @@ main(int argc, char *argv[])
 
                 /* Captures are taken in the input section (they must also
                  * work while the shell is suspended in game), so only the
-                 * toast is drawn here. */
-                if (s->elapsed_time < s->screenshot_flash_until)
-                    shell_screenshot_toast_draw(s);
+                 * preview and toast are drawn here. */
+                if (s->elapsed_time < s->screenshot_flash_until) {
+                    shell_screenshot_thumb_draw(s);
+                } else if (g_shot_thumb_loaded) {
+                    UnloadTexture(g_shot_thumb);
+                    g_shot_thumb_loaded = false;
+                }
 
                 if (s->elapsed_time < s->toast_until)
                     shell_toast_draw(s);
@@ -1257,6 +1414,10 @@ main(int argc, char *argv[])
     PLAYOS_LOG_I("shell", "shutting down");
 
     shell_audio_shutdown();
+    if (g_shot_thumb_loaded) {
+        UnloadTexture(g_shot_thumb);
+        g_shot_thumb_loaded = false;
+    }
 
     /* Closes the raylib window: destroys EGL surface/context, the
      * wl_egl_window, xdg surfaces, and disconnects from Wayland. */

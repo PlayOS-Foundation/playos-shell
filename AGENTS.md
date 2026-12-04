@@ -79,6 +79,14 @@ The backend owns:
 
 The Media Bar (`media_bar.c`) draws the category rail and Games column over `media_bar_background.c`; all dimensions are fractions of the output. Game icons come from `screen_library.c`; category icons are Lucide (ISC) PNGs under `assets/media_bar/icons/` with their license, and the procedural glyphs are only a fallback.
 
+## Settings and UI Feedback (Sprint 32)
+
+- Persisted options are one small file each under `/data/config/`: `theme`, `status-bar`, `reduce-motion`, `ui-sounds` (S37 will consolidate them into `settings.json`).
+- Appearance (Settings tab) edits them with the controller: Up/Down selects a row, Left/Right or A changes it.
+- UI sounds synthesise four tones at runtime (`shell_make_tone`): move 880 Hz, confirm 1320 Hz, back 660 Hz, error 220 Hz, each with a 2 ms attack/release and a −16..−20 dBFS peak. They play through Raylib's audio device, which is **closed before a game starts** and re-acquired afterwards (ADR-0007). Do not add a second playback path.
+- Reduce motion disables easing and the focus scale while keeping focus alpha and glow.
+- Screenshots show a bottom-right thumbnail for ~3 s; the toast sits top-centre so it clears screen headings.
+
 ## Frame Callback Vsync
 
 Frame pacing uses the standard Wayland vsync pattern inside `rcore_playos.c`'s `SwapScreenBuffer()` (called by raylib's `EndDrawing()`):

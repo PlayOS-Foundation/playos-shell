@@ -171,6 +171,8 @@ struct playos_shell {
 
     /* ── Status bar (persisted appearance option) ── */
     bool   status_bar_enabled;      /* draw the bottom status bar when true */
+    bool   reduce_motion;           /* disable easing/scale animations */
+    bool   ui_sounds;               /* navigation tones enabled */
     /* ── Selectable rows (System tab) ── */
     int    settings_power_cursor;   /* 0 = Screenshot, 1 = Power Off, 2 = Restart,
                                        3 = Check for Update, 4 = Apply Update,
@@ -181,7 +183,7 @@ struct playos_shell {
     bool   screenshot_enabled;      /* capture on reserved button when true */
     bool   screenshot_pending;      /* one-frame request to capture */
     bool   screenshot_ok;           /* last capture result */
-    double screenshot_flash_until;  /* elapsed_time until toast hides */
+    double screenshot_flash_until;  /* elapsed_time until toast/thumb hides */
     double screenshot_debounce_until; /* ignore repeat presses until then */
 
     /* ── Software update (Sprint 11) ── */
@@ -246,7 +248,18 @@ void shell_handle_lifecycle(struct playos_shell *s);
 /* ── Transient toast + boot slot (defined in main.c) ─────────────────── */
 
 void shell_set_toast(struct playos_shell *s, const char *msg);
+void shell_toast_push(struct playos_shell *s, const char *msg, double seconds);
 void shell_refresh_boot_slot(struct playos_shell *s);
+
+/* Navigation tones (defined in main.c; no-op when UI sounds are disabled). */
+enum shell_ui_tone {
+    SHELL_TONE_MOVE = 0,
+    SHELL_TONE_CONFIRM,
+    SHELL_TONE_BACK,
+    SHELL_TONE_ERROR
+};
+void shell_ui_tone_play(struct playos_shell *s, enum shell_ui_tone tone);
+void shell_ui_sounds_set_enabled(struct playos_shell *s, bool enabled);
 
 /* ── Screen switching (defined in main.c) ───────────────────────────────
  * Sets previous/current screen and runs the target's screen_*_enter logic.
@@ -358,6 +371,10 @@ void shell_screenshot_setting_load(struct playos_shell *s);
 void shell_screenshot_setting_save(const struct playos_shell *s);
 void shell_status_bar_setting_load(struct playos_shell *s);
 void shell_status_bar_setting_save(const struct playos_shell *s);
+void shell_reduce_motion_setting_load(struct playos_shell *s);
+void shell_reduce_motion_setting_save(const struct playos_shell *s);
+void shell_ui_sounds_setting_load(struct playos_shell *s);
+void shell_ui_sounds_setting_save(const struct playos_shell *s);
 
 /* ── Input (defined in input.c) ──────────────────────────────────────── */
 

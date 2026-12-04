@@ -306,7 +306,7 @@ screen_settings_update(struct playos_shell *s)
 
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) && *cursor > 0)
             (*cursor)--;
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 1)
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 3)
             (*cursor)++;
 
         if (*cursor == 0) {
@@ -318,10 +318,20 @@ screen_settings_update(struct playos_shell *s)
                 media_bar_theme_set(strcmp(media_bar_theme_id(), "dark") == 0
                                     ? "blue" : "dark");
         } else if (left || right || south) {
-            s->status_bar_enabled = south
-                ? !s->status_bar_enabled
-                : right;
-            shell_status_bar_setting_save(s);
+            bool *flag = (*cursor == 1) ? &s->status_bar_enabled
+                       : (*cursor == 2) ? &s->reduce_motion
+                                        : &s->ui_sounds;
+
+            *flag = south ? !*flag : right;
+
+            if (*cursor == 1) {
+                shell_status_bar_setting_save(s);
+            } else if (*cursor == 2) {
+                shell_reduce_motion_setting_save(s);
+            } else {
+                shell_ui_sounds_setting_save(s);
+                shell_ui_sounds_set_enabled(s, s->ui_sounds);
+            }
         }
     }
 
@@ -509,6 +519,35 @@ draw_theme_card(struct playos_shell *s, float x, float y, float cw, float ch,
 }
 
 static void
+draw_toggle_row(struct playos_shell *s, const char *label, bool on,
+                float y, int selected)
+{
+    const struct media_bar_theme *t = media_bar_theme_get();
+    int w = s->output_width;
+    float base = (float)s->output_height / 240.0f * s->dpi_scale;
+    float edge = (float)w * 0.10f;
+    float row_w = (float)w * 0.80f;
+    const char *state = on ? "On" : "Off";
+    float sw = render_text_width(state, base * 0.54f);
+
+    if (selected) {
+        render_draw_rect(edge - base * 0.6f, y - base * 0.7f,
+                         row_w + base, base * 5.0f,
+                         t->accent_r, t->accent_g, t->accent_b, 0.14f);
+        render_draw_rect(edge - base * 0.6f, y - base * 0.7f,
+                         base * 0.18f, base * 5.0f,
+                         t->accent_r, t->accent_g, t->accent_b, 1.0f);
+    }
+
+    render_draw_text(label, edge, y, base * 0.54f,
+                     t->text_r, t->text_g, t->text_b, 1.0f);
+    render_draw_text(state, edge + row_w - sw, y, base * 0.54f,
+                     on ? t->accent_r : t->dim_r,
+                     on ? t->accent_g : t->dim_g,
+                     on ? t->accent_b : t->dim_b, 1.0f);
+}
+
+static void
 draw_appearance_tab(struct playos_shell *s)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
@@ -516,18 +555,16 @@ draw_appearance_tab(struct playos_shell *s)
     int h = s->output_height;
     float base = (float)h / 240.0f * s->dpi_scale;
     float cw = (float)w * 0.30f;
-    float ch = (float)h * 0.22f;
-    float y = (float)h * 0.32f;
+    float ch = (float)h * 0.20f;
+    float y = (float)h * 0.29f;
     float edge = (float)w * 0.10f;
-    float row_w = (float)w * 0.80f;
     int cursor = s->settings_appearance_cursor;
-    float row_y = (float)h * 0.63f;
 
     /* Theme section */
-    render_draw_text("Theme", edge, (float)h * 0.27f, base * 0.50f,
+    render_draw_text("Theme", edge, (float)h * 0.24f, base * 0.50f,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
     if (cursor == 0)
-        render_draw_rect(edge - base * 0.6f, (float)h * 0.265f,
+        render_draw_rect(edge - base * 0.6f, (float)h * 0.235f,
                          base * 0.18f, base * 1.1f,
                          t->accent_r, t->accent_g, t->accent_b, 1.0f);
 
@@ -538,32 +575,20 @@ draw_appearance_tab(struct playos_shell *s)
                     0.04f, 0.04f, 0.06f,
                     strcmp(media_bar_theme_id(), "dark") == 0);
 
-    /* Status bar row */
-    if (cursor == 1)
-        render_draw_rect(edge - base * 0.6f, row_y - base * 0.7f,
-                         row_w + base, base * 5.6f,
-                         t->accent_r, t->accent_g, t->accent_b, 0.14f);
-    render_draw_text("Status bar", edge, row_y, base * 0.54f,
-                     t->text_r, t->text_g, t->text_b, 1.0f);
+    draw_toggle_row(s, "Status bar", s->status_bar_enabled,
+                    (float)h * 0.56f, cursor == 1);
+    draw_toggle_row(s, "Reduce motion", s->reduce_motion,
+                    (float)h * 0.63f, cursor == 2);
+    draw_toggle_row(s, "UI sounds", s->ui_sounds,
+                    (float)h * 0.70f, cursor == 3);
 
-    {
-        const char *state = s->status_bar_enabled ? "On" : "Off";
-        float sw = render_text_width(state, base * 0.54f);
-        if (s->status_bar_enabled)
-            render_draw_text(state, edge + row_w - sw, row_y, base * 0.54f,
-                             t->accent_r, t->accent_g, t->accent_b, 1.0f);
-        else
-            render_draw_text(state, edge + row_w - sw, row_y, base * 0.54f,
-                             t->dim_r, t->dim_g, t->dim_b, 1.0f);
-    }
-    render_draw_text("Battery, temperature, profile and thermal state",
-                     edge, row_y + base * 1.7f, base * 0.42f,
+    render_draw_text("Status bar: battery, temperature, profile, thermal",
+                     edge, (float)h * 0.755f, base * 0.42f,
                      t->dim_r, t->dim_g, t->dim_b, 0.9f);
-
     render_draw_text("D-Pad Up/Down: select   Left/Right or A: change",
-                     (float)w * 0.12f, (float)h * 0.75f, base * 0.48f,
+                     (float)w * 0.12f, (float)h * 0.80f, base * 0.48f,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
-    render_draw_text("B: Back", (float)w * 0.12f, (float)h * 0.86f,
+    render_draw_text("B: Back", (float)w * 0.12f, (float)h * 0.87f,
                      base * 0.48f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }
 
