@@ -54,7 +54,7 @@ recovery_log_load(struct playos_shell *s)
 }
 
 /* Read the tail of s->recovery_log_path into out (last 8KB, last 16 lines,
- * NUL-terminated) so the LVGL content view can show it in one label.
+ * NUL-terminated) so the Media Bar content view can show it in one label.
  * Returns 0 on success, -1 when the file cannot be opened. */
 int
 recovery_log_tail(struct playos_shell *s, char *out, size_t out_sz)

@@ -203,9 +203,9 @@ installer_scan_disks(struct playos_shell *s)
 
 /* ── Screen hooks ─────────────────────────────────────────────────────── */
 
-/* The hold-to-confirm action, shared with the LVGL installer view: validate
- * the target, start the screen-less worker, and move into the progress stage
- * (or the error card). */
+/* The hold-to-confirm action, shared with the Media Bar installer view:
+ * validate the target, start the screen-less worker, and move into the
+ * progress stage (or the error card). */
 void
 installer_confirm_start(struct playos_shell *s)
 {

@@ -728,9 +728,9 @@ int screen_network_keyboard_open(void)
     return g.kb_open;
 }
 
-/* ── LVGL view API (Sprint 18 T8) ────────────────────────────────────────
- * The LVGL Network panel drives the same logic state; these accessors and
- * actions keep the scan/status/connect/OSK behaviour in this one file. */
+/* ── View API (Sprint 28) ────────────────────────────────────────────────
+ * The Media Bar Network panel drives the same logic state; these accessors
+ * and actions keep the scan/status/connect/OSK behaviour in this one file. */
 
 int
 net_ap_count(void)

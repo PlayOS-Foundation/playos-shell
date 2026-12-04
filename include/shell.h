@@ -233,7 +233,7 @@ void shell_refresh_boot_slot(struct playos_shell *s);
 
 /* ── Screen switching (defined in main.c) ───────────────────────────────
  * Sets previous/current screen and runs the target's screen_*_enter logic.
- * The LVGL screens call this too, so the state machine and the enter-time
+ * The Media Bar screens call this too, so the state machine and the enter-time
  * data loading (library scan, Wi-Fi scan, ...) stay in one place. */
 void shell_switch_screen(struct playos_shell *s, enum playos_screen screen);
 
@@ -269,13 +269,13 @@ int  screen_network_keyboard_open(void);
 bool screen_settings_wants_full_rate(const struct playos_shell *s);
 
 /* Settings logic helpers (defined in screen_settings.c), shared with the
- * LVGL Settings view so the logic layer stays in one place. */
+ * Media Bar Settings view so the logic layer stays in one place. */
 int  settings_adjust_brightness(struct playos_shell *s, int delta);
 bool settings_scan_update_bundle(struct playos_shell *s);
 bool settings_install_payload_present(struct playos_shell *s);
 
 /* ── Network logic layer (defined in screen_network.c, Sprint 18 T8) ─────
- * The LVGL Network panel consumes the same scan/status/connect/OSK logic as
+ * The Media Bar Network panel consumes the same scan/status/connect/OSK logic as
  * the raylib panel; only the presentation differs. */
 struct net_ap_view {
     char ssid[64];
@@ -309,7 +309,7 @@ void screen_recovery_update(struct playos_shell *s);
 void screen_recovery_draw(struct playos_shell *s);
 
 /* Recovery logic helpers (defined in screen_recovery.c), shared with the
- * LVGL recovery view. */
+ * Media Bar recovery view. */
 void recovery_log_load(struct playos_shell *s);
 int  recovery_log_tail(struct playos_shell *s, char *out, size_t out_sz);
 void recovery_rollback(struct playos_shell *s);
@@ -320,7 +320,7 @@ void screen_installer_enter(struct playos_shell *s);
 void screen_installer_update(struct playos_shell *s);
 void screen_installer_draw(struct playos_shell *s);
 
-/* Installer hold-to-confirm action, shared with the LVGL installer view. */
+/* Installer hold-to-confirm action, shared with the Media Bar installer view. */
 void installer_confirm_start(struct playos_shell *s);
 
 /* ── Full-output capture (defined in screencopy.c) ───────────────────── */

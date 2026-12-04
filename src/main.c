@@ -28,7 +28,6 @@
 
 #include "raylib.h"
 #include "shell.h"
-#include "shell_lvgl.h"
 #include "playos-v1-client-protocol.h"
 #include "playos/playos_system.h"
 #include "playos/playos_logging.h"
@@ -838,12 +837,6 @@ main(int argc, char *argv[])
     int    frame_count = 0;
     struct timespec last_fps_time = s->start_time;
 
-    /* Sprint 18: LVGL shell core (Path 1). Inert unless compiled in and the
-     * /data/config/lvgl-shell marker file is present; otherwise the raylib
-     * screen path below is unchanged. */
-    shell_lvgl_init(s, s->output_width, s->output_height);
-
-
     while (s->running && !WindowShouldClose()) {
         struct timespec frame_start;
         clock_gettime(CLOCK_MONOTONIC, &frame_start);
@@ -1050,9 +1043,7 @@ main(int argc, char *argv[])
          * dropped the user back to the shell — it looked like the game quitting
          * on B. While suspended the shell's UI must be inert; only the
          * reserved-button gestures above and the volume keys may act. */
-        /* While the LVGL shell owns the UI, input reaches the screens through
-         * LVGL's indevs instead of the per-screen update handlers. */
-        if (!s->is_suspended && !shell_lvgl_enabled()) {
+        if (!s->is_suspended) {
             switch (s->current_screen) {
             case SCREEN_HOME:        screen_home_update(s);        break;
             case SCREEN_LIBRARY:     screen_library_update(s);     break;
@@ -1062,12 +1053,6 @@ main(int argc, char *argv[])
             case SCREEN_INSTALLER:   screen_installer_update(s);   break;
             }
         }
-
-        /* Pump LVGL every iteration so its indevs sample the gamepad at the
-         * full loop rate. The idle policy below may still defer presenting,
-         * but input/timers must never run at the ~8 fps idle draw pace. */
-        if (!s->is_suspended && shell_lvgl_enabled())
-            shell_lvgl_frame(s);
 
         /* Draw current screen — skip while suspended/backgrounded.
          *
@@ -1096,10 +1081,7 @@ main(int argc, char *argv[])
                 s->installer_hold_start > 0.0 ||
                 /* Diagnostics that must update live (stick/trigger readouts) */
                 (s->current_screen == SCREEN_SETTINGS &&
-                 screen_settings_wants_full_rate(s)) ||
-                /* LVGL animations/timers must run at full rate, not the
-                 * ~8 fps idle pace (Sprint 22 consequence, Sprint 18 T2). */
-                shell_lvgl_needs_full_rate();
+                 screen_settings_wants_full_rate(s));
 
             if (!busy &&
                 (s->elapsed_time - s->last_draw_time) < PLAYOS_IDLE_FRAME_INTERVAL) {
@@ -1114,31 +1096,25 @@ main(int argc, char *argv[])
                 s->last_draw_time = s->elapsed_time;
                 shell_status_refresh(s);
 
-                if (shell_lvgl_enabled()) {
-                    /* The pump above already rendered into the texture; the
-                     * draw branch just presents it. */
-                    shell_lvgl_draw();
-                } else {
-                    switch (s->current_screen) {
-                    case SCREEN_HOME:        screen_home_draw(s);        break;
-                    case SCREEN_LIBRARY:     screen_library_draw(s);     break;
-                    case SCREEN_GAME_DETAIL: screen_game_detail_draw(s); break;
-                    case SCREEN_SETTINGS:    screen_settings_draw(s);    break;
-                    case SCREEN_RECOVERY:    screen_recovery_draw(s);    break;
-                    case SCREEN_INSTALLER:   screen_installer_draw(s);     break;
-                    }
-                    if (s->power_info_valid)
-                        shell_status_bar_draw(s);
-
-                    /* Captures are taken in the input section (they must also
-                     * work while the shell is suspended in game), so only the
-                     * toast is drawn here. */
-                    if (s->elapsed_time < s->screenshot_flash_until)
-                        shell_screenshot_toast_draw(s);
-
-                    if (s->elapsed_time < s->toast_until)
-                        shell_toast_draw(s);
+                switch (s->current_screen) {
+                case SCREEN_HOME:        screen_home_draw(s);        break;
+                case SCREEN_LIBRARY:     screen_library_draw(s);     break;
+                case SCREEN_GAME_DETAIL: screen_game_detail_draw(s); break;
+                case SCREEN_SETTINGS:    screen_settings_draw(s);    break;
+                case SCREEN_RECOVERY:    screen_recovery_draw(s);    break;
+                case SCREEN_INSTALLER:   screen_installer_draw(s);     break;
                 }
+                if (s->power_info_valid)
+                    shell_status_bar_draw(s);
+
+                /* Captures are taken in the input section (they must also
+                 * work while the shell is suspended in game), so only the
+                 * toast is drawn here. */
+                if (s->elapsed_time < s->screenshot_flash_until)
+                    shell_screenshot_toast_draw(s);
+
+                if (s->elapsed_time < s->toast_until)
+                    shell_toast_draw(s);
 
                 render_end_frame(s);   /* EndDrawing() + swap via backend */
                 frame_count++;
@@ -1169,7 +1145,6 @@ main(int argc, char *argv[])
     PLAYOS_LOG_I("shell", "shutting down");
 
     shell_audio_shutdown();
-    shell_lvgl_shutdown();
 
     /* Closes the raylib window: destroys EGL surface/context, the
      * wl_egl_window, xdg surfaces, and disconnects from Wayland. */
