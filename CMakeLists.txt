@@ -211,4 +211,5 @@ endif()
 include(GNUInstallDirs)
 install(TARGETS playos-shell RUNTIME DESTINATION bin)
 install(DIRECTORY assets/ DESTINATION share/playos-shell/assets
-        FILES_MATCHING PATTERN "*.bmp" PATTERN "*.ttf" PATTERN "*.png")
+        FILES_MATCHING PATTERN "*.bmp" PATTERN "*.ttf" PATTERN "*.png"
+                       PATTERN "LICENSE")
