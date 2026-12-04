@@ -167,6 +167,10 @@ struct playos_shell {
     char   recovery_log_path[256];  /* currently open log file */
     float  settings_tab_scroll;     /* horizontal tab-bar scroll offset (px) */
     float  settings_content_scroll; /* vertical content scroll offset (px) */
+    int    settings_appearance_cursor; /* 0 = theme, 1 = status bar */
+
+    /* ── Status bar (persisted appearance option) ── */
+    bool   status_bar_enabled;      /* draw the bottom status bar when true */
     /* ── Selectable rows (System tab) ── */
     int    settings_power_cursor;   /* 0 = Screenshot, 1 = Power Off, 2 = Restart,
                                        3 = Check for Update, 4 = Apply Update,
@@ -352,6 +356,8 @@ int shell_capture_output(const char *path);
 /* Persisted "screenshot buttons" preference (defined in main.c). */
 void shell_screenshot_setting_load(struct playos_shell *s);
 void shell_screenshot_setting_save(const struct playos_shell *s);
+void shell_status_bar_setting_load(struct playos_shell *s);
+void shell_status_bar_setting_save(const struct playos_shell *s);
 
 /* ── Input (defined in input.c) ──────────────────────────────────────── */
 

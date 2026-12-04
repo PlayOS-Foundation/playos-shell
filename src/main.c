@@ -327,6 +327,9 @@ shell_status_refresh(struct playos_shell *s)
 static void
 shell_status_bar_draw(struct playos_shell *s)
 {
+    if (!s->status_bar_enabled)
+        return;
+
     int w = s->output_width;
     int h = s->output_height;
     float bar_h = (float)h * 0.06f;
@@ -499,6 +502,39 @@ shell_screenshot_setting_save(const struct playos_shell *s)
         return;
     }
     fputc(s->screenshot_enabled ? '1' : '0', f);
+    fputc('\n', f);
+    fclose(f);
+}
+
+/* ── Status bar preference (persisted on /data) ──────────────────────────
+ * Defaults to ON; Appearance can hide the battery/temperature/profile bar
+ * for a cleaner picture. */
+#define SHELL_STATUSBAR_CONF "/data/config/status-bar"
+
+void
+shell_status_bar_setting_load(struct playos_shell *s)
+{
+    s->status_bar_enabled = true;
+
+    FILE *f = fopen(SHELL_STATUSBAR_CONF, "r");
+    if (!f)
+        return;   /* first boot: keep the default */
+    int c = fgetc(f);
+    if (c == '0' || c == '1')
+        s->status_bar_enabled = (c == '1');
+    fclose(f);
+}
+
+void
+shell_status_bar_setting_save(const struct playos_shell *s)
+{
+    mkdir("/data/config", 0755);
+    FILE *f = fopen(SHELL_STATUSBAR_CONF, "w");
+    if (!f) {
+        PLAYOS_LOG_W("shell", "cannot persist status bar setting");
+        return;
+    }
+    fputc(s->status_bar_enabled ? '1' : '0', f);
     fputc('\n', f);
     fclose(f);
 }
@@ -797,6 +833,8 @@ main(int argc, char *argv[])
 
     /* Screenshot preference lives on /data and defaults to ON (Sprint 14). */
     shell_screenshot_setting_load(s);
+    /* Status bar preference also lives on /data and defaults to ON. */
+    shell_status_bar_setting_load(s);
 
     s->output_width = 1920;
     s->output_height = 1080;

@@ -270,6 +270,8 @@ screen_settings_enter(struct playos_shell *s)
     if (pending < 0 || pending >= TAB_COUNT)
         pending = TAB_DISPLAY;
     s->settings_tab = pending;
+    if (s->settings_tab == TAB_APPEARANCE)
+        s->settings_appearance_cursor = 0;
     s->settings_content_scroll = 0.0f;
     s->settings_tab_scroll = 0.0f;
     shell_refresh_boot_slot(s);
@@ -297,13 +299,29 @@ screen_settings_update(struct playos_shell *s)
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN))
             settings_adjust_brightness(s, -5);
     } else if (s->settings_tab == TAB_APPEARANCE) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT))
-            media_bar_theme_set("blue");
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT))
-            media_bar_theme_set("dark");
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            media_bar_theme_set(strcmp(media_bar_theme_id(), "dark") == 0
-                                ? "blue" : "dark");
+        int *cursor = &s->settings_appearance_cursor;
+        bool left = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT);
+        bool right = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT);
+        bool south = shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH);
+
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) && *cursor > 0)
+            (*cursor)--;
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 1)
+            (*cursor)++;
+
+        if (*cursor == 0) {
+            if (left)
+                media_bar_theme_set("blue");
+            if (right)
+                media_bar_theme_set("dark");
+            if (south)
+                media_bar_theme_set(strcmp(media_bar_theme_id(), "dark") == 0
+                                    ? "blue" : "dark");
+        } else if (left || right || south) {
+            s->status_bar_enabled = south
+                ? !s->status_bar_enabled
+                : right;
+            shell_status_bar_setting_save(s);
         }
     }
 
@@ -500,6 +518,18 @@ draw_appearance_tab(struct playos_shell *s)
     float cw = (float)w * 0.30f;
     float ch = (float)h * 0.22f;
     float y = (float)h * 0.32f;
+    float edge = (float)w * 0.10f;
+    float row_w = (float)w * 0.80f;
+    int cursor = s->settings_appearance_cursor;
+    float row_y = (float)h * 0.63f;
+
+    /* Theme section */
+    render_draw_text("Theme", edge, (float)h * 0.27f, base * 0.50f,
+                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
+    if (cursor == 0)
+        render_draw_rect(edge - base * 0.6f, (float)h * 0.265f,
+                         base * 0.18f, base * 1.1f,
+                         t->accent_r, t->accent_g, t->accent_b, 1.0f);
 
     draw_theme_card(s, (float)w * 0.12f, y, cw, ch, "blue", "Blue",
                     0.06f, 0.12f, 0.26f,
@@ -507,8 +537,31 @@ draw_appearance_tab(struct playos_shell *s)
     draw_theme_card(s, (float)w * 0.54f, y, cw, ch, "dark", "Dark",
                     0.04f, 0.04f, 0.06f,
                     strcmp(media_bar_theme_id(), "dark") == 0);
-    render_draw_text("D-Pad Left/Right or A: switch theme",
-                     (float)w * 0.12f, (float)h * 0.66f, base * 0.50f,
+
+    /* Status bar row */
+    if (cursor == 1)
+        render_draw_rect(edge - base * 0.6f, row_y - base * 0.7f,
+                         row_w + base, base * 5.6f,
+                         t->accent_r, t->accent_g, t->accent_b, 0.14f);
+    render_draw_text("Status bar", edge, row_y, base * 0.54f,
+                     t->text_r, t->text_g, t->text_b, 1.0f);
+
+    {
+        const char *state = s->status_bar_enabled ? "On" : "Off";
+        float sw = render_text_width(state, base * 0.54f);
+        if (s->status_bar_enabled)
+            render_draw_text(state, edge + row_w - sw, row_y, base * 0.54f,
+                             t->accent_r, t->accent_g, t->accent_b, 1.0f);
+        else
+            render_draw_text(state, edge + row_w - sw, row_y, base * 0.54f,
+                             t->dim_r, t->dim_g, t->dim_b, 1.0f);
+    }
+    render_draw_text("Battery, temperature, profile and thermal state",
+                     edge, row_y + base * 1.7f, base * 0.42f,
+                     t->dim_r, t->dim_g, t->dim_b, 0.9f);
+
+    render_draw_text("D-Pad Up/Down: select   Left/Right or A: change",
+                     (float)w * 0.12f, (float)h * 0.75f, base * 0.48f,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
     render_draw_text("B: Back", (float)w * 0.12f, (float)h * 0.86f,
                      base * 0.48f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
