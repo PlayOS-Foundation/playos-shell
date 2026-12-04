@@ -70,7 +70,7 @@ The backend owns:
 
 `render_util.c` is a thin wrapper over raylib draw calls (`BeginDrawing`/`ClearBackground`, `DrawRectangleRec`, `DrawTextEx`/`MeasureTextEx` with `GetFontDefault()`). The retired 5×7 bitmap font and raw GLSL shaders are gone.
 
-The Media Bar (`media_bar.c`) draws the category rail and Games column over `media_bar_background.c`; all dimensions are fractions of the output. Game icons come from `screen_library.c`; category glyphs are original and procedural (no external assets).
+The Media Bar (`media_bar.c`) draws the category rail and Games column over `media_bar_background.c`; all dimensions are fractions of the output. Game icons come from `screen_library.c`; category icons are Lucide (ISC) PNGs under `assets/media_bar/icons/` with their license, and the procedural glyphs are only a fallback.
 
 ## Frame Callback Vsync
 
