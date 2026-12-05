@@ -10,6 +10,7 @@
 #include "shell.h"
 #include "media_bar.h"
 #include "media_bar_theme.h"
+#include "settings.h"
 
 #include "playos/playos_audio.h"
 #include "playos/playos_display.h"
@@ -272,6 +273,8 @@ screen_settings_enter(struct playos_shell *s)
     s->settings_tab = pending;
     if (s->settings_tab == TAB_APPEARANCE)
         s->settings_appearance_cursor = 0;
+    if (s->settings_tab == TAB_DISPLAY)
+        s->settings_display_cursor = 0;
     s->settings_content_scroll = 0.0f;
     s->settings_tab_scroll = 0.0f;
     shell_refresh_boot_slot(s);
@@ -294,10 +297,30 @@ screen_settings_update(struct playos_shell *s)
             s->display_brightness = -1;
             s->display_brightness_valid = false;
         }
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP))
-            settings_adjust_brightness(s, 5);
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN))
-            settings_adjust_brightness(s, -5);
+
+        int *cursor = &s->settings_display_cursor;
+        bool left = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT);
+        bool right = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT);
+        bool south = shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH);
+
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) && *cursor > 0)
+            (*cursor)--;
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 1)
+            (*cursor)++;
+
+        if (*cursor == 0) {
+            if (left)
+                settings_adjust_brightness(s, -5);
+            if (right)
+                settings_adjust_brightness(s, 5);
+        } else if (left || right || south) {
+            bool external = strcmp(s->hdmi_mode, "external") == 0;
+            external = !external;
+            snprintf(s->hdmi_mode, sizeof(s->hdmi_mode), "%s",
+                     external ? "external" : "mirror");
+            (void)settings_write_hdmi_mode(s->hdmi_mode);
+            settings_mark_dirty(s);
+        }
     } else if (s->settings_tab == TAB_APPEARANCE) {
         static const char *const palettes[5] = {
             "blue", "dark", "high-contrast", "oled", "midnight"
@@ -396,6 +419,29 @@ draw_info(struct playos_shell *s, const char *label, const char *value,
 }
 
 static void
+draw_display_row(struct playos_shell *s, const char *label, const char *value,
+                 float x, float y, float scale, bool selected)
+{
+    const struct media_bar_theme *t = media_bar_theme_get();
+    int w = s->output_width;
+
+    if (selected)
+        render_draw_text(">", x - scale * 12.0f, y, scale,
+                         t->accent_r, t->accent_g, t->accent_b, 1.0f);
+
+    render_draw_text(label, x, y, scale,
+                     selected ? t->accent_r : t->dim_r,
+                     selected ? t->accent_g : t->dim_g,
+                     selected ? t->accent_b : t->dim_b, 1.0f);
+
+    if (value && value[0]) {
+        float vw = render_text_width(value, scale);
+        render_draw_text(value, (float)w - x - vw, y, scale,
+                         t->text_r, t->text_g, t->text_b, 1.0f);
+    }
+}
+
+static void
 draw_display_tab(struct playos_shell *s)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
@@ -404,15 +450,17 @@ draw_display_tab(struct playos_shell *s)
     float base = (float)h / 240.0f * s->dpi_scale;
     float x = (float)w * 0.12f;
     float y = (float)h * 0.28f;
+    float scale = base * 0.58f;
+    int cursor = s->settings_display_cursor;
     char val[32];
     int p = s->display_brightness_valid ? s->display_brightness : -1;
 
     snprintf(val, sizeof(val), "%d%%", p >= 0 ? p : 0);
-    draw_info(s, "Brightness", p >= 0 ? val : "unavailable", x, &y,
-              base * 0.58f);
+    draw_display_row(s, "Brightness", p >= 0 ? val : "unavailable",
+                     x, y, scale, cursor == 0);
 
     float bar_x = x;
-    float bar_y = y + base * 2.0f;
+    float bar_y = y + scale * 11.0f + base * 0.8f;
     float bar_w = (float)w * 0.62f;
     float bar_h = base * 1.2f;
     render_draw_rect(bar_x, bar_y, bar_w, bar_h,
@@ -421,7 +469,12 @@ draw_display_tab(struct playos_shell *s)
         render_draw_rect(bar_x, bar_y, bar_w * (float)p / 100.0f, bar_h,
                          t->accent_r, t->accent_g, t->accent_b, 1.0f);
 
-    render_draw_text("D-Pad Up/Down: adjust   B: Back",
+    const char *mode = strcmp(s->hdmi_mode, "external") == 0
+        ? "External Only" : "Mirror";
+    draw_display_row(s, "HDMI Output", mode, x,
+                     bar_y + bar_h + base * 2.4f, scale, cursor == 1);
+
+    render_draw_text("Up/Down: Select   Left/Right: Adjust   B: Back",
                      x, (float)h * 0.86f, base * 0.48f,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }

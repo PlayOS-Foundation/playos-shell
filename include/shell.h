@@ -182,6 +182,7 @@ struct playos_shell {
     /* ── Display brightness (Sprint 9.5) ── */
     int              display_brightness;        /* 0..100, -1 when unavailable */
     bool             display_brightness_valid;  /* display_brightness filled */
+    char             hdmi_mode[16];             /* "mirror" | "external" (S40) */
 
     /* ── Settings cursor ── */
     int    settings_tab;            /* enum playos_settings_tab */
@@ -204,6 +205,7 @@ struct playos_shell {
     float  settings_tab_scroll;     /* horizontal tab-bar scroll offset (px) */
     float  settings_content_scroll; /* vertical content scroll offset (px) */
     int    settings_appearance_cursor; /* 0 = theme, 1 = status bar */
+    int    settings_display_cursor;    /* 0 = brightness, 1 = HDMI output (S40) */
 
     /* ── Status bar (persisted appearance option) ── */
     int    status_bar_mode;         /* enum shell_status_bar_mode */

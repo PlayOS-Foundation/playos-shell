@@ -84,6 +84,7 @@ set_defaults(struct shell_settings *st)
     snprintf(st->theme, sizeof(st->theme), "blue");
     snprintf(st->accent, sizeof(st->accent), "auto");
     snprintf(st->status_bar, sizeof(st->status_bar), "full");
+    snprintf(st->hdmi_mode, sizeof(st->hdmi_mode), "mirror");
     st->screenshot = true;
     st->reduce_motion = false;
     st->ui_sounds = true;
@@ -222,6 +223,10 @@ parse_store(const char *json, struct shell_settings *st)
          strcmp(tmp, "off") == 0))
         snprintf(st->status_bar, sizeof(st->status_bar), "%s", tmp);
 
+    if (json_string(json, "hdmi_mode", tmp, sizeof(tmp)) == 0 &&
+        (strcmp(tmp, "mirror") == 0 || strcmp(tmp, "external") == 0))
+        snprintf(st->hdmi_mode, sizeof(st->hdmi_mode), "%s", tmp);
+
     (void)json_bool(json, "screenshot", &st->screenshot);
     (void)json_bool(json, "reduce_motion", &st->reduce_motion);
     (void)json_bool(json, "ui_sounds", &st->ui_sounds);
@@ -317,10 +322,10 @@ build_json(char *buf, size_t n, const struct shell_settings *st)
 {
     int off = snprintf(buf, n,
         "{\"v\":%d,\"theme\":\"%s\",\"accent\":\"%s\","
-        "\"status_bar\":\"%s\",\"screenshot\":%s,"
+        "\"status_bar\":\"%s\",\"hdmi_mode\":\"%s\",\"screenshot\":%s,"
         "\"reduce_motion\":%s,\"ui_sounds\":%s,\"favorites\":[",
         SETTINGS_VERSION, st->theme, st->accent, st->status_bar,
-        st->screenshot ? "true" : "false",
+        st->hdmi_mode, st->screenshot ? "true" : "false",
         st->reduce_motion ? "true" : "false",
         st->ui_sounds ? "true" : "false");
 
@@ -473,6 +478,8 @@ settings_apply(struct playos_shell *s)
     media_bar_theme_apply(st.theme);
     media_bar_accent_apply(st.accent);
     s->status_bar_mode = status_mode_from(st.status_bar);
+    snprintf(s->hdmi_mode, sizeof(s->hdmi_mode), "%s", st.hdmi_mode);
+    (void)settings_write_hdmi_mode(s->hdmi_mode);
     s->screenshot_enabled = st.screenshot;
     s->reduce_motion = st.reduce_motion;
     s->ui_sounds = st.ui_sounds;
@@ -496,6 +503,7 @@ capture_store(struct playos_shell *s, struct shell_settings *st)
     snprintf(st->theme, sizeof(st->theme), "%s", media_bar_theme_id());
     snprintf(st->accent, sizeof(st->accent), "%s", media_bar_accent_id());
     status_mode_to(s->status_bar_mode, st->status_bar, sizeof(st->status_bar));
+    snprintf(st->hdmi_mode, sizeof(st->hdmi_mode), "%s", s->hdmi_mode);
     st->screenshot = s->screenshot_enabled;
     st->reduce_motion = s->reduce_motion;
     st->ui_sounds = s->ui_sounds;
@@ -503,6 +511,32 @@ capture_store(struct playos_shell *s, struct shell_settings *st)
     for (int i = 0; i < s->favorite_count && i < SETTINGS_MAX_FAVORITES; i++)
         snprintf(st->favorites[i], SETTINGS_FAVORITE_LEN, "%s",
                  s->favorite_ids[i]);
+}
+
+int
+settings_write_hdmi_mode(const char *mode)
+{
+    char path[340], tmp[340];
+
+    if (!mode || !mode[0])
+        mode = "mirror";
+    if (strcmp(mode, "external") != 0)
+        mode = "mirror";
+
+    snprintf(path, sizeof(path), "%s/hdmi-mode", g_dir);
+    snprintf(tmp, sizeof(tmp), "%s/hdmi-mode.tmp", g_dir);
+
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return -1;
+    int ok = fprintf(f, "%s\n", mode) > 0;
+    ok = (fclose(f) == 0) && ok;
+    if (!ok || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    fsync_dir();
+    return 0;
 }
 
 void

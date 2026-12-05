@@ -35,6 +35,20 @@ write_file(const char *dir, const char *name, const char *body)
     fclose(f);
 }
 
+static void
+read_file(const char *dir, const char *name, char *out, size_t out_sz)
+{
+    char path[320];
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    out[0] = '\0';
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;
+    size_t n = fread(out, 1, out_sz - 1, f);
+    fclose(f);
+    out[n] = '\0';
+}
+
 static int
 file_exists(const char *dir, const char *name)
 {
@@ -64,6 +78,10 @@ main(void)
     CHECK(!s.reduce_motion, "default reduce motion off");
     CHECK(s.ui_sounds, "default UI sounds on");
     CHECK(strcmp(media_bar_theme_id(), "blue") == 0, "default theme blue");
+    CHECK(strcmp(s.hdmi_mode, "mirror") == 0, "default hdmi mirror");
+    char policy[32];
+    read_file(dir, "hdmi-mode", policy, sizeof(policy));
+    CHECK(strcmp(policy, "mirror\n") == 0, "policy file mirror");
     CHECK(file_exists(dir, "settings.json"), "store written on first load");
 
     /* 2. Legacy migration. */
@@ -94,6 +112,7 @@ main(void)
     /* 3. Round-trip through capture + flush. */
     s.status_bar_mode = SHELL_STATUS_BAR_COMPACT;
     s.reduce_motion = false;
+    snprintf(s.hdmi_mode, sizeof(s.hdmi_mode), "external");
     settings_mark_dirty(&s);
     settings_flush_now(&s);
     CHECK(!settings_is_dirty(), "flush clears dirty");
@@ -102,6 +121,9 @@ main(void)
     settings_load(&s);
     CHECK(s.status_bar_mode == SHELL_STATUS_BAR_COMPACT, "round-trip status");
     CHECK(!s.reduce_motion, "round-trip reduce motion");
+    CHECK(strcmp(s.hdmi_mode, "external") == 0, "round-trip hdmi external");
+    read_file(dir2, "hdmi-mode", policy, sizeof(policy));
+    CHECK(strcmp(policy, "external\n") == 0, "policy file external");
 
     /* 4. Corrupt live file falls back to the backup. */
     settings_mark_dirty(&s);

@@ -17,6 +17,7 @@ struct shell_settings {
     char theme[16];
     char accent[16];
     char status_bar[8];
+    char hdmi_mode[16];
     bool screenshot;
     bool reduce_motion;
     bool ui_sounds;
@@ -32,6 +33,10 @@ void settings_apply(struct playos_shell *s);
 void settings_mark_dirty(struct playos_shell *s);
 void settings_flush(struct playos_shell *s);
 void settings_flush_now(struct playos_shell *s);
+
+/* Sprint 40: project the display policy to the compositor's contract file
+ * (/data/config/hdmi-mode). Atomic write; "mirror" when mode is NULL/empty. */
+int  settings_write_hdmi_mode(const char *mode);
 
 /* Test/diagnostics helpers. */
 const char *settings_path(void);
