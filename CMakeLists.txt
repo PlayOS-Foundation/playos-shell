@@ -144,6 +144,7 @@ set(SHELL_SOURCES
     src/media_bar_background.c
     src/library_view.c
     src/ui_metrics.c
+    src/settings.c
     src/media_bar_theme.c
     src/screen_library.c
     src/screen_game_detail.c
@@ -231,6 +232,7 @@ if(BUILD_TESTS)
     add_executable(test_theme
         tests/test_theme.c
         src/ui_metrics.c
+    src/settings.c
         src/media_bar_theme.c)
     target_include_directories(test_theme PRIVATE
         src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
@@ -240,4 +242,18 @@ if(BUILD_TESTS)
     target_compile_options(test_theme PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(test_theme PRIVATE -Wl,--gc-sections)
     add_test(NAME theme COMMAND test_theme)
+
+    add_executable(test_settings
+        tests/test_settings.c
+        src/settings.c
+        src/media_bar_theme.c)
+    target_include_directories(test_settings PRIVATE
+        src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src)
+    target_compile_definitions(test_settings PRIVATE
+        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
+    target_compile_options(test_settings PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(test_settings PRIVATE -Wl,--gc-sections)
+    target_link_libraries(test_settings PRIVATE ${PLAYOS_LIB})
+    add_test(NAME settings COMMAND test_settings)
 endif()

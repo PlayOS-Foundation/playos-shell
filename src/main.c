@@ -630,44 +630,15 @@ shell_take_screenshot(struct playos_shell *s)
                  (int)s->screenshot_ok);
 }
 
-/* ── Screenshot preference (persisted on /data) ─────────────────────────
- * Defaults to ON so "screenshot at any time" works without a Settings trip;
- * the System-tab toggle writes through to the data partition. */
-#define SHELL_SCREENSHOT_CONF "/data/config/screenshot"
-
-void
-shell_screenshot_setting_load(struct playos_shell *s)
-{
-    s->screenshot_enabled = true;
-
-    FILE *f = fopen(SHELL_SCREENSHOT_CONF, "r");
-    if (!f)
-        return;   /* first boot: keep the default */
-    int c = fgetc(f);
-    if (c == '0' || c == '1')
-        s->screenshot_enabled = (c == '1');
-    fclose(f);
-}
-
 void
 shell_screenshot_setting_save(const struct playos_shell *s)
 {
-    mkdir("/data/config", 0755);
-    FILE *f = fopen(SHELL_SCREENSHOT_CONF, "w");
-    if (!f) {
-        PLAYOS_LOG_W("shell", "cannot persist screenshot setting");
-        return;
-    }
-    fputc(s->screenshot_enabled ? '1' : '0', f);
-    fputc('\n', f);
-    fclose(f);
+    settings_mark_dirty((struct playos_shell *)s);
 }
 
 /* ── Status bar preference (persisted on /data) ──────────────────────────
  * Defaults to ON; Appearance can hide the battery/temperature/profile bar
  * for a cleaner picture. */
-#define SHELL_STATUSBAR_CONF "/data/config/status-bar"
-
 const char *
 shell_status_bar_mode_label(int mode)
 {
@@ -680,46 +651,9 @@ shell_status_bar_mode_label(int mode)
 }
 
 void
-shell_status_bar_setting_load(struct playos_shell *s)
-{
-    s->status_bar_mode = SHELL_STATUS_BAR_FULL;
-
-    FILE *f = fopen(SHELL_STATUSBAR_CONF, "r");
-    if (!f)
-        return;   /* first boot: keep the default */
-
-    char buf[16] = {0};
-    if (fgets(buf, sizeof(buf), f)) {
-        buf[strcspn(buf, "\r\n")] = '\0';
-        if (strcmp(buf, "off") == 0)
-            s->status_bar_mode = SHELL_STATUS_BAR_OFF;
-        else if (strcmp(buf, "compact") == 0)
-            s->status_bar_mode = SHELL_STATUS_BAR_COMPACT;
-        else if (strcmp(buf, "full") == 0)
-            s->status_bar_mode = SHELL_STATUS_BAR_FULL;
-        /* Migrate the S32 boolean files. */
-        else if (strcmp(buf, "0") == 0)
-            s->status_bar_mode = SHELL_STATUS_BAR_OFF;
-        else if (strcmp(buf, "1") == 0)
-            s->status_bar_mode = SHELL_STATUS_BAR_FULL;
-    }
-    fclose(f);
-}
-
-void
 shell_status_bar_setting_save(const struct playos_shell *s)
 {
-    mkdir("/data/config", 0755);
-    FILE *f = fopen(SHELL_STATUSBAR_CONF, "w");
-    if (!f) {
-        PLAYOS_LOG_W("shell", "cannot persist status bar setting");
-        return;
-    }
-    fprintf(f, "%s\n",
-            s->status_bar_mode == SHELL_STATUS_BAR_OFF ? "off"
-          : s->status_bar_mode == SHELL_STATUS_BAR_COMPACT ? "compact"
-                                                           : "full");
-    fclose(f);
+    settings_mark_dirty((struct playos_shell *)s);
 }
 
 /* ── Playtime (Sprint 33) ────────────────────────────────────────────────
@@ -858,68 +792,16 @@ playtime_stop(struct playos_shell *s, const char *id)
     s->game_started_id[0] = '\0';
 }
 
-/* ── Reduce-motion preference (persisted on /data) ──────────────────────
- * Defaults to OFF; disables easing and focus scaling for accessibility. */
-#define SHELL_REDUCE_MOTION_CONF "/data/config/reduce-motion"
-
-void
-shell_reduce_motion_setting_load(struct playos_shell *s)
-{
-    s->reduce_motion = false;
-
-    FILE *f = fopen(SHELL_REDUCE_MOTION_CONF, "r");
-    if (!f)
-        return;
-    int c = fgetc(f);
-    if (c == '0' || c == '1')
-        s->reduce_motion = (c == '1');
-    fclose(f);
-}
-
 void
 shell_reduce_motion_setting_save(const struct playos_shell *s)
 {
-    mkdir("/data/config", 0755);
-    FILE *f = fopen(SHELL_REDUCE_MOTION_CONF, "w");
-    if (!f) {
-        PLAYOS_LOG_W("shell", "cannot persist reduce-motion setting");
-        return;
-    }
-    fputc(s->reduce_motion ? '1' : '0', f);
-    fputc('\n', f);
-    fclose(f);
-}
-
-/* ── UI-sound preference (persisted on /data) ───────────────────────────
- * Defaults to ON; the tones are quiet and can be switched off in Appearance. */
-#define SHELL_UI_SOUNDS_CONF "/data/config/ui-sounds"
-
-void
-shell_ui_sounds_setting_load(struct playos_shell *s)
-{
-    s->ui_sounds = true;
-
-    FILE *f = fopen(SHELL_UI_SOUNDS_CONF, "r");
-    if (!f)
-        return;
-    int c = fgetc(f);
-    if (c == '0' || c == '1')
-        s->ui_sounds = (c == '1');
-    fclose(f);
+    settings_mark_dirty((struct playos_shell *)s);
 }
 
 void
 shell_ui_sounds_setting_save(const struct playos_shell *s)
 {
-    mkdir("/data/config", 0755);
-    FILE *f = fopen(SHELL_UI_SOUNDS_CONF, "w");
-    if (!f) {
-        PLAYOS_LOG_W("shell", "cannot persist UI-sounds setting");
-        return;
-    }
-    fputc(s->ui_sounds ? '1' : '0', f);
-    fputc('\n', f);
-    fclose(f);
+    settings_mark_dirty((struct playos_shell *)s);
 }
 
 /* ── Transient toast + boot-slot reader (Sprint 11) ──────────────────────
@@ -1300,12 +1182,9 @@ main(int argc, char *argv[])
         screen_recovery_enter(s);
     }
 
-    /* Screenshot preference lives on /data and defaults to ON (Sprint 14). */
-    shell_screenshot_setting_load(s);
-    /* Status bar preference also lives on /data and defaults to ON. */
-    shell_status_bar_setting_load(s);
-    shell_reduce_motion_setting_load(s);
-    shell_ui_sounds_setting_load(s);
+    /* S37: one versioned store, loaded before the first screen switch. */
+    settings_init("/data/config");
+    settings_load(s);
 
     s->output_width = 1920;
     s->output_height = 1080;
@@ -1471,6 +1350,7 @@ main(int argc, char *argv[])
          * mixer is available. */
         shell_audio_bootstrap();
         shell_audio_apply_defaults();
+        settings_flush(s);
 
         /* UI sounds: confirm on A, back on B, move on d-pad / shoulders. */
         if (!s->is_suspended) {
@@ -1774,6 +1654,7 @@ main(int argc, char *argv[])
     /* ── Cleanup ── */
     PLAYOS_LOG_I("shell", "shutting down");
 
+    settings_flush_now(s);
     shell_audio_shutdown();
     if (g_shot_thumb_loaded) {
         UnloadTexture(g_shot_thumb);

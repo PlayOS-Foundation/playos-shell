@@ -23,7 +23,6 @@
 #include <unistd.h>
 #include <strings.h>
 
-static void favorites_load(struct playos_shell *s);
 static void playtime_scan(struct playos_shell *s);
 
 /* ── Per-game icon textures (GPU side) ─────────────────────────────────── */
@@ -428,7 +427,6 @@ screen_library_load(struct playos_shell *s, bool force)
     sort_games(s);
     library_load_icons(s, games_path);
 
-    favorites_load(s);
     playtime_scan(s);
     s->library.filter[0] = '\0';
     s->library_filter_on = 0;
@@ -524,8 +522,6 @@ screen_library_game_size(const char *id)
 
 /* ── S35: favourites, playtime scan, grouped view, search ──────────────── */
 
-#define FAVORITES_PATH "/data/config/favorites"
-
 int
 library_is_favorite(const struct playos_shell *s, int game_index)
 {
@@ -536,50 +532,6 @@ library_is_favorite(const struct playos_shell *s, int game_index)
             return 1;
     }
     return 0;
-}
-
-static void
-favorites_load(struct playos_shell *s)
-{
-    s->favorite_count = 0;
-
-    FILE *f = fopen(FAVORITES_PATH, "r");
-    if (!f)
-        return;
-
-    char line[160];
-    while (fgets(line, sizeof(line), f) &&
-           s->favorite_count < LIBRARY_MAX_FAVORITES) {
-        line[strcspn(line, "\r\n")] = '\0';
-        if (!library_id_valid(line))
-            continue;
-        if (library_id_in_favorites(line,
-                                    (const char *const *)s->favorite_ids,
-                                    s->favorite_count))
-            continue;
-        snprintf(s->favorite_ids[s->favorite_count],
-                 sizeof(s->favorite_ids[0]), "%s", line);
-        s->favorite_count++;
-    }
-    fclose(f);
-}
-
-static void
-favorites_save(struct playos_shell *s)
-{
-    mkdir("/data/config", 0755);
-
-    char tmp[64];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", FAVORITES_PATH);
-    FILE *f = fopen(tmp, "w");
-    if (!f) {
-        PLAYOS_LOG_W("shell", "library: cannot write favorites");
-        return;
-    }
-    for (int i = 0; i < s->favorite_count; i++)
-        fprintf(f, "%s\n", s->favorite_ids[i]);
-    if (fclose(f) != 0 || rename(tmp, FAVORITES_PATH) != 0)
-        PLAYOS_LOG_W("shell", "library: favorites save failed");
 }
 
 static void
@@ -718,6 +670,6 @@ library_favorite_toggle(struct playos_shell *s, int game_index)
         shell_toast_push(s, "Added to Favorites", 3.0);
     }
 
-    favorites_save(s);
+    settings_mark_dirty(s);
     library_view_rebuild(s);
 }

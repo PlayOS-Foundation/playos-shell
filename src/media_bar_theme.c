@@ -55,9 +55,6 @@ load_category_icons(void)
     }
 }
 
-#define THEME_CONF "/data/config/theme"
-#define ACCENT_CONF "/data/config/accent"
-
 static const struct media_bar_theme k_blue = {
     .bg_r = 0.030f, .bg_g = 0.050f, .bg_b = 0.100f,
     .text_r = 0.930f, .text_g = 0.950f, .text_b = 1.000f,
@@ -141,61 +138,10 @@ media_bar_theme_apply(const char *id)
     return 0;
 }
 
-void
-media_bar_theme_load(void)
-{
-    char buf[32] = {0};
-    FILE *f = fopen(THEME_CONF, "r");
-    if (f) {
-        if (fgets(buf, sizeof(buf), f))
-            buf[strcspn(buf, "\n\r")] = '\0';
-        fclose(f);
-    }
-    if (media_bar_theme_apply(buf) != 0)
-        media_bar_theme_apply("blue");
-}
-
-int
-media_bar_theme_set(const char *id)
-{
-    if (media_bar_theme_apply(id) != 0)
-        return -1;
-
-    mkdir("/data/config", 0755);
-    FILE *f = fopen(THEME_CONF, "w");
-    if (!f)
-        return -1;
-    fprintf(f, "%s\n", media_bar_theme_id());
-    fclose(f);
-    return 0;
-}
-
 const char *
 media_bar_accent_id(void)
 {
     return g_accent_id;
-}
-
-void
-media_bar_accent_load(void)
-{
-    char buf[16] = {0};
-    FILE *f = fopen(ACCENT_CONF, "r");
-    if (f) {
-        if (fgets(buf, sizeof(buf), f))
-            buf[strcspn(buf, "\n\r")] = '\0';
-        fclose(f);
-    }
-    if (strcmp(buf, "blue") == 0)
-        g_accent_id = "blue";
-    else if (strcmp(buf, "teal") == 0)
-        g_accent_id = "teal";
-    else if (strcmp(buf, "amber") == 0)
-        g_accent_id = "amber";
-    else if (strcmp(buf, "violet") == 0)
-        g_accent_id = "violet";
-    else
-        g_accent_id = "auto";
 }
 
 int
@@ -209,21 +155,6 @@ media_bar_accent_apply(const char *id)
     else if (strcmp(id, "amber") == 0) g_accent_id = "amber";
     else if (strcmp(id, "violet") == 0) g_accent_id = "violet";
     else return -1;
-    return 0;
-}
-
-int
-media_bar_accent_set(const char *id)
-{
-    if (media_bar_accent_apply(id) != 0)
-        return -1;
-
-    mkdir("/data/config", 0755);
-    FILE *f = fopen(ACCENT_CONF, "w");
-    if (!f)
-        return -1;
-    fprintf(f, "%s\n", g_accent_id);
-    fclose(f);
     return 0;
 }
 

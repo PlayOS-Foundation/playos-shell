@@ -321,14 +321,16 @@ screen_settings_update(struct playos_shell *s)
                 if (strcmp(media_bar_theme_id(), palettes[i]) == 0)
                     idx = i;
             idx = (idx + (left ? 4 : 1)) % 5;
-            media_bar_theme_set(palettes[idx]);
+            media_bar_theme_apply(palettes[idx]);
+            settings_mark_dirty(s);
         } else if (*cursor == 1 && (left || right || south)) {
             int idx = 0;
             for (int i = 0; i < 5; i++)
                 if (strcmp(media_bar_accent_id(), accents[i]) == 0)
                     idx = i;
             idx = (idx + (left ? 4 : 1)) % 5;
-            media_bar_accent_set(accents[idx]);
+            media_bar_accent_apply(accents[idx]);
+            settings_mark_dirty(s);
         } else if (*cursor == 2 && (left || right || south)) {
             int mode = s->status_bar_mode;
             if (left)

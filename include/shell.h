@@ -13,6 +13,7 @@
 #include "playos/playos_input.h"
 #include "media_bar.h"
 #include "library_view.h"
+#include "settings.h"
 
 /* S14 P4 tunables */
 #define PLAYOS_INPUT_ACTIVE_S          0.6   /* keep full rate this long after input */
@@ -425,9 +426,7 @@ void screen_system_draw_modal(struct playos_shell *s);
 int shell_capture_output(const char *path);
 
 /* Persisted "screenshot buttons" preference (defined in main.c). */
-void shell_screenshot_setting_load(struct playos_shell *s);
 void shell_screenshot_setting_save(const struct playos_shell *s);
-void shell_status_bar_setting_load(struct playos_shell *s);
 void shell_status_bar_setting_save(const struct playos_shell *s);
 const char *shell_status_bar_mode_label(int mode);
 
@@ -435,9 +434,7 @@ const char *shell_status_bar_mode_label(int mode);
 void shell_playtime_get(const char *id, long *total_seconds, long *last_epoch);
 void shell_playtime_format_played(long seconds, char *out, size_t out_sz);
 void shell_playtime_format_last(long last_epoch, char *out, size_t out_sz);
-void shell_reduce_motion_setting_load(struct playos_shell *s);
 void shell_reduce_motion_setting_save(const struct playos_shell *s);
-void shell_ui_sounds_setting_load(struct playos_shell *s);
 void shell_ui_sounds_setting_save(const struct playos_shell *s);
 
 /* ── Input (defined in input.c) ──────────────────────────────────────── */
