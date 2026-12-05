@@ -145,6 +145,8 @@ set(SHELL_SOURCES
     src/library_view.c
     src/ui_metrics.c
     src/settings.c
+    src/gallery_scan.c
+    src/screen_gallery.c
     src/media_bar_theme.c
     src/screen_library.c
     src/screen_game_detail.c
@@ -233,6 +235,8 @@ if(BUILD_TESTS)
         tests/test_theme.c
         src/ui_metrics.c
     src/settings.c
+    src/gallery_scan.c
+    src/screen_gallery.c
         src/media_bar_theme.c)
     target_include_directories(test_theme PRIVATE
         src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
@@ -246,6 +250,8 @@ if(BUILD_TESTS)
     add_executable(test_settings
         tests/test_settings.c
         src/settings.c
+    src/gallery_scan.c
+    src/screen_gallery.c
         src/media_bar_theme.c)
     target_include_directories(test_settings PRIVATE
         src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
@@ -256,4 +262,10 @@ if(BUILD_TESTS)
     target_link_options(test_settings PRIVATE -Wl,--gc-sections)
     target_link_libraries(test_settings PRIVATE ${PLAYOS_LIB})
     add_test(NAME settings COMMAND test_settings)
+
+    add_executable(test_gallery
+        tests/test_gallery.c
+        src/gallery_scan.c)
+    target_include_directories(test_gallery PRIVATE src)
+    add_test(NAME gallery COMMAND test_gallery)
 endif()

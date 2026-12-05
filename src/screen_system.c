@@ -89,6 +89,9 @@ screen_system_activate(struct playos_shell *s, int item)
     case 7: /* About */
         shell_switch_screen(s, SCREEN_ABOUT);
         break;
+    case 8: /* Screenshots */
+        shell_switch_screen(s, SCREEN_GALLERY);
+        break;
     default:
         break;
     }

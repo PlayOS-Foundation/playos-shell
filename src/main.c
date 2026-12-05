@@ -1016,6 +1016,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_GAME_DETAIL: screen_game_detail_enter(s); break;
     case SCREEN_SETTINGS:    screen_settings_enter(s);    break;
     case SCREEN_ABOUT:       screen_about_enter(s);       break;
+    case SCREEN_GALLERY:     screen_gallery_enter(s);     break;
     case SCREEN_RECOVERY:    screen_recovery_enter(s);    break;
     case SCREEN_INSTALLER:   screen_installer_enter(s);   break;
     }
@@ -1113,6 +1114,8 @@ shell_debug_screen_override(struct playos_shell *s)
         shell_switch_screen(s, SCREEN_INSTALLER);
     } else if (strcmp(wanted, "about") == 0) {
         shell_switch_screen(s, SCREEN_ABOUT);
+    } else if (strcmp(wanted, "gallery") == 0) {
+        shell_switch_screen(s, SCREEN_GALLERY);
     } else if (strcmp(wanted, "detail") == 0 ||
                strcmp(wanted, "game_detail") == 0) {
         screen_library_load(s, false);
@@ -1553,6 +1556,7 @@ main(int argc, char *argv[])
             case SCREEN_GAME_DETAIL: screen_game_detail_update(s); break;
             case SCREEN_SETTINGS:    screen_settings_update(s);    break;
             case SCREEN_ABOUT:       screen_about_update(s);       break;
+            case SCREEN_GALLERY:     screen_gallery_update(s);     break;
             case SCREEN_RECOVERY:    screen_recovery_update(s);    break;
             case SCREEN_INSTALLER:   screen_installer_update(s);   break;
             }
@@ -1606,6 +1610,7 @@ main(int argc, char *argv[])
                 case SCREEN_GAME_DETAIL: screen_game_detail_draw(s); break;
                 case SCREEN_SETTINGS:    screen_settings_draw(s);    break;
                 case SCREEN_ABOUT:       screen_about_draw(s);       break;
+                case SCREEN_GALLERY:     screen_gallery_draw(s);     break;
                 case SCREEN_RECOVERY:    screen_recovery_draw(s);    break;
                 case SCREEN_INSTALLER:   screen_installer_draw(s);     break;
                 }

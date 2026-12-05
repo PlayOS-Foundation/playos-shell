@@ -32,6 +32,7 @@ enum playos_screen {
     SCREEN_GAME_DETAIL,
     SCREEN_SETTINGS,
     SCREEN_ABOUT,         /* S33: build/device information */
+    SCREEN_GALLERY,       /* S38: screenshot gallery */
     SCREEN_RECOVERY,
     SCREEN_INSTALLER,     /* S14-T10: app-style install front-end */
 };
@@ -340,6 +341,11 @@ void screen_settings_draw(struct playos_shell *s);
 void screen_about_enter(struct playos_shell *s);
 void screen_about_update(struct playos_shell *s);
 void screen_about_draw(struct playos_shell *s);
+
+/* S38: screenshot gallery (rail-less panel). */
+void screen_gallery_enter(struct playos_shell *s);
+void screen_gallery_update(struct playos_shell *s);
+void screen_gallery_draw(struct playos_shell *s);
 
 /* Wi-Fi panel, drawn inside Settings → Network (Sprint 16, T6). */
 void screen_network_enter(struct playos_shell *s);
