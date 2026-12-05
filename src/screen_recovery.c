@@ -17,6 +17,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <dirent.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define RECOVERY_ITEMS 5
@@ -48,8 +50,21 @@ recovery_log_load(struct playos_shell *s)
     while ((e = readdir(d)) != NULL && s->recovery_log_count < RECOVERY_MAX_LOGS) {
         if (e->d_name[0] == '.')
             continue;
-        snprintf(s->recovery_log_files[s->recovery_log_count],
+
+        int i = s->recovery_log_count;
+        snprintf(s->recovery_log_files[i],
                  sizeof(s->recovery_log_files[0]), "%s", e->d_name);
+
+        char path[160];
+        snprintf(path, sizeof(path), "/data/log/%s", e->d_name);
+        struct stat st;
+        if (stat(path, &st) == 0) {
+            s->recovery_log_sizes[i] = (long)st.st_size;
+            s->recovery_log_mtimes[i] = (long)st.st_mtime;
+        } else {
+            s->recovery_log_sizes[i] = -1;
+            s->recovery_log_mtimes[i] = 0;
+        }
         s->recovery_log_count++;
     }
     closedir(d);
@@ -148,6 +163,35 @@ recovery_draw_log_list(struct playos_shell *s)
                          sel ? 0.8f : 0.6f,
                          sel ? 0.3f : 0.6f,
                          1.0f);
+
+        if (s->recovery_log_sizes[i] >= 0) {
+            char sz[24];
+            long bytes = s->recovery_log_sizes[i];
+            if (bytes < 1024)
+                snprintf(sz, sizeof(sz), "%ld B", bytes);
+            else if (bytes < 1024 * 1024)
+                snprintf(sz, sizeof(sz), "%ld KB", bytes / 1024);
+            else
+                snprintf(sz, sizeof(sz), "%ld.%ld MB",
+                         bytes / (1024 * 1024),
+                         (bytes / (1024 * 102)) % 10);
+            render_draw_text(sz, w * 0.52f, y, entry_scale,
+                             0.6f, 0.6f, 0.6f, 1.0f);
+        }
+
+        if (s->recovery_log_mtimes[i] > 0) {
+            char when[32];
+            time_t t = (time_t)s->recovery_log_mtimes[i];
+            struct tm tm;
+            if (localtime_r(&t, &tm))
+                snprintf(when, sizeof(when), "%02d-%02d %02d:%02d",
+                         tm.tm_mon + 1, tm.tm_mday,
+                         tm.tm_hour, tm.tm_min);
+            else
+                snprintf(when, sizeof(when), "--");
+            render_draw_text(when, w * 0.68f, y, entry_scale,
+                             0.55f, 0.55f, 0.55f, 1.0f);
+        }
         y += step;
     }
 }
@@ -248,6 +292,10 @@ screen_recovery_enter(struct playos_shell *s)
     s->recovery_log_content = 0;
     s->recovery_log_count = 0;
     s->recovery_log_cursor = 0;
+    s->recovery_hold_start = 0.0;
+    s->recovery_hold_item = 0;
+    s->recovery_scroll_next = 0.0;
+    s->recovery_scroll_dir = 0;
 }
 
 void
@@ -260,12 +308,39 @@ screen_recovery_update(struct playos_shell *s)
             return;
         }
 
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) &&
-            s->recovery_log_cursor > 0)
-            s->recovery_log_cursor--;
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
-            s->recovery_log_cursor < s->recovery_log_count - 1)
-            s->recovery_log_cursor++;
+        {
+            bool up_p = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP);
+            bool dn_p = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN);
+            bool up_h = shell_input_button_held(s, PLAYOS_BUTTON_DPAD_UP);
+            bool dn_h = shell_input_button_held(s, PLAYOS_BUTTON_DPAD_DOWN);
+
+            if (up_p) {
+                if (s->recovery_log_cursor > 0)
+                    s->recovery_log_cursor--;
+                s->recovery_scroll_dir = -1;
+                s->recovery_scroll_next = s->elapsed_time + 0.35;
+            } else if (dn_p) {
+                if (s->recovery_log_cursor < s->recovery_log_count - 1)
+                    s->recovery_log_cursor++;
+                s->recovery_scroll_dir = 1;
+                s->recovery_scroll_next = s->elapsed_time + 0.35;
+            } else if (s->recovery_scroll_dir != 0 &&
+                       s->elapsed_time >= s->recovery_scroll_next) {
+                if (s->recovery_scroll_dir < 0 && up_h) {
+                    if (s->recovery_log_cursor > 0)
+                        s->recovery_log_cursor--;
+                    s->recovery_scroll_next = s->elapsed_time + 0.12;
+                } else if (s->recovery_scroll_dir > 0 && dn_h) {
+                    if (s->recovery_log_cursor < s->recovery_log_count - 1)
+                        s->recovery_log_cursor++;
+                    s->recovery_scroll_next = s->elapsed_time + 0.12;
+                } else {
+                    s->recovery_scroll_dir = 0;
+                }
+            } else if (!up_h && !dn_h) {
+                s->recovery_scroll_dir = 0;
+            }
+        }
 
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH) &&
             s->recovery_log_count > 0) {
@@ -280,12 +355,30 @@ screen_recovery_update(struct playos_shell *s)
     }
 
     if (s->recovery_confirm) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            PLAYOS_LOG_I("recovery", "factory reset requested");
-            playos_trusted_factory_reset(-1, 1, 1, 1, 1, 1);
-        }
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST))
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             s->recovery_confirm = 0;
+            s->recovery_hold_start = 0.0;
+            return;
+        }
+
+        if (shell_input_button_held(s, PLAYOS_BUTTON_SOUTH)) {
+            if (s->recovery_hold_start == 0.0)
+                s->recovery_hold_start = s->elapsed_time;
+            if (s->elapsed_time - s->recovery_hold_start >= 1.5) {
+                int action = s->recovery_hold_item;
+                s->recovery_confirm = 0;
+                s->recovery_hold_start = 0.0;
+                if (action == 0) {
+                    PLAYOS_LOG_I("recovery", "factory reset requested");
+                    playos_trusted_factory_reset(-1, 1, 1, 1, 1, 1);
+                } else {
+                    PLAYOS_LOG_I("recovery", "rollback requested");
+                    recovery_rollback(s);
+                }
+            }
+        } else {
+            s->recovery_hold_start = 0.0;   /* release cancels */
+        }
         return;
     }
 
@@ -306,9 +399,13 @@ screen_recovery_update(struct playos_shell *s)
             break;
         case 2: /* Factory Reset */
             s->recovery_confirm = 1;
+            s->recovery_hold_item = 0;
+            s->recovery_hold_start = 0.0;
             break;
         case 3: /* Rollback */
-            recovery_rollback(s);
+            s->recovery_confirm = 1;
+            s->recovery_hold_item = 1;
+            s->recovery_hold_start = 0.0;
             break;
         case 4: /* View Logs */
             recovery_log_load(s);
@@ -338,14 +435,41 @@ screen_recovery_draw(struct playos_shell *s)
     float h = (float)s->output_height;
 
     if (s->recovery_confirm) {
+        const char *title = (s->recovery_hold_item == 1)
+            ? "Rollback to the other slot?" : "Factory reset?";
+        const char *warn = (s->recovery_hold_item == 1)
+            ? "Reboots into the other system slot."
+            : "Erases games, saves, screenshots and settings.";
         float cs = 8.0f;
         float hs = 3.0f;
-        float cw = render_text_width("Factory Reset?", cs);
-        float hw = render_text_width("A: Confirm   B: Cancel", hs);
-        render_draw_text("Factory Reset?", (w - cw) * 0.5f, h * 0.4f, cs,
+        float cw = render_text_width(title, cs);
+
+        render_draw_text(title, (w - cw) * 0.5f, h * 0.4f, cs,
                          1.0f, 1.0f, 1.0f, 1.0f);
-        render_draw_text("A: Confirm   B: Cancel", (w - hw) * 0.5f,
-                         h * 0.4f + cs * 8.0f, hs, 0.8f, 0.5f, 0.5f, 1.0f);
+        render_draw_text(warn,
+                         (w - render_text_width(warn, hs)) * 0.5f,
+                         h * 0.4f + cs * 8.0f, hs, 0.9f, 0.55f, 0.55f, 1.0f);
+
+        {
+            float bar_w = w * 0.40f;
+            float bar_h = 20.0f;
+            float bx = (w - bar_w) * 0.5f;
+            float by = h * 0.55f;
+            float progress = 0.0f;
+            if (s->recovery_hold_start > 0.0) {
+                progress = (float)((s->elapsed_time - s->recovery_hold_start)
+                                   / 1.5);
+                if (progress > 1.0f) progress = 1.0f;
+            }
+            render_draw_rect(bx, by, bar_w, bar_h, 0.16f, 0.16f, 0.20f, 1.0f);
+            render_draw_rect(bx, by, bar_w * progress, bar_h,
+                             0.85f, 0.40f, 0.35f, 1.0f);
+        }
+
+        render_draw_text("Hold A to confirm   B: Cancel",
+                         (w - render_text_width("Hold A to confirm   B: Cancel",
+                                                hs)) * 0.5f,
+                         h * 0.55f + 50.0f, hs, 0.8f, 0.8f, 0.8f, 1.0f);
         return;
     }
 

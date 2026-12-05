@@ -183,6 +183,12 @@ struct playos_shell {
     int    recovery_log_content;    /* 1 = viewing a log file's contents */
     int    recovery_log_count;      /* number of log files listed */
     char   recovery_log_files[24][96];
+    long   recovery_log_sizes[24];
+    long   recovery_log_mtimes[24];
+    double recovery_hold_start;     /* destructive confirm hold timer */
+    int    recovery_hold_item;      /* 0 = factory reset, 1 = rollback */
+    double recovery_scroll_next;
+    int    recovery_scroll_dir;
     char   recovery_log_path[256];  /* currently open log file */
     float  settings_tab_scroll;     /* horizontal tab-bar scroll offset (px) */
     float  settings_content_scroll; /* vertical content scroll offset (px) */
@@ -212,6 +218,7 @@ struct playos_shell {
     bool   update_ready;            /* UpdateComplete received; reboot to apply */
     int    update_percent;          /* coarse 0..100 progress (IPC gives none) */
     char   update_step[64];         /* human-readable progress label */
+    char   update_error[64];        /* mapped UpdateError reason */
     char   boot_slot[16];           /* boot.json active slot 'a'/'b' or unknown */
     char   boot_slot_health[16];    /* active slot health, or "unknown" */
     char   boot_slot_version[64];   /* active slot version, or "unknown" */
@@ -263,6 +270,11 @@ struct playos_shell {
 /* ── Lifecycle (defined in main.c) ──────────────────────────────────── */
 
 void shell_handle_lifecycle(struct playos_shell *s);
+
+/* ── Shared empty state (defined in main.c) ───────────────────────────── */
+
+void shell_draw_empty_state(struct playos_shell *s, const char *title,
+                            const char *detail, const char *hint);
 
 /* ── Transient toast + boot slot (defined in main.c) ─────────────────── */
 
@@ -349,6 +361,8 @@ const char *net_ssid(void);
 const char *net_ip(void);
 const char *net_lan_ip(void);
 const char *net_message(void);
+int  net_message_is_error(void);
+double net_message_age(void);
 int  net_kb_open(void);               /* system OSK is up and owns input */
 const char *net_pass_masked(void);    /* display mask + trailing cursor */
 

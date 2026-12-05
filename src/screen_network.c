@@ -72,6 +72,9 @@ static struct {
     int    pass_len;
 
     char   message[96];
+    char   last_message[96];
+    double message_at;
+    int    message_error;
 
     /* Connect attempt (Sprint 33 hotfix): a wrong PSK makes wpa_supplicant
      * cycle ASSOCIATING/4WAY_HANDSHAKE indefinitely, so the UI used to show
@@ -87,6 +90,8 @@ static struct {
      * viewport height (a fixed count put the cursor off the bottom). */
     int    visible;
 } g;
+
+static int has_wireless_iface(void);
 
 /* ── small helpers ────────────────────────────────────────────────────── */
 
@@ -310,10 +315,16 @@ static void scan_poll(void)
         parse_networks(body + 1);
         g.have_scanned = 1;
         PLAYOS_LOG_I("net", "scan: %d network(s)", g.count);
+        g.message_error = 0;
         snprintf(g.message, sizeof(g.message), "%d network(s)", g.count);
     } else if (!have_hdr && g_scan_len == 0) {
+        g.message_error = 1;
         snprintf(g.message, sizeof(g.message), "Scan helper died");
+    } else if (!has_wireless_iface()) {
+        g.message_error = 1;
+        snprintf(g.message, sizeof(g.message), "No wireless interface");
     } else {
+        g.message_error = 1;
         snprintf(g.message, sizeof(g.message),
                  "Scan failed (request returned %d)", ret);
     }
@@ -350,10 +361,52 @@ static void update_lan_ip(void)
 }
 
 /* Fast requests: safe to run inline. */
+static void
+message_sync(void)
+{
+    if (strcmp(g.message, g.last_message) != 0) {
+        snprintf(g.last_message, sizeof(g.last_message), "%s", g.message);
+        g.message_at = now_s();
+    }
+}
+
+int
+net_message_is_error(void)
+{
+    return g.message_error || g.attempt_failed;
+}
+
+double
+net_message_age(void)
+{
+    if (!g.message[0] || g.message_at <= 0.0)
+        return 1.0e9;
+    return now_s() - g.message_at;
+}
+
+static int
+has_wireless_iface(void)
+{
+    struct if_nameindex *ifs = if_nameindex();
+    int found = 0;
+
+    if (!ifs)
+        return 0;
+    for (struct if_nameindex *p = ifs; p->if_index != 0; p++) {
+        if (strncmp(p->if_name, "wl", 2) == 0) {
+            found = 1;
+            break;
+        }
+    }
+    if_freenameindex(ifs);
+    return found;
+}
+
 static void attempt_fail(const char *why)
 {
     g.attempt_active = 0;
     g.attempt_failed = 1;
+    g.message_error = 1;
     snprintf(g.message, sizeof(g.message), "Connect failed: %s", why);
     PLAYOS_LOG_W("net", "connect attempt failed: %s", why);
 
@@ -411,6 +464,7 @@ static void status_poll(void)
 
 static void connect_to(const net_ap *ap, const char *psk)
 {
+    g.message_error = 0;
     snprintf(g.message, sizeof(g.message), "Connecting to %.40s...", ap->ssid);
 
 #ifdef PLAYOS_TRUSTED_IPC
@@ -418,6 +472,7 @@ static void connect_to(const net_ap *ap, const char *psk)
     int rc = playos_trusted_connect_network(-1, ap->ssid, psk, ap->security,
                                             buf, sizeof(buf));
     if (rc < 0) {
+        g.message_error = 1;
         snprintf(g.message, sizeof(g.message), "Connect request failed");
         return;
     }
@@ -425,6 +480,7 @@ static void connect_to(const net_ap *ap, const char *psk)
     if (strstr(buf, "ConnectNetworkError")) {
         char reason[48] = {0};
         json_str(buf, "reason", reason, sizeof(reason));
+        g.message_error = 1;
         snprintf(g.message, sizeof(g.message), "Failed: %s",
                  reason[0] ? reason : "unknown");
         PLAYOS_LOG_W("net", "connect '%.40s' refused: %s", ap->ssid,
@@ -451,6 +507,7 @@ static void disconnect_radio(void)
 #ifdef PLAYOS_TRUSTED_IPC
     static char buf[512];
     playos_trusted_disconnect_network(-1, buf, sizeof(buf));
+    g.message_error = 0;
     snprintf(g.message, sizeof(g.message), "Disconnected");
     g.attempt_active = 0;
     g.attempt_failed = 0;
@@ -472,6 +529,7 @@ static void pass_request(const net_ap *ap)
     g.pass_len = 0;
     g.pass[0]  = '\0';
     g.kb_open  = 1;
+    g.message_error = 0;
 
     req.prompt  = ap->ssid;
     req.max_len = NET_PASS_MAX;
@@ -901,6 +959,8 @@ net_tick(void)
 
     if (!g.scanning && now_s() >= g.next_scan)
         scan_start();
+
+    message_sync();
 }
 
 /* Link-only refresh for the status-bar Wi-Fi chip (S33). It must never start
@@ -915,6 +975,7 @@ net_link_tick(void)
         return;
     next = now + 5.0;
     status_poll();
+    message_sync();
 }
 
 void

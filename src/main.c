@@ -959,6 +959,34 @@ shell_toast_draw(struct playos_shell *s)
     render_draw_text(s->toast_msg, x, y, scale, 1.0f, 1.0f, 1.0f, 1.0f);
 }
 
+void
+shell_draw_empty_state(struct playos_shell *s, const char *title,
+                       const char *detail, const char *hint)
+{
+    if (!s || s->output_width <= 0 || s->output_height <= 0)
+        return;
+
+    float w = (float)s->output_width;
+    float h = (float)s->output_height;
+    float base = h / 240.0f * s->dpi_scale;
+
+    if (title && title[0]) {
+        float sc = base * 0.78f;
+        render_draw_text(title, (w - render_text_width(title, sc)) * 0.5f,
+                         h * 0.42f, sc, 0.85f, 0.88f, 0.95f, 1.0f);
+    }
+    if (detail && detail[0]) {
+        float sc = base * 0.50f;
+        render_draw_text(detail, (w - render_text_width(detail, sc)) * 0.5f,
+                         h * 0.50f, sc, 0.55f, 0.58f, 0.66f, 1.0f);
+    }
+    if (hint && hint[0]) {
+        float sc = base * 0.42f;
+        render_draw_text(hint, (w - render_text_width(hint, sc)) * 0.5f,
+                         h * 0.58f, sc, 0.45f, 0.48f, 0.55f, 1.0f);
+    }
+}
+
 static void
 shell_screenshot_thumb_draw(struct playos_shell *s)
 {
@@ -1207,6 +1235,27 @@ shell_debug_screen_override(struct playos_shell *s)
         screen_library_load(s, false);
         s->selected_game_index = 0;
         shell_switch_screen(s, SCREEN_GAME_DETAIL);
+    } else if (strcmp(wanted, "installer_confirm") == 0) {
+        shell_switch_screen(s, SCREEN_INSTALLER);
+        s->installer_count = 1;
+        s->installer_cursor = 0;
+        snprintf(s->installer_path[0], sizeof(s->installer_path[0]),
+                 "/dev/nvme0n1");
+        snprintf(s->installer_label[0], sizeof(s->installer_label[0]),
+                 "Test internal disk");
+        s->installer_confirm = true;
+        s->installer_hold_start = 0.0;
+    } else if (strcmp(wanted, "recovery_logs") == 0) {
+        s->recovery_mode = 1;
+        shell_switch_screen(s, SCREEN_RECOVERY);
+        recovery_log_load(s);
+        s->recovery_log_view = 1;
+    } else if (strcmp(wanted, "recovery_confirm") == 0) {
+        s->recovery_mode = 1;
+        shell_switch_screen(s, SCREEN_RECOVERY);
+        s->recovery_confirm = 1;
+        s->recovery_hold_item = 0;
+        s->recovery_hold_start = 0.0;
     } else {
         int tab = SHELL_TAB_DISPLAY;
         if (strcmp(wanted, "audio") == 0)           tab = SHELL_TAB_AUDIO;
@@ -1554,6 +1603,7 @@ main(int argc, char *argv[])
                     s->update_in_progress = false;
                     s->update_ready = true;
                     s->update_percent = 100;
+                    s->update_error[0] = '\0';
                     snprintf(s->update_step, sizeof(s->update_step),
                              "Update ready");
                     shell_refresh_boot_slot(s);
@@ -1561,13 +1611,35 @@ main(int argc, char *argv[])
                     PLAYOS_LOG_I("shell", "async: update complete — ready to apply");
                 }
                 else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_ERROR) == 0) {
+                    char reason[32] = {0};
+                    json_str_field(ev_json, "reason", reason, sizeof(reason));
+
+                    const char *why = "Update failed";
+                    if (strcmp(reason, "not_found") == 0)
+                        why = "Update file disappeared";
+                    else if (strcmp(reason, "invalid_bundle") == 0)
+                        why = "Update file is invalid";
+                    else if (strcmp(reason, "signature_invalid") == 0)
+                        why = "Signature check failed";
+                    else if (strcmp(reason, "update_in_progress") == 0)
+                        why = "An update is already running";
+                    else if (strcmp(reason, "game_running") == 0)
+                        why = "Close the running game first";
+                    else if (strcmp(reason, "internal_error") == 0)
+                        why = "Internal error";
+
+                    snprintf(s->update_error, sizeof(s->update_error),
+                             "%s", why);
                     s->update_in_progress = false;
                     s->update_ready = false;
                     s->update_percent = 0;
                     snprintf(s->update_step, sizeof(s->update_step),
                              "Update failed");
-                    shell_set_toast(s, "Update failed");
-                    PLAYOS_LOG_W("shell", "async: update error");
+                    char toast[96];
+                    snprintf(toast, sizeof(toast), "Update failed: %s", why);
+                    shell_toast_push(s, toast, 5.0);
+                    PLAYOS_LOG_W("shell", "async: update error (%s)",
+                                 reason[0] ? reason : "unknown");
                 }
             } else if (r < 0) {
                 PLAYOS_LOG_W("shell", "async listener closed by init");

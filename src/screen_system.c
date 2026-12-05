@@ -24,6 +24,7 @@ screen_system_activate(struct playos_shell *s, int item)
 {
     switch (item) {
     case 0: /* Check for Update */
+        s->update_error[0] = '\0';
         if (settings_scan_update_bundle(s)) {
             const char *base = strrchr(s->update_bundle_path, '/');
             base = base ? base + 1 : s->update_bundle_path;
@@ -35,6 +36,7 @@ screen_system_activate(struct playos_shell *s, int item)
         }
         break;
     case 1: /* Apply Update */
+        s->update_error[0] = '\0';
         if (!s->update_bundle_found) {
             shell_set_toast(s, "No bundle selected");
             break;

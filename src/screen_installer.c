@@ -446,10 +446,16 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
     {
         char line[128];
         float ls = 3.2f;
-        snprintf(line, sizeof(line), "Step %d of %d   %d%%",
+        int elapsed = 0;
+        if (s->install_stage_since > 0.0)
+            elapsed = (int)(s->elapsed_time - s->install_stage_since);
+        if (elapsed < 0)
+            elapsed = 0;
+        snprintf(line, sizeof(line), "Step %d of %d   %d%%   %02d:%02d",
                  s->install_step + 1,
                  s->install_count > 0 ? s->install_count : 8,
-                 s->install_percent < 0 ? 0 : s->install_percent);
+                 s->install_percent < 0 ? 0 : s->install_percent,
+                 elapsed / 60, elapsed % 60);
         render_draw_text(line, (w - render_text_width(line, ls)) * 0.5f,
                          bar_y - 60.0f, ls, 0.9f, 0.9f, 0.9f, 1.0f);
         render_draw_text(s->install_step_name,
@@ -513,10 +519,15 @@ screen_installer_draw(struct playos_shell *s)
         render_draw_text(line, x, h * 0.30f, ls, 1.0f, 1.0f, 1.0f, 1.0f);
 
         {
-            const char *warn = "This erases ALL DATA on that disk.";
-            float ws = 3.5f;
-            x = (w - render_text_width(warn, ws)) * 0.5f;
-            render_draw_text(warn, x, h * 0.30f + ls * 9.0f, ws,
+            const char *warn1 =
+                "This erases the internal disk, including games, saves,";
+            const char *warn2 = "screenshots and settings.";
+            float ws = 3.2f;
+            float wy = h * 0.30f + ls * 9.0f;
+            x = (w - render_text_width(warn1, ws)) * 0.5f;
+            render_draw_text(warn1, x, wy, ws, 1.0f, 0.45f, 0.45f, 1.0f);
+            x = (w - render_text_width(warn2, ws)) * 0.5f;
+            render_draw_text(warn2, x, wy + ws * 9.0f, ws,
                              1.0f, 0.45f, 0.45f, 1.0f);
         }
 

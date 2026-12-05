@@ -198,6 +198,7 @@ item_text(struct playos_shell *s, int category, int idx,
             snprintf(value, valuesz, "%s", s->update_bundle_found ? "found" : "none");
         else if (idx == 1)
             snprintf(value, valuesz, "%s", s->update_in_progress ? "applying" :
+                     s->update_error[0] ? s->update_error :
                      s->update_bundle_found ? "ready" : "--");
         else if (idx == 2)
             snprintf(value, valuesz, "%s", s->update_ready ? "ready" : "--");
@@ -634,16 +635,15 @@ static void
 draw_games_column(struct playos_shell *s, float w, float h)
 {
     struct media_bar_state *mb = &s->media_bar;
-    const struct media_bar_theme *t = media_bar_theme_get();
     float focus_y = h * MB_ITEM_FOCUS_FRAC;
     float pitch = h * MB_ITEM_PITCH_FRAC;
     float label_x = w * MB_ITEM_LABEL_X_FRAC;
     float base = h / 240.0f * s->dpi_scale;
 
     if (s->game_count <= 0) {
-        float scale = base * 0.55f;
-        render_draw_text("No games installed", label_x, focus_y, scale,
-                         t->dim_r, t->dim_g, t->dim_b, 1.0f);
+        shell_draw_empty_state(s, "No games installed",
+                               "Install a game from USB or push one with the SDK.",
+                               "B: Back");
         return;
     }
 
@@ -713,6 +713,39 @@ draw_category_column(struct playos_shell *s, float w, float h)
 }
 
 static void
+draw_network_status(struct playos_shell *s, float w, float h)
+{
+    float base = h / 240.0f * s->dpi_scale;
+    float scale = base * 0.46f;
+    char line[128];
+    float r = 0.62f, g = 0.68f, b = 0.78f;
+
+    if (net_message_age() < 4.0 && net_message()[0]) {
+        snprintf(line, sizeof(line), "%.90s", net_message());
+        if (net_message_is_error()) {
+            r = 1.0f; g = 0.55f; b = 0.55f;
+        } else {
+            r = 0.70f; g = 0.80f; b = 0.92f;
+        }
+    } else if (net_scanning() || !net_have_scanned()) {
+        snprintf(line, sizeof(line), "Scanning...");
+    } else if (net_ap_count() == 0) {
+        snprintf(line, sizeof(line), "No networks found");
+    } else if (strcmp(net_state(), "connected") == 0 && net_ssid()[0]) {
+        snprintf(line, sizeof(line), "Connected: %.60s", net_ssid());
+        r = 0.55f; g = 0.80f; b = 0.70f;
+    } else if (strcmp(net_state(), "failed") == 0) {
+        snprintf(line, sizeof(line), "Connection failed");
+        r = 1.0f; g = 0.55f; b = 0.55f;
+    } else {
+        snprintf(line, sizeof(line), "%s", net_state());
+    }
+
+    render_draw_text(line, (w - render_text_width(line, scale)) * 0.5f,
+                     h * 0.855f, scale, r, g, b, 0.95f);
+}
+
+static void
 draw_category_hint(struct playos_shell *s, float w, float h)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
@@ -759,6 +792,9 @@ media_bar_draw(struct playos_shell *s)
         draw_games_column(s, (float)w, (float)h);
     else
         draw_category_column(s, (float)w, (float)h);
+
+    if (s->media_bar.category == MEDIA_BAR_NETWORK)
+        draw_network_status(s, (float)w, (float)h);
 
     draw_category_hint(s, (float)w, (float)h);
 
