@@ -772,19 +772,12 @@ media_bar_draw(struct playos_shell *s)
     const struct media_bar_theme *t = media_bar_theme_get();
     int w = s->output_width;
     int h = s->output_height;
-    float base;
 
     if (w <= 0 || h <= 0)
         return;
 
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
     media_bar_background_draw(s);
-
-    base = h / 240.0f * s->dpi_scale;
-
-    /* Small wordmark, top-left. */
-    render_draw_text("PlayOS", w * 0.035f, h * 0.045f, base * 0.70f,
-                     t->text_r, t->text_g, t->text_b, 0.95f);
 
     draw_rail(s, (float)w, (float)h);
 
