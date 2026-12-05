@@ -142,6 +142,7 @@ set(SHELL_SOURCES
     src/screen_home.c
     src/media_bar.c
     src/media_bar_background.c
+    src/library_view.c
     src/media_bar_theme.c
     src/screen_library.c
     src/screen_game_detail.c
@@ -215,3 +216,13 @@ install(TARGETS playos-shell RUNTIME DESTINATION bin)
 install(DIRECTORY assets/ DESTINATION share/playos-shell/assets
         FILES_MATCHING PATTERN "*.bmp" PATTERN "*.ttf" PATTERN "*.png"
                        PATTERN "LICENSE")
+
+option(BUILD_TESTS "Build host tests" OFF)
+if(BUILD_TESTS)
+    enable_testing()
+    add_executable(test_library_view
+        tests/test_library_view.c
+        src/library_view.c)
+    target_include_directories(test_library_view PRIVATE src)
+    add_test(NAME library_view COMMAND test_library_view)
+endif()

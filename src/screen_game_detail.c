@@ -101,6 +101,10 @@ screen_game_detail_update(struct playos_shell *s)
         /* Stay on this screen */
     }
 
+    /* Y: toggle favourite (S35). */
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH))
+        library_favorite_toggle(s, s->selected_game_index);
+
     /* B: back to the Media Bar Games column. If a game is running, tell init
      * to terminate it first — otherwise the game keeps running and its
      * foregrounded surface stays on top of the shell. */
@@ -221,8 +225,13 @@ screen_game_detail_draw(struct playos_shell *s)
     render_draw_text("A: Launch", panel_x + base * 2.0f,
                      panel_y + panel_h - base * 5.0f, body_scale,
                      t->accent_r, t->accent_g, t->accent_b, 1.0f);
+    render_draw_text(library_is_favorite(s, s->selected_game_index)
+                         ? "Y: Unfavorite" : "Y: Favorite",
+                     panel_x + base * 14.0f,
+                     panel_y + panel_h - base * 5.0f, hint_scale,
+                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
     render_draw_text("B: Back to Games",
-                     panel_x + base * 16.0f,
+                     panel_x + base * 26.0f,
                      panel_y + panel_h - base * 5.0f, hint_scale,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }

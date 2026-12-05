@@ -1235,6 +1235,14 @@ shell_debug_screen_override(struct playos_shell *s)
         screen_library_load(s, false);
         s->selected_game_index = 0;
         shell_switch_screen(s, SCREEN_GAME_DETAIL);
+    } else if (strcmp(wanted, "games_search") == 0 ||
+               strcmp(wanted, "games_nomatch") == 0) {
+        screen_library_load(s, false);
+        snprintf(s->library.filter, sizeof(s->library.filter), "%s",
+                 strcmp(wanted, "games_search") == 0 ? "aud" : "zzzz");
+        s->library_filter_on = 1;
+        library_view_rebuild(s);
+        shell_switch_screen(s, SCREEN_HOME);
     } else if (strcmp(wanted, "installer_confirm") == 0) {
         shell_switch_screen(s, SCREEN_INSTALLER);
         s->installer_count = 1;

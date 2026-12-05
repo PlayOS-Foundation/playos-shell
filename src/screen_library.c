@@ -21,6 +21,10 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <strings.h>
+
+static void favorites_load(struct playos_shell *s);
+static void playtime_scan(struct playos_shell *s);
 
 /* ── Per-game icon textures (GPU side) ─────────────────────────────────── */
 static Texture2D s_game_icons[64];
@@ -299,7 +303,7 @@ sort_games(struct playos_shell *s)
 {
     for (int i = 1; i < s->game_count; i++) {
         for (int j = i; j > 0; j--) {
-            if (strcmp(s->game_names[j - 1], s->game_names[j]) > 0)
+            if (strcasecmp(s->game_names[j - 1], s->game_names[j]) > 0)
                 swap_games(s, j - 1, j);
             else
                 break;
@@ -424,6 +428,12 @@ screen_library_load(struct playos_shell *s, bool force)
     sort_games(s);
     library_load_icons(s, games_path);
 
+    favorites_load(s);
+    playtime_scan(s);
+    s->library.filter[0] = '\0';
+    s->library_filter_on = 0;
+    library_view_rebuild(s);
+
     PLAYOS_LOG_I("shell", "library: found %d games in %s",
                  s->game_count, games_path);
 }
@@ -510,4 +520,204 @@ screen_library_game_size(const char *id)
 
     int budget = 4096;
     return game_dir_size_walk(path, 0, &budget);
+}
+
+/* ── S35: favourites, playtime scan, grouped view, search ──────────────── */
+
+#define FAVORITES_PATH "/data/config/favorites"
+
+int
+library_is_favorite(const struct playos_shell *s, int game_index)
+{
+    if (!s || game_index < 0 || game_index >= s->game_count)
+        return 0;
+    for (int i = 0; i < s->favorite_count; i++) {
+        if (strcmp(s->favorite_ids[i], s->game_ids[game_index]) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static void
+favorites_load(struct playos_shell *s)
+{
+    s->favorite_count = 0;
+
+    FILE *f = fopen(FAVORITES_PATH, "r");
+    if (!f)
+        return;
+
+    char line[160];
+    while (fgets(line, sizeof(line), f) &&
+           s->favorite_count < LIBRARY_MAX_FAVORITES) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (!library_id_valid(line))
+            continue;
+        if (library_id_in_favorites(line,
+                                    (const char *const *)s->favorite_ids,
+                                    s->favorite_count))
+            continue;
+        snprintf(s->favorite_ids[s->favorite_count],
+                 sizeof(s->favorite_ids[0]), "%s", line);
+        s->favorite_count++;
+    }
+    fclose(f);
+}
+
+static void
+favorites_save(struct playos_shell *s)
+{
+    mkdir("/data/config", 0755);
+
+    char tmp[64];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", FAVORITES_PATH);
+    FILE *f = fopen(tmp, "w");
+    if (!f) {
+        PLAYOS_LOG_W("shell", "library: cannot write favorites");
+        return;
+    }
+    for (int i = 0; i < s->favorite_count; i++)
+        fprintf(f, "%s\n", s->favorite_ids[i]);
+    if (fclose(f) != 0 || rename(tmp, FAVORITES_PATH) != 0)
+        PLAYOS_LOG_W("shell", "library: favorites save failed");
+}
+
+static void
+playtime_scan(struct playos_shell *s)
+{
+    for (int i = 0; i < s->game_count; i++) {
+        long total = 0, last = 0;
+        shell_playtime_get(s->game_ids[i], &total, &last);
+        s->game_last_epochs[i] = last;
+    }
+}
+
+void
+library_view_rebuild(struct playos_shell *s)
+{
+    const char *ids[LIBRARY_MAX_GAMES];
+    const char *names[LIBRARY_MAX_GAMES];
+    const char *favs[LIBRARY_MAX_FAVORITES];
+    struct library_view_input in;
+    int focus_game = s->selected_game_index;
+    char focus_id[128] = {0};
+
+    if (focus_game >= 0 && focus_game < s->game_count)
+        snprintf(focus_id, sizeof(focus_id), "%s", s->game_ids[focus_game]);
+
+    for (int i = 0; i < s->game_count; i++) {
+        ids[i] = s->game_ids[i];
+        names[i] = s->game_names[i];
+    }
+    for (int i = 0; i < s->favorite_count; i++)
+        favs[i] = s->favorite_ids[i];
+
+    memset(&in, 0, sizeof(in));
+    in.count = s->game_count;
+    in.ids = ids;
+    in.names = names;
+    in.last_epochs = s->game_last_epochs;
+    in.favorite_count = s->favorite_count;
+    in.favorite_ids = favs;
+
+    library_view_build(&s->library, &in);
+
+    int row = -1;
+    if (focus_id[0]) {
+        for (int i = 0; i < s->game_count; i++) {
+            if (strcmp(s->game_ids[i], focus_id) == 0) {
+                row = library_view_row_for_game(&s->library, i);
+                break;
+            }
+        }
+    }
+    if (row < 0)
+        row = library_view_first_game_row(&s->library);
+    if (row < 0 && s->library.count > 0)
+        row = 0;
+    s->media_bar.item = row >= 0 ? row : 0;
+}
+
+void
+library_search_start(struct playos_shell *s)
+{
+    PlayOSTextRequest req;
+
+    if (s->library_search_inflight)
+        return;
+
+    req.prompt = "Search games";
+    req.max_len = LIBRARY_MAX_FILTER;
+    req.masked = 0;
+
+    if (playos_input_request_text(&req) == 0)
+        s->library_search_inflight = 1;
+    else
+        shell_toast_push(s, "Search unavailable", 3.0);
+}
+
+int
+library_search_active(const struct playos_shell *s)
+{
+    return s->library_search_inflight;
+}
+
+void
+library_search_poll(struct playos_shell *s)
+{
+    PlayOSTextEvent ev;
+
+    while (playos_input_poll_text(&ev)) {
+        if (ev.type == PLAYOS_TEXT_EVENT_CHANGED ||
+            ev.type == PLAYOS_TEXT_EVENT_COMMITTED) {
+            snprintf(s->library.filter, sizeof(s->library.filter),
+                     "%.*s", LIBRARY_MAX_FILTER, ev.text);
+            s->library_filter_on = (s->library.filter[0] != '\0');
+            library_view_rebuild(s);
+        }
+        if (ev.type != PLAYOS_TEXT_EVENT_CHANGED)
+            s->library_search_inflight = 0;
+    }
+}
+
+void
+library_search_clear(struct playos_shell *s)
+{
+    s->library.filter[0] = '\0';
+    s->library_filter_on = 0;
+    library_view_rebuild(s);
+}
+
+void
+library_favorite_toggle(struct playos_shell *s, int game_index)
+{
+    if (!s || game_index < 0 || game_index >= s->game_count)
+        return;
+
+    const char *id = s->game_ids[game_index];
+    int found = -1;
+    for (int i = 0; i < s->favorite_count; i++) {
+        if (strcmp(s->favorite_ids[i], id) == 0) {
+            found = i;
+            break;
+        }
+    }
+
+    if (found >= 0) {
+        for (int i = found; i + 1 < s->favorite_count; i++)
+            memmove(s->favorite_ids[i], s->favorite_ids[i + 1],
+                    sizeof(s->favorite_ids[0]));
+        s->favorite_count--;
+        shell_toast_push(s, "Removed from Favorites", 3.0);
+    } else if (s->favorite_count < LIBRARY_MAX_FAVORITES) {
+        char copy[128];
+        snprintf(copy, sizeof(copy), "%s", id);
+        snprintf(s->favorite_ids[s->favorite_count],
+                 sizeof(s->favorite_ids[0]), "%s", copy);
+        s->favorite_count++;
+        shell_toast_push(s, "Added to Favorites", 3.0);
+    }
+
+    favorites_save(s);
+    library_view_rebuild(s);
 }

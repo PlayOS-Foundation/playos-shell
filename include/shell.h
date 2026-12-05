@@ -12,6 +12,7 @@
 
 #include "playos/playos_input.h"
 #include "media_bar.h"
+#include "library_view.h"
 
 /* S14 P4 tunables */
 #define PLAYOS_INPUT_ACTIVE_S          0.6   /* keep full rate this long after input */
@@ -158,6 +159,14 @@ struct playos_shell {
     bool   game_size_valid;
     long   game_played_seconds;        /* detail: total playtime */
     long   game_last_epoch;            /* detail: last played */
+
+    /* S35: grouped Games column, favourites and search. */
+    struct library_view library;
+    long   game_last_epochs[64];       /* last_epoch per game, 0 = never */
+    char   favorite_ids[64][128];
+    int    favorite_count;
+    int    library_search_inflight;    /* system OSK owns input */
+    int    library_filter_on;          /* a search filter is applied */
 
     /* ── Lifecycle ── */
     bool   is_suspended;
@@ -306,6 +315,15 @@ void screen_home_draw(struct playos_shell *s);
 
 void screen_library_load(struct playos_shell *s, bool force);
 long screen_library_game_size(const char *id);
+
+/* S35: grouped view, favourites and search (defined in screen_library.c). */
+void library_view_rebuild(struct playos_shell *s);
+void library_search_start(struct playos_shell *s);
+void library_search_poll(struct playos_shell *s);
+int  library_search_active(const struct playos_shell *s);
+void library_search_clear(struct playos_shell *s);
+int  library_is_favorite(const struct playos_shell *s, int game_index);
+void library_favorite_toggle(struct playos_shell *s, int game_index);
 bool screen_library_draw_icon(struct playos_shell *s, int index,
                               float x, float y, float size, float alpha);
 
