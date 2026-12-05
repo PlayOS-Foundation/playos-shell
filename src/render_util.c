@@ -59,6 +59,16 @@ render_draw_rect(float x, float y, float w, float h,
 }
 
 void
+render_draw_rect_gradient_v(float x, float y, float w, float h,
+                            float r0, float g0, float b0, float a0,
+                            float r1, float g1, float b1, float a1)
+{
+    DrawRectangleGradientV((int)x, (int)y, (int)w, (int)h,
+                           color_from_rgba(r0, g0, b0, a0),
+                           color_from_rgba(r1, g1, b1, a1));
+}
+
+void
 render_draw_triangle(float x1, float y1, float x2, float y2,
                      float x3, float y3,
                      float r, float g, float b, float a)

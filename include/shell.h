@@ -462,6 +462,9 @@ struct playos_manager_v1 *platform_get_playos_manager(void);
 
 void render_draw_rect(float x, float y, float w, float h,
                       float r, float g, float b, float a);
+void render_draw_rect_gradient_v(float x, float y, float w, float h,
+                                 float r0, float g0, float b0, float a0,
+                                 float r1, float g1, float b1, float a1);
 void render_draw_triangle(float x1, float y1, float x2, float y2,
                           float x3, float y3,
                           float r, float g, float b, float a);
