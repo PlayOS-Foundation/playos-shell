@@ -134,11 +134,15 @@ screen_about_draw(struct playos_shell *s)
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
     media_bar_background_draw(s);
 
-    render_draw_text("About", (float)w * 0.12f, (float)h * 0.16f,
-                     base * 0.85f, t->text_r, t->text_g, t->text_b, 1.0f);
-    render_draw_rect((float)w * 0.12f, (float)h * 0.21f,
-                     (float)w * 0.76f, base * 0.12f,
-                     t->accent_r, t->accent_g, t->accent_b, 0.7f);
+    render_draw_text_bold("About", (float)w * 0.12f, (float)h * 0.16f,
+                          base * 0.85f, t->text_r, t->text_g, t->text_b,
+                          1.0f);
+    {
+        float ar, ag, ab;
+        media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &ar, &ag, &ab);
+        render_draw_rect((float)w * 0.12f, (float)h * 0.21f,
+                         (float)w * 0.76f, base * 0.12f, ar, ag, ab, 0.7f);
+    }
 
     about_row(s, "Version", g.version, y, scale);
     about_row(s, "Spec commit", g.spec, y + step, scale);

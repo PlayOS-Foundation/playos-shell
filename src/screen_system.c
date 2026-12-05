@@ -160,7 +160,7 @@ screen_system_draw_modal(struct playos_shell *s)
     render_draw_rect(bx, by, bw, bh, 0.06f, 0.09f, 0.16f, 0.97f);
     render_draw_rect(bx, by, bw, base * 0.8f,
                      t->accent_r, t->accent_g, t->accent_b, 0.95f);
-    render_draw_text(title, bx + base * 3.0f, by + base * 3.0f,
+    render_draw_text_bold(title, bx + base * 3.0f, by + base * 3.0f,
                      base * 0.85f, t->text_r, t->text_g, t->text_b, 1.0f);
     render_draw_text(body, bx + base * 3.0f, by + bh - base * 5.0f,
                      base * 0.48f, t->dim_r, t->dim_g, t->dim_b, 1.0f);

@@ -143,6 +143,7 @@ set(SHELL_SOURCES
     src/media_bar.c
     src/media_bar_background.c
     src/library_view.c
+    src/ui_metrics.c
     src/media_bar_theme.c
     src/screen_library.c
     src/screen_game_detail.c
@@ -215,14 +216,28 @@ include(GNUInstallDirs)
 install(TARGETS playos-shell RUNTIME DESTINATION bin)
 install(DIRECTORY assets/ DESTINATION share/playos-shell/assets
         FILES_MATCHING PATTERN "*.bmp" PATTERN "*.ttf" PATTERN "*.png"
-                       PATTERN "LICENSE")
+                       PATTERN "LICENSE" PATTERN "LICENSE-*.txt")
 
 option(BUILD_TESTS "Build host tests" OFF)
 if(BUILD_TESTS)
     enable_testing()
+
     add_executable(test_library_view
         tests/test_library_view.c
         src/library_view.c)
     target_include_directories(test_library_view PRIVATE src)
     add_test(NAME library_view COMMAND test_library_view)
+
+    add_executable(test_theme
+        tests/test_theme.c
+        src/ui_metrics.c
+        src/media_bar_theme.c)
+    target_include_directories(test_theme PRIVATE
+        src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src)
+    target_compile_definitions(test_theme PRIVATE
+        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
+    target_compile_options(test_theme PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(test_theme PRIVATE -Wl,--gc-sections)
+    add_test(NAME theme COMMAND test_theme)
 endif()

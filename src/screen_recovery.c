@@ -276,7 +276,7 @@ recovery_rollback(struct playos_shell *s)
     }
 
     /* init reboots the system on success; this toast just covers the gap. */
-    shell_set_toast(s, "Rolling back — rebooting");
+    shell_set_toast(s, "Rolling back - rebooting");
     usleep(500000);
 }
 
@@ -442,10 +442,10 @@ screen_recovery_draw(struct playos_shell *s)
             : "Erases games, saves, screenshots and settings.";
         float cs = 8.0f;
         float hs = 3.0f;
-        float cw = render_text_width(title, cs);
+        float cw = render_text_width_bold(title, cs);
 
-        render_draw_text(title, (w - cw) * 0.5f, h * 0.4f, cs,
-                         1.0f, 1.0f, 1.0f, 1.0f);
+        render_draw_text_bold(title, (w - cw) * 0.5f, h * 0.4f, cs,
+                              t->text_r, t->text_g, t->text_b, 1.0f);
         render_draw_text(warn,
                          (w - render_text_width(warn, hs)) * 0.5f,
                          h * 0.4f + cs * 8.0f, hs, 0.9f, 0.55f, 0.55f, 1.0f);
@@ -475,9 +475,9 @@ screen_recovery_draw(struct playos_shell *s)
 
     /* Title */
     float title_scale = 9.0f;
-    float title_w = render_text_width("Recovery Mode", title_scale);
-    render_draw_text("Recovery Mode", (w - title_w) * 0.5f, 60.0f,
-                     title_scale, 1.0f, 1.0f, 1.0f, 1.0f);
+    float title_w = render_text_width_bold("Recovery Mode", title_scale);
+    render_draw_text_bold("Recovery Mode", (w - title_w) * 0.5f, 60.0f,
+                          title_scale, t->text_r, t->text_g, t->text_b, 1.0f);
 
     /* Menu items (shell text scale: actual px = scale * 7) */
     float item_scale = 5.0f;
@@ -487,12 +487,16 @@ screen_recovery_draw(struct playos_shell *s)
         int sel = (i == s->recovery_cursor);
         const char *label = recovery_items[i];
         float tw = render_text_width(label, item_scale);
-        render_draw_text(label, (w - tw) * 0.5f, menu_top + i * item_step,
-                         item_scale,
-                         sel ? 1.0f : 0.55f,
-                         sel ? 0.75f : 0.55f,
-                         sel ? 0.2f : 0.55f,
-                         1.0f);
+        {
+            float ar = t->text_r, ag = t->text_g, ab = t->text_b;
+            if (sel)
+                media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &ar, &ag, &ab);
+            render_draw_text(label, (w - tw) * 0.5f,
+                             menu_top + i * item_step, item_scale,
+                             sel ? ar : t->dim_r,
+                             sel ? ag : t->dim_g,
+                             sel ? ab : t->dim_b, 1.0f);
+        }
     }
 
     /* Footer hint */

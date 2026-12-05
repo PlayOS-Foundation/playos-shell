@@ -10,15 +10,20 @@
  */
 
 #include "shell.h"
+#include "ui_metrics.h"
 #include "raylib.h"
 #include "playos/playos_logging.h"
 
+#include <math.h>
 #include <stddef.h>
 
 /* Single UI font shared by every text draw (Sprint 9). Loaded from a TTF at
  * startup; on any failure we keep texture.id == 0 and the helpers fall back
  * to Raylib's built-in default font, so text can never disappear. */
 static Font s_ui_font = { 0 };
+static Font s_ui_font_bold = { 0 };
+
+
 
 /* Convert the shell's normalized RGBA (0.0–1.0) convention to a raylib Color */
 static Color
@@ -90,21 +95,35 @@ render_end_scissor(void)
     EndScissorMode();
 }
 
+static void
+draw_text_with(Font font, const char *text, float x, float y,
+               float scale, Color color)
+{
+    int size = render_font_size(scale);
+
+    DrawTextEx(font, text, (Vector2){ floorf(x), floorf(y) },
+               (float)size, render_font_spacing(size), color);
+}
+
 void
 render_draw_text(const char *text, float x, float y,
                  float scale, float r, float g, float b, float a)
 {
     if (!text) return;
+    draw_text_with(s_ui_font.texture.id ? s_ui_font : GetFontDefault(),
+                   text, x, y, scale, color_from_rgba(r, g, b, a));
+}
 
-    /* One retired-glyph pixel == one raylib font pixel: the old 5×7 glyph
-     * was 7 rows tall and had 1px spacing, so fontSize = 7*scale and
-     * spacing = scale keeps line height and centering proportional. */
-    float fontSize = scale * 7.0f;
-    float spacing  = scale;
-    Font font = s_ui_font.texture.id ? s_ui_font : GetFontDefault();
-
-    DrawTextEx(font, text, (Vector2){ x, y },
-               fontSize, spacing, color_from_rgba(r, g, b, a));
+void
+render_draw_text_bold(const char *text, float x, float y,
+                      float scale, float r, float g, float b, float a)
+{
+    if (!text) return;
+    draw_text_with(s_ui_font_bold.texture.id ? s_ui_font_bold
+                                            : (s_ui_font.texture.id
+                                                   ? s_ui_font
+                                                   : GetFontDefault()),
+                   text, x, y, scale, color_from_rgba(r, g, b, a));
 }
 
 /* ── Gradient text ────────────────────────────────────────────────────────
@@ -216,8 +235,21 @@ render_text_width(const char *text, float scale)
 {
     if (!text) return 0.0f;
 
+    int sz = render_font_size(scale);
     Font font = s_ui_font.texture.id ? s_ui_font : GetFontDefault();
-    Vector2 size = MeasureTextEx(font, text, scale * 7.0f, scale);
+    Vector2 size = MeasureTextEx(font, text, (float)sz, render_font_spacing(sz));
+    return size.x;
+}
+
+float
+render_text_width_bold(const char *text, float scale)
+{
+    if (!text) return 0.0f;
+
+    int sz = render_font_size(scale);
+    Font font = s_ui_font_bold.texture.id ? s_ui_font_bold
+             : (s_ui_font.texture.id ? s_ui_font : GetFontDefault());
+    Vector2 size = MeasureTextEx(font, text, (float)sz, render_font_spacing(sz));
     return size.x;
 }
 
@@ -225,22 +257,37 @@ void
 render_font_init(void)
 {
     /* Resolved relative to the CWD when run from the repo tree, and via the
-     * absolute install path on the Ally image. First hit wins; otherwise
-     * Raylib's default font remains in effect. */
-    static const char *candidates[] = {
+     * absolute install path on the Ally image. Loaded at 96 px so every
+     * snapped draw size (16/24/32/48) is an exact divisor. */
+    static const char *regular[] = {
         "/usr/share/playos-shell/assets/Silkscreen-Regular.ttf",
         "assets/Silkscreen-Regular.ttf",
         "Silkscreen-Regular.ttf",
     };
+    static const char *bold[] = {
+        "/usr/share/playos-shell/assets/Silkscreen-Bold.ttf",
+        "assets/Silkscreen-Bold.ttf",
+        "Silkscreen-Bold.ttf",
+    };
 
-    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
-        if (FileExists(candidates[i])) {
-            s_ui_font = LoadFontEx(candidates[i], 32, NULL, 95);
-            PLAYOS_LOG_I("shell", "loaded UI font: %s",
-                         candidates[i]);
-            return;
+    for (size_t i = 0; i < sizeof(regular) / sizeof(regular[0]); i++) {
+        if (FileExists(regular[i])) {
+            s_ui_font = LoadFontEx(regular[i], 96, NULL, 95);
+            PLAYOS_LOG_I("shell", "loaded UI font: %s", regular[i]);
+            break;
         }
     }
 
-    PLAYOS_LOG_W("shell", "UI font not found — using raylib default");
+    if (s_ui_font.texture.id == 0) {
+        PLAYOS_LOG_W("shell", "UI font not found - using raylib default");
+        return;
+    }
+
+    for (size_t i = 0; i < sizeof(bold) / sizeof(bold[0]); i++) {
+        if (FileExists(bold[i])) {
+            s_ui_font_bold = LoadFontEx(bold[i], 96, NULL, 95);
+            PLAYOS_LOG_I("shell", "loaded UI bold font: %s", bold[i]);
+            break;
+        }
+    }
 }

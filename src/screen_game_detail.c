@@ -153,14 +153,20 @@ screen_game_detail_draw(struct playos_shell *s)
                      t->bg_r, t->bg_g, t->bg_b, 0.55f);
     render_draw_rect(panel_x, panel_y, panel_w, panel_h,
                      0.055f, 0.085f, 0.150f, 0.97f);
-    render_draw_rect(panel_x, panel_y, panel_w, (float)h * 0.004f,
-                     t->accent_r, t->accent_g, t->accent_b, 0.90f);
+    {
+        float ar, ag, ab;
+        media_bar_accent_rgb(MEDIA_BAR_GAMES, &ar, &ag, &ab);
+        render_draw_rect(panel_x, panel_y, panel_w, (float)h * 0.004f,
+                         ar, ag, ab, 0.90f);
+    }
 
     if (!name[0])
         name = s->game_ids[idx];
 
-    render_draw_text(name, panel_x + base * 2.0f, panel_y + base * 2.0f,
-                     title_scale, t->text_r, t->text_g, t->text_b, 1.0f);
+    render_draw_text_bold(name, panel_x + base * 2.0f,
+                          panel_y + base * 2.0f,
+                          title_scale, t->text_r, t->text_g, t->text_b,
+                          1.0f);
 
     if (version[0]) {
         char ver[128];
@@ -222,9 +228,13 @@ screen_game_detail_draw(struct playos_shell *s)
                          t->text_r, t->text_g, t->text_b, 1.0f);
     }
 
-    render_draw_text("A: Launch", panel_x + base * 2.0f,
-                     panel_y + panel_h - base * 5.0f, body_scale,
-                     t->accent_r, t->accent_g, t->accent_b, 1.0f);
+    {
+        float ar, ag, ab;
+        media_bar_accent_rgb(MEDIA_BAR_GAMES, &ar, &ag, &ab);
+        render_draw_text("A: Launch", panel_x + base * 2.0f,
+                         panel_y + panel_h - base * 5.0f, body_scale,
+                         ar, ag, ab, 1.0f);
+    }
     render_draw_text(library_is_favorite(s, s->selected_game_index)
                          ? "Y: Unfavorite" : "Y: Favorite",
                      panel_x + base * 14.0f,

@@ -21,6 +21,7 @@ screen_home_enter(struct playos_shell *s)
      * so Settings/Detail round-trips return to the right place. */
     screen_library_load(s, false);
     media_bar_theme_load();
+    media_bar_accent_load();
     media_bar_enter(s, -1);
     PLAYOS_LOG_I("shell", "media_bar: category %d (%s), games %d",
                  s->media_bar.category,

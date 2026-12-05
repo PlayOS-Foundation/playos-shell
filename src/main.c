@@ -972,8 +972,9 @@ shell_draw_empty_state(struct playos_shell *s, const char *title,
 
     if (title && title[0]) {
         float sc = base * 0.78f;
-        render_draw_text(title, (w - render_text_width(title, sc)) * 0.5f,
-                         h * 0.42f, sc, 0.85f, 0.88f, 0.95f, 1.0f);
+        render_draw_text_bold(title,
+                              (w - render_text_width_bold(title, sc)) * 0.5f,
+                              h * 0.42f, sc, 0.85f, 0.88f, 0.95f, 1.0f);
     }
     if (detail && detail[0]) {
         float sc = base * 0.50f;

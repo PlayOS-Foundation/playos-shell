@@ -468,8 +468,11 @@ void render_draw_circle_lines(float cx, float cy, float radius,
                               float r, float g, float b, float a);
 void render_begin_scissor(int x, int y, int w, int h);
 void render_end_scissor(void);
+int  render_font_size(float scale);
 void render_draw_text(const char *text, float x, float y,
                       float scale, float r, float g, float b, float a);
+void render_draw_text_bold(const char *text, float x, float y,
+                           float scale, float r, float g, float b, float a);
 void render_draw_text_gradient(const char *text, float x, float y, float scale,
                                float bottom_r, float bottom_g, float bottom_b,
                                float top_r, float top_g, float top_b);
@@ -477,6 +480,7 @@ void render_begin_frame(float r, float g, float b, float a);
 void render_end_frame(struct playos_shell *s);
 void render_screen_dims(int *w, int *h);
 float render_text_width(const char *text, float scale);
+float render_text_width_bold(const char *text, float scale);
 void render_font_init(void);
 
 #endif /* PLAYOS_SHELL_H */

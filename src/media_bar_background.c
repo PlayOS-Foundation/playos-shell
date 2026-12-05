@@ -16,6 +16,43 @@
 
 #define WAVE_LAYERS 4
 #define WAVE_STEPS  80
+#define SPARKLE_COUNT 56
+
+struct sparkle {
+    float x, y;       /* normalized 0..1 */
+    float phase;
+    float size;       /* pixels at 1080p */
+};
+
+static struct sparkle s_sparkles[SPARKLE_COUNT];
+static bool s_sparkles_ready;
+
+static unsigned
+sparkle_rand(unsigned *seed)
+{
+    *seed = (*seed * 1103515245u) + 12345u;
+    return (*seed >> 8) & 0x00ffffffu;
+}
+
+static void
+sparkles_init(void)
+{
+    unsigned seed = 0x5eed1234u;
+
+    for (int i = 0; i < SPARKLE_COUNT; i++) {
+        float x, y;
+        do {
+            x = 0.03f + (float)(sparkle_rand(&seed) % 1000) / 1000.0f * 0.92f;
+            y = 0.03f + (float)(sparkle_rand(&seed) % 1000) / 1000.0f * 0.86f;
+        } while (x > 0.52f && y > 0.55f);   /* keep the item column clean */
+
+        s_sparkles[i].x = x;
+        s_sparkles[i].y = y;
+        s_sparkles[i].phase = (float)(sparkle_rand(&seed) % 628) / 100.0f;
+        s_sparkles[i].size = 1.0f + (float)(sparkle_rand(&seed) % 20) / 10.0f;
+    }
+    s_sparkles_ready = true;
+}
 
 void
 media_bar_background_draw(struct playos_shell *s)
@@ -61,5 +98,20 @@ media_bar_background_draw(struct playos_shell *s)
             render_draw_triangle(x1, y1, x1, y1 + thick, x0, y0 + thick,
                                  cr, cg, cb, alpha);
         }
+    }
+
+    /* Sparse sparkles (S36). Precomputed; frozen under reduce motion. */
+    if (!s_sparkles_ready)
+        sparkles_init();
+
+    for (int i = 0; i < SPARKLE_COUNT; i++) {
+        const struct sparkle *sp = &s_sparkles[i];
+        float twinkle = 0.5f + 0.5f * sinf(time * 0.8f + sp->phase);
+        float a = s->reduce_motion ? 0.16f : 0.08f + 0.18f * twinkle;
+        float scale = sqrtf((float)h / 1080.0f);
+
+        render_draw_circle(sp->x * (float)w, sp->y * (float)h,
+                           sp->size * scale, t->text_r, t->text_g,
+                           t->text_b, a);
     }
 }

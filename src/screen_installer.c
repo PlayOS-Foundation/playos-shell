@@ -194,7 +194,7 @@ installer_scan_disks(struct playos_shell *s)
         snprintf(s->installer_path[idx], sizeof(s->installer_path[idx]),
                  "/dev/%s", dev_name);
         snprintf(s->installer_label[idx], sizeof(s->installer_label[idx]),
-                 "%s — %llu GB", model, bytes / (1000ULL * 1000ULL * 1000ULL));
+                 "%s - %llu GB", model, bytes / (1000ULL * 1000ULL * 1000ULL));
 
         PLAYOS_LOG_I("shell", "installer: candidate %s (%s)",
                      s->installer_path[idx], s->installer_label[idx]);
@@ -383,8 +383,12 @@ screen_installer_update(struct playos_shell *s)
 static void
 installer_draw_stage(struct playos_shell *s, float w, float h)
 {
+    const struct media_bar_theme *t = media_bar_theme_get();
+    float ar, ag, ab;
     const char *title;
     float title_scale = 9.0f;
+
+    media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &ar, &ag, &ab);
 
     if (s->install_stage == SHELL_INSTALL_COMPLETE)
         title = "Installation complete";
@@ -393,8 +397,10 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
     else
         title = "Installing PlayOS";
 
-    render_draw_text(title, (w - render_text_width(title, title_scale)) * 0.5f,
-                     60.0f, title_scale, 1.0f, 1.0f, 1.0f, 1.0f);
+    render_draw_text_bold(title,
+                          (w - render_text_width_bold(title, title_scale)) * 0.5f,
+                          60.0f, title_scale, t->text_r, t->text_g,
+                          t->text_b, 1.0f);
 
     float bar_w = w * 0.6f;
     float bar_h = 26.0f;
@@ -405,9 +411,10 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
     if (progress < 0.0f) progress = 0.0f;
     if (progress > 1.0f) progress = 1.0f;
 
-    render_draw_rect(bar_x, bar_y, bar_w, bar_h, 0.16f, 0.16f, 0.20f, 1.0f);
+    render_draw_rect(bar_x, bar_y, bar_w, bar_h,
+                     t->dim_r, t->dim_g, t->dim_b, 0.35f);
     render_draw_rect(bar_x, bar_y, bar_w * progress, bar_h,
-                     0.47f, 0.27f, 0.78f, 1.0f);
+                     ar, ag, ab, 1.0f);
 
     if (s->install_stage == SHELL_INSTALL_ERROR) {
         float ms = 3.6f;
@@ -543,9 +550,14 @@ screen_installer_draw(struct playos_shell *s)
             if (progress > 1.0f)
                 progress = 1.0f;
         }
-        render_draw_rect(bar_x, bar_y, bar_w, bar_h, 0.16f, 0.16f, 0.20f, 1.0f);
-        render_draw_rect(bar_x, bar_y, bar_w * progress, bar_h,
-                         0.47f, 0.27f, 0.78f, 1.0f);
+        {
+            float xr, xg, xb;
+            media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &xr, &xg, &xb);
+            render_draw_rect(bar_x, bar_y, bar_w, bar_h,
+                             t->dim_r, t->dim_g, t->dim_b, 0.35f);
+            render_draw_rect(bar_x, bar_y, bar_w * progress, bar_h,
+                             xr, xg, xb, 1.0f);
+        }
 
         {
             const char *prompt = "Hold A to erase and install";

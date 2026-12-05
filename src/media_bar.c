@@ -19,7 +19,7 @@
 
 #define MB_CATEGORY_PITCH_FRAC   0.16f
 #define MB_ACTIVE_X_FRAC         0.44f
-#define MB_CATEGORY_BASELINE_FRAC 0.40f
+#define MB_CATEGORY_BASELINE_FRAC 0.34f
 #define MB_CATEGORY_ICON_FRAC    0.25f
 #define MB_CATEGORY_ICON_DIM_FRAC 0.16f
 #define MB_ITEM_FOCUS_FRAC       0.71f
@@ -185,7 +185,7 @@ item_text(struct playos_shell *s, int category, int idx,
             struct net_ap_view ap;
             net_ap_get(idx - 1, &ap);
             snprintf(label, labelsz, "%s", ap.ssid);
-            snprintf(value, valuesz, "%s · %d dBm", ap.security, ap.dbm);
+            snprintf(value, valuesz, "%s - %d dBm", ap.security, ap.dbm);
         } else if (idx == aps + 1) {
             snprintf(label, labelsz, "Rescan");
             snprintf(value, valuesz, "%s", net_scanning() ? "scanning" : "");
@@ -546,13 +546,15 @@ draw_game_icon(struct playos_shell *s, int index,
 {
     const struct media_bar_theme *t = media_bar_theme_get();
     char initial[2];
+    float ar, ag, ab;
+
+    media_bar_accent_rgb(MEDIA_BAR_GAMES, &ar, &ag, &ab);
 
     if (screen_library_draw_icon(s, index, x, y, size, alpha))
         return;
 
     render_draw_rect(x, y, size, size,
-                     t->accent_r * 0.18f, t->accent_g * 0.22f,
-                     t->accent_b * 0.32f, alpha * 0.8f);
+                     ar * 0.18f, ag * 0.22f, ab * 0.32f, alpha * 0.8f);
 
     initial[0] = (s->game_names[index][0] != '\0')
                      ? s->game_names[index][0] : '?';
@@ -584,13 +586,13 @@ static void
 focus_glow(const struct playos_shell *s, float x, float y,
            float w, float h, float alpha)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    float ar, ag, ab;
     float pad = s->output_height * 0.004f;
 
+    media_bar_accent_rgb(s->media_bar.category, &ar, &ag, &ab);
     render_draw_rect(x - pad, y - pad, w + pad * 2.0f, h + pad * 2.0f,
-                     t->accent_r, t->accent_g, t->accent_b, alpha * 0.45f);
-    render_draw_rect(x, y, w, h,
-                     t->accent_r, t->accent_g, t->accent_b, alpha);
+                     ar, ag, ab, alpha * 0.45f);
+    render_draw_rect(x, y, w, h, ar, ag, ab, alpha);
 }
 
 static void
@@ -860,10 +862,13 @@ media_bar_draw(struct playos_shell *s)
         (s->library.filter[0] || s->library_search_inflight)) {
         char chip[64];
         snprintf(chip, sizeof(chip), "Search: \"%s\"",
-                 s->library.filter[0] ? s->library.filter : "…");
-        render_draw_text(chip, w * MB_ITEM_LABEL_X_FRAC, h * 0.52f,
-                         base * 0.46f, t->accent_r, t->accent_g,
-                         t->accent_b, 0.95f);
+                 s->library.filter[0] ? s->library.filter : "...");
+        {
+            float ar, ag, ab;
+            media_bar_accent_rgb(MEDIA_BAR_GAMES, &ar, &ag, &ab);
+            render_draw_text(chip, w * MB_ITEM_LABEL_X_FRAC, h * 0.52f,
+                             base * 0.46f, ar, ag, ab, 0.95f);
+        }
     }
 
     draw_category_hint(s, (float)w, (float)h);
