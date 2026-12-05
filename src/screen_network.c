@@ -73,6 +73,16 @@ static struct {
 
     char   message[96];
 
+    /* Connect attempt (Sprint 33 hotfix): a wrong PSK makes wpa_supplicant
+     * cycle ASSOCIATING/4WAY_HANDSHAKE indefinitely, so the UI used to show
+     * "connecting" forever. Track the attempt and fail it with a reason. */
+    int    attempt_active;
+    int    attempt_failed;
+    int    attempt_got_connecting;
+    double attempt_started;
+    double attempt_deadline;
+    char   attempt_ssid[NET_SSID_MAX];
+
     /* Rows the list can actually show, recomputed every draw from the real
      * viewport height (a fixed count put the cursor off the bottom). */
     int    visible;
@@ -340,9 +350,24 @@ static void update_lan_ip(void)
 }
 
 /* Fast requests: safe to run inline. */
+static void attempt_fail(const char *why)
+{
+    g.attempt_active = 0;
+    g.attempt_failed = 1;
+    snprintf(g.message, sizeof(g.message), "Connect failed: %s", why);
+    PLAYOS_LOG_W("net", "connect attempt failed: %s", why);
+
+#ifdef PLAYOS_TRUSTED_IPC
+    /* Stop wpa_supplicant from retrying a bad credential. */
+    static char buf[256];
+    (void)playos_trusted_disconnect_network(-1, buf, sizeof(buf));
+#endif
+}
+
 static void status_poll(void)
 {
-    g.next_status = now_s() + NET_STATUS_S;
+    g.next_status = now_s()
+                  + (g.attempt_active ? 1.0 : NET_STATUS_S);
 
     update_lan_ip();
 
@@ -360,6 +385,27 @@ static void status_poll(void)
         snprintf(g.state, sizeof(g.state), "%s", st);
     snprintf(g.ssid, sizeof(g.ssid), "%s", ssid);
     snprintf(g.ip, sizeof(g.ip), "%s", ip);
+
+    if (g.attempt_active) {
+        double now = now_s();
+
+        if (strcmp(g.state, "connected") == 0) {
+            g.attempt_active = 0;
+            g.attempt_failed = 0;
+            snprintf(g.message, sizeof(g.message), "Connected to %.40s",
+                     g.ssid[0] ? g.ssid : g.attempt_ssid);
+        } else if (strcmp(g.state, "failed") == 0) {
+            attempt_fail("authentication rejected");
+        } else if (strcmp(g.state, "connecting") == 0) {
+            g.attempt_got_connecting = 1;
+        } else if (g.attempt_got_connecting &&
+                   now - g.attempt_started > 3.0) {
+            attempt_fail("wrong passphrase or out of range");
+        }
+
+        if (g.attempt_active && now > g.attempt_deadline)
+            attempt_fail("timed out");
+    }
 #endif
 }
 
@@ -386,6 +432,14 @@ static void connect_to(const net_ap *ap, const char *psk)
         return;
     }
 
+    g.attempt_active = 1;
+    g.attempt_failed = 0;
+    g.attempt_got_connecting = 0;
+    g.attempt_started = now_s();
+    g.attempt_deadline = g.attempt_started + 20.0;
+    snprintf(g.attempt_ssid, sizeof(g.attempt_ssid), "%s", ap->ssid);
+    g.next_status = 0.0;   /* poll the new state immediately */
+
     PLAYOS_LOG_I("shell", "net: connecting to '%.40s' (%s)", ap->ssid,
                  ap->security);
     g.next_status = 0.0;        /* refresh the state line immediately */
@@ -398,6 +452,8 @@ static void disconnect_radio(void)
     static char buf[512];
     playos_trusted_disconnect_network(-1, buf, sizeof(buf));
     snprintf(g.message, sizeof(g.message), "Disconnected");
+    g.attempt_active = 0;
+    g.attempt_failed = 0;
     g.next_status = 0.0;
 #endif
 }
@@ -780,6 +836,10 @@ net_have_scanned(void)
 const char *
 net_state(void)
 {
+    /* A failed attempt outlives the transient "disconnected" the wpa state
+     * machine reports between retries, so the column stops saying connecting. */
+    if (g.attempt_failed && !g.attempt_active)
+        return "failed";
     return g.state;
 }
 
