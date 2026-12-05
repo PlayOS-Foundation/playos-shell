@@ -575,10 +575,6 @@ draw_rail(struct playos_shell *s, float w, float h)
         if (x < -pitch || x > w + pitch)
             continue;
 
-        if (active)
-            focus_glow(s, icon_x - size * 0.08f, icon_y - size * 0.08f,
-                       size * 1.16f, size * 1.16f, 0.10f);
-
         media_bar_category_icon(i, icon_x, icon_y, size, alpha);
         render_draw_text(label, x - label_w * 0.5f,
                          baseline + h * MB_CATEGORY_ICON_FRAC * 0.52f,
