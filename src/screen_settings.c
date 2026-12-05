@@ -318,19 +318,26 @@ screen_settings_update(struct playos_shell *s)
                 media_bar_theme_set(strcmp(media_bar_theme_id(), "dark") == 0
                                     ? "blue" : "dark");
         } else if (left || right || south) {
-            bool *flag = (*cursor == 1) ? &s->status_bar_enabled
-                       : (*cursor == 2) ? &s->reduce_motion
-                                        : &s->ui_sounds;
-
-            *flag = south ? !*flag : right;
-
             if (*cursor == 1) {
+                int mode = s->status_bar_mode;
+                if (left)
+                    mode = (mode + SHELL_STATUS_BAR_COUNT - 1)
+                           % SHELL_STATUS_BAR_COUNT;
+                else
+                    mode = (mode + 1) % SHELL_STATUS_BAR_COUNT;
+                s->status_bar_mode = mode;
                 shell_status_bar_setting_save(s);
-            } else if (*cursor == 2) {
-                shell_reduce_motion_setting_save(s);
             } else {
-                shell_ui_sounds_setting_save(s);
-                shell_ui_sounds_set_enabled(s, s->ui_sounds);
+                bool *flag = (*cursor == 2) ? &s->reduce_motion
+                                            : &s->ui_sounds;
+                *flag = south ? !*flag : right;
+
+                if (*cursor == 2) {
+                    shell_reduce_motion_setting_save(s);
+                } else {
+                    shell_ui_sounds_setting_save(s);
+                    shell_ui_sounds_set_enabled(s, s->ui_sounds);
+                }
             }
         }
     }
@@ -519,15 +526,14 @@ draw_theme_card(struct playos_shell *s, float x, float y, float cw, float ch,
 }
 
 static void
-draw_toggle_row(struct playos_shell *s, const char *label, bool on,
-                float y, int selected)
+draw_toggle_row(struct playos_shell *s, const char *label, const char *state,
+                bool on, float y, int selected)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
     int w = s->output_width;
     float base = (float)s->output_height / 240.0f * s->dpi_scale;
     float edge = (float)w * 0.10f;
     float row_w = (float)w * 0.80f;
-    const char *state = on ? "On" : "Off";
     float sw = render_text_width(state, base * 0.54f);
 
     if (selected) {
@@ -575,12 +581,14 @@ draw_appearance_tab(struct playos_shell *s)
                     0.04f, 0.04f, 0.06f,
                     strcmp(media_bar_theme_id(), "dark") == 0);
 
-    draw_toggle_row(s, "Status bar", s->status_bar_enabled,
+    draw_toggle_row(s, "Status bar",
+                    shell_status_bar_mode_label(s->status_bar_mode),
+                    s->status_bar_mode != SHELL_STATUS_BAR_OFF,
                     (float)h * 0.56f, cursor == 1);
-    draw_toggle_row(s, "Reduce motion", s->reduce_motion,
-                    (float)h * 0.63f, cursor == 2);
-    draw_toggle_row(s, "UI sounds", s->ui_sounds,
-                    (float)h * 0.70f, cursor == 3);
+    draw_toggle_row(s, "Reduce motion", s->reduce_motion ? "On" : "Off",
+                    s->reduce_motion, (float)h * 0.63f, cursor == 2);
+    draw_toggle_row(s, "UI sounds", s->ui_sounds ? "On" : "Off",
+                    s->ui_sounds, (float)h * 0.70f, cursor == 3);
 
     render_draw_text("Status bar: battery, temperature, profile, thermal",
                      edge, (float)h * 0.755f, base * 0.42f,

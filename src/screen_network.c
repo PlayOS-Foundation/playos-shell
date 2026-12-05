@@ -903,6 +903,20 @@ net_tick(void)
         scan_start();
 }
 
+/* Link-only refresh for the status-bar Wi-Fi chip (S33). It must never start
+ * a scan: on HOME that would keep the radio busy. */
+void
+net_link_tick(void)
+{
+    static double next;
+    double now = now_s();
+
+    if (now < next)
+        return;
+    next = now + 5.0;
+    status_poll();
+}
+
 void
 net_select(int idx)
 {

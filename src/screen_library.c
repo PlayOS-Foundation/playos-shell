@@ -454,3 +454,60 @@ screen_library_draw_icon(struct playos_shell *s, int index,
     DrawTexturePro(tex, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
     return true;
 }
+
+/* Recursive size of /data/games/<id> (Sprint 33). Bounded to 4096 entries and
+ * 16 levels; symlinks are skipped. Returns -1 when the directory is absent. */
+static long
+game_dir_size_walk(const char *path, int depth, int *budget)
+{
+    if (depth > 16 || *budget <= 0)
+        return 0;
+
+    DIR *dir = opendir(path);
+    if (!dir)
+        return 0;
+
+    long total = 0;
+    struct dirent *e;
+    while ((e = readdir(dir)) != NULL) {
+        if (e->d_name[0] == '.')
+            continue;
+        if (--(*budget) <= 0)
+            break;
+
+        char child[640];
+        if (snprintf(child, sizeof(child), "%s/%s", path, e->d_name) >=
+            (int)sizeof(child))
+            continue;
+
+        struct stat st;
+        if (lstat(child, &st) != 0)
+            continue;
+        if (S_ISLNK(st.st_mode))
+            continue;
+        if (S_ISDIR(st.st_mode))
+            total += game_dir_size_walk(child, depth + 1, budget);
+        else if (S_ISREG(st.st_mode))
+            total += (long)st.st_size;
+    }
+    closedir(dir);
+    return total;
+}
+
+long
+screen_library_game_size(const char *id)
+{
+    const char *games_path = playos_storage_get_games_path();
+    if (!games_path || !id || !id[0])
+        return -1;
+
+    char path[640];
+    snprintf(path, sizeof(path), "%s/%s", games_path, id);
+
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode))
+        return -1;
+
+    int budget = 4096;
+    return game_dir_size_walk(path, 0, &budget);
+}

@@ -370,117 +370,208 @@ shell_status_refresh(struct playos_shell *s)
     }
 }
 
+static const char *const k_weekdays[7] =
+    { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+static const char *const k_months[12] =
+    { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
+/* HH:MM plus a weekday/date, or 0 when the clock is not set (before 2020). */
+static int
+shell_clock_text(char *time_out, size_t time_sz,
+                 char *stamp_out, size_t stamp_sz)
+{
+    time_t now = time(NULL);
+    struct tm tm;
+    if (!localtime_r(&now, &tm) || tm.tm_year + 1900 < 2020)
+        return 0;
+
+    snprintf(time_out, time_sz, "%02d:%02d", tm.tm_hour, tm.tm_min);
+    snprintf(stamp_out, stamp_sz, "%s %d %s  %s",
+             k_weekdays[tm.tm_wday % 7], tm.tm_mday,
+             k_months[tm.tm_mon % 12], time_out);
+    return 1;
+}
+
+/* Small battery glyph; returns the horizontal space it consumes. */
+static float
+shell_battery_glyph(float x, float y, float scale, int pct, int charging)
+{
+    float bw = scale * 9.0f;
+    float bh = scale * 4.6f;
+    Color outline = Fade(WHITE, 0.75f);
+
+    DrawRectangleLinesEx((Rectangle){ x, y, bw, bh }, 1.0f, outline);
+    DrawRectangle((int)(x + bw), (int)(y + bh * 0.25f),
+                  (int)(scale * 1.4f), (int)(bh * 0.5f), outline);
+
+    if (pct > 0) {
+        Color fill = (pct <= 15) ? (Color){ 235, 80, 60, 255 }
+                   : (pct <= 30) ? (Color){ 235, 190, 70, 255 }
+                                 : (Color){ 90, 210, 120, 255 };
+        DrawRectangle((int)(x + 1), (int)(y + 1),
+                      (int)((bw - 2) * pct / 100.0f), (int)(bh - 2), fill);
+    }
+
+    if (charging) {
+        float cx = x + bw * 0.45f;
+        Color bolt = (Color){ 250, 230, 120, 255 };
+        DrawTriangle((Vector2){ cx + scale * 1.8f, y + bh * 0.10f },
+                     (Vector2){ cx - scale * 0.9f, y + bh * 0.55f },
+                     (Vector2){ cx + scale * 0.7f, y + bh * 0.55f }, bolt);
+        DrawTriangle((Vector2){ cx + scale * 1.8f, y + bh * 0.10f },
+                     (Vector2){ cx + scale * 0.7f, y + bh * 0.55f },
+                     (Vector2){ cx - scale * 0.2f, y + bh * 0.95f }, bolt);
+    }
+
+    return bw + scale * 3.0f;
+}
+
 static void
 shell_status_bar_draw(struct playos_shell *s)
 {
-    if (!s->status_bar_enabled)
+    if (s->status_bar_mode == SHELL_STATUS_BAR_OFF)
         return;
 
+    const bool compact = (s->status_bar_mode == SHELL_STATUS_BAR_COMPACT);
+    const bool valid = s->power_info_valid;
     int w = s->output_width;
     int h = s->output_height;
     float bar_h = (float)h * 0.06f;
     if (bar_h < 24.0f)
         bar_h = 24.0f;
-    float scale = bar_h / 24.0f * s->dpi_scale + 0.5f;  /* +0.5 bump for status text */
+    float scale = bar_h / 24.0f * s->dpi_scale + 0.5f;
     float y = (float)h - bar_h;
-
-    render_draw_rect(0.0f, y, (float)w, bar_h, 0.0f, 0.0f, 0.0f, 0.55f);
-
-    char batt[64];
-    if (s->power_info.battery_percent >= 0) {
-        const char *ac = "";
-        if (s->power_info.power_state == PLAYOS_POWER_STATE_CHARGING)
-            ac = "  Charging";
-        else if (s->power_info.power_state == PLAYOS_POWER_STATE_CHARGED)
-            ac = "  AC";
-        snprintf(batt, sizeof(batt), "Battery: %d%%%s",
-                 s->power_info.battery_percent, ac);
-    } else {
-        snprintf(batt, sizeof(batt), "Battery: --");
-    }
-
-    char temp[96];
-    if (s->power_info.cpu_temp_c >= 0 && s->power_info.gpu_temp_c >= 0)
-        snprintf(temp, sizeof(temp), "CPU: %dC   GPU: %dC",
-                 s->power_info.cpu_temp_c, s->power_info.gpu_temp_c);
-    else if (s->power_info.cpu_temp_c >= 0)
-        snprintf(temp, sizeof(temp), "CPU: %dC", s->power_info.cpu_temp_c);
-    else if (s->power_info.gpu_temp_c >= 0)
-        snprintf(temp, sizeof(temp), "GPU: %dC", s->power_info.gpu_temp_c);
-    else
-        temp[0] = '\0';
-
-    const char *profile = shell_perf_profile_name(s->power_info.active_profile);
-    const char *thermal = shell_thermal_state_name(s->power_info.thermal_state);
-
     float text_y = y + (bar_h - scale * 8.0f) * 0.5f;
     if (text_y < y)
         text_y = y + scale;
+    float edge = (float)w * 0.03f;
+    float gap = scale * 8.0f;
 
-    /* Lay the bar out right-to-left: the thermal chip is fixed, so the
-     * left-hand summary must fit in what is left over. It used to be drawn
-     * unconditionally and overlapped the chip — "Profile: Balanced" and
-     * "Thermal: Normal" rendered as "…BALANCEDTHERMAL…". Segments are added
-     * most-important-first and only kept if they still fit. */
-    /* Three zones instead of one crowded left block and one right chip:
-     *   left   - battery
-     *   centre - CPU/GPU temperatures
-     *   right  - performance profile, then the colour-coded thermal chip
-     * Previously every segment was appended to the left and only the thermal
-     * chip sat on the right, which left the middle of the bar empty with the
-     * temperature reading floating in it. */
+    render_draw_rect(0.0f, y, (float)w, bar_h, 0.0f, 0.0f, 0.0f, 0.55f);
 
+    /* ── Left: battery glyph + text ── */
+    int pct = valid ? s->power_info.battery_percent : -1;
+    int charging = valid &&
+        s->power_info.power_state == PLAYOS_POWER_STATE_CHARGING;
+    float x = edge;
+
+    x += shell_battery_glyph(x, y + (bar_h - scale * 4.6f) * 0.5f,
+                             scale, pct, charging);
+
+    char batt[64];
+    if (pct >= 0)
+        snprintf(batt, sizeof(batt), "%d%%", pct);
+    else
+        snprintf(batt, sizeof(batt), "--");
+    render_draw_text(batt, x, text_y, scale, 0.85f, 0.85f, 0.9f, 1.0f);
+    x += render_text_width(batt, scale) + gap;
+
+    /* ── Right: thermal chip, then profile and Wi-Fi when they fit ── */
+    const char *thermal = valid
+        ? shell_thermal_state_name(s->power_info.thermal_state) : "Unknown";
     char thermal_text[64];
-    snprintf(thermal_text, sizeof(thermal_text), "Thermal: %s", thermal);
+    snprintf(thermal_text, sizeof(thermal_text), "%s", thermal);
 
-    char profile_text[80];
-    snprintf(profile_text, sizeof(profile_text), "Profile: %s", profile);
-
-    float edge_x  = (float)w * 0.03f;
-    float right_w = render_text_width(thermal_text, scale) +
-                    render_text_width(profile_text, scale) +
-                    scale * 16.0f;                 /* chip + gap */
-    float right_x = (float)w - edge_x - right_w;
-    float left_w  = render_text_width(batt, scale);
-
-    /* Centre the temperatures between the battery and the right block; drop
-     * them when the bar is too narrow to hold all three without touching. */
-    char centre[96];
-    snprintf(centre, sizeof(centre), "%s", temp);
-    float centre_x = 0.0f;
-    if (centre[0]) {
-        float centre_w = render_text_width(centre, scale);
-        float space_x  = edge_x + left_w + scale * 8.0f;
-        float space_w  = right_x - scale * 8.0f - space_x;
-        if (centre_w <= space_w)
-            centre_x = space_x + (space_w - centre_w) * 0.5f;
-        else
-            centre[0] = '\0';
-    }
-
-    render_draw_text(batt, edge_x, text_y, scale, 0.85f, 0.85f, 0.9f, 1.0f);
-
-    if (centre[0])
-        render_draw_text(centre, centre_x, text_y, scale,
-                         0.75f, 0.78f, 0.85f, 1.0f);
-
-    /* Thermal state on the right, colour-coded. */
-    float tr = 0.30f, tg = 0.85f, tb = 0.40f;  /* Normal: green */
-    if (s->power_info.thermal_state == PLAYOS_THERMAL_WARM) {
+    float tr, tg, tb;
+    if (!valid) {
+        tr = tg = tb = 0.6f;
+    } else if (s->power_info.thermal_state == PLAYOS_THERMAL_WARM) {
         tr = 1.00f; tg = 0.85f; tb = 0.30f;
     } else if (s->power_info.thermal_state == PLAYOS_THERMAL_HOT) {
         tr = 1.00f; tg = 0.55f; tb = 0.20f;
     } else if (s->power_info.thermal_state == PLAYOS_THERMAL_CRITICAL) {
         tr = 1.00f; tg = 0.25f; tb = 0.25f;
+    } else {
+        tr = 0.30f; tg = 0.85f; tb = 0.40f;
     }
 
-    float profile_x = right_x;
-    float thermal_x = right_x + render_text_width(profile_text, scale) +
-                      scale * 16.0f;
+    float thermal_w = render_text_width(thermal_text, scale);
+    float right_x = (float)w - edge - thermal_w;
+    render_draw_text(thermal_text, right_x, text_y, scale, tr, tg, tb, 1.0f);
 
-    render_draw_text(profile_text, profile_x, text_y, scale,
-                     0.6f, 0.6f, 0.7f, 1.0f);
-    render_draw_text(thermal_text, thermal_x, text_y, scale, tr, tg, tb, 1.0f);
+    if (!compact) {
+        const char *profile = valid
+            ? shell_perf_profile_name(s->power_info.active_profile) : "--";
+        char profile_text[80];
+        snprintf(profile_text, sizeof(profile_text), "%s", profile);
+
+        const char *st = net_state();
+        const char *ssid = net_ssid();
+        char wifi[80] = {0};
+        if (st && strcmp(st, "connected") == 0 && ssid && ssid[0])
+            snprintf(wifi, sizeof(wifi), "%.40s", ssid);
+
+        char time_text[16] = {0};
+        char stamp[64] = {0};
+        int have_clock = shell_clock_text(time_text, sizeof(time_text),
+                                          stamp, sizeof(stamp));
+
+        char temp[96] = {0};
+        if (valid && s->power_info.cpu_temp_c >= 0 &&
+            s->power_info.gpu_temp_c >= 0) {
+            snprintf(temp, sizeof(temp), "CPU: %dC   GPU: %dC",
+                     s->power_info.cpu_temp_c, s->power_info.gpu_temp_c);
+        } else if (valid && s->power_info.cpu_temp_c >= 0) {
+            snprintf(temp, sizeof(temp), "CPU: %dC",
+                     s->power_info.cpu_temp_c);
+        } else if (valid && s->power_info.gpu_temp_c >= 0) {
+            snprintf(temp, sizeof(temp), "GPU: %dC",
+                     s->power_info.gpu_temp_c);
+        }
+
+        /* Fit in the spec's drop order: date, clock, Wi-Fi, temperatures,
+         * profile. Widths include their trailing gap. */
+        float avail = right_x - x - gap;
+        float w_stamp = have_clock ? render_text_width(stamp, scale) + gap : 0.0f;
+        float w_time  = have_clock ? render_text_width(time_text, scale) + gap : 0.0f;
+        float w_temp  = temp[0] ? render_text_width(temp, scale) + gap : 0.0f;
+        float w_wifi  = wifi[0] ? render_text_width(wifi, scale) + gap : 0.0f;
+        float w_prof  = render_text_width(profile_text, scale) + gap;
+
+        int use_clock = have_clock;
+        float w_clock = w_stamp;
+        if (w_clock + w_temp + w_wifi + w_prof > avail) {
+            w_clock = w_time;
+            if (w_clock + w_temp + w_wifi + w_prof > avail) {
+                use_clock = 0;
+                w_clock = 0.0f;
+            }
+        }
+        int use_wifi = wifi[0] != '\0';
+        if (w_clock + w_temp + w_wifi + w_prof > avail)
+            use_wifi = 0;
+        int use_temp = temp[0] != '\0';
+        if (w_clock + (use_wifi ? w_wifi : 0.0f) + w_temp + w_prof > avail)
+            use_temp = 0;
+        int use_prof = 1;
+        if (w_clock + (use_wifi ? w_wifi : 0.0f) +
+            (use_temp ? w_temp : 0.0f) + w_prof > avail)
+            use_prof = 0;
+
+        /* Draw right-to-left in the visual order: profile, Wi-Fi, temps, clock. */
+        float right = right_x;
+        if (use_prof) {
+            render_draw_text(profile_text, right - render_text_width(profile_text, scale),
+                             text_y, scale, 0.6f, 0.6f, 0.7f, 1.0f);
+            right -= w_prof;
+        }
+        if (use_wifi) {
+            render_draw_text(wifi, right - render_text_width(wifi, scale),
+                             text_y, scale, 0.55f, 0.75f, 0.95f, 1.0f);
+            right -= w_wifi;
+        }
+        if (use_temp) {
+            render_draw_text(temp, right - render_text_width(temp, scale),
+                             text_y, scale, 0.75f, 0.78f, 0.85f, 1.0f);
+            right -= w_temp;
+        }
+        if (use_clock) {
+            const char *show = (w_clock == w_stamp) ? stamp : time_text;
+            render_draw_text(show, x, text_y, scale,
+                             0.82f, 0.86f, 0.95f, 1.0f);
+        }
+    }
 }
 
 /* ── Screenshot capture (COMMAND reserved button) ─────────────────────────
@@ -577,17 +668,41 @@ shell_screenshot_setting_save(const struct playos_shell *s)
  * for a cleaner picture. */
 #define SHELL_STATUSBAR_CONF "/data/config/status-bar"
 
+const char *
+shell_status_bar_mode_label(int mode)
+{
+    switch (mode) {
+    case SHELL_STATUS_BAR_COMPACT: return "Compact";
+    case SHELL_STATUS_BAR_OFF:     return "Off";
+    case SHELL_STATUS_BAR_FULL:
+    default:                       return "Full";
+    }
+}
+
 void
 shell_status_bar_setting_load(struct playos_shell *s)
 {
-    s->status_bar_enabled = true;
+    s->status_bar_mode = SHELL_STATUS_BAR_FULL;
 
     FILE *f = fopen(SHELL_STATUSBAR_CONF, "r");
     if (!f)
         return;   /* first boot: keep the default */
-    int c = fgetc(f);
-    if (c == '0' || c == '1')
-        s->status_bar_enabled = (c == '1');
+
+    char buf[16] = {0};
+    if (fgets(buf, sizeof(buf), f)) {
+        buf[strcspn(buf, "\r\n")] = '\0';
+        if (strcmp(buf, "off") == 0)
+            s->status_bar_mode = SHELL_STATUS_BAR_OFF;
+        else if (strcmp(buf, "compact") == 0)
+            s->status_bar_mode = SHELL_STATUS_BAR_COMPACT;
+        else if (strcmp(buf, "full") == 0)
+            s->status_bar_mode = SHELL_STATUS_BAR_FULL;
+        /* Migrate the S32 boolean files. */
+        else if (strcmp(buf, "0") == 0)
+            s->status_bar_mode = SHELL_STATUS_BAR_OFF;
+        else if (strcmp(buf, "1") == 0)
+            s->status_bar_mode = SHELL_STATUS_BAR_FULL;
+    }
     fclose(f);
 }
 
@@ -600,9 +715,147 @@ shell_status_bar_setting_save(const struct playos_shell *s)
         PLAYOS_LOG_W("shell", "cannot persist status bar setting");
         return;
     }
-    fputc(s->status_bar_enabled ? '1' : '0', f);
-    fputc('\n', f);
+    fprintf(f, "%s\n",
+            s->status_bar_mode == SHELL_STATUS_BAR_OFF ? "off"
+          : s->status_bar_mode == SHELL_STATUS_BAR_COMPACT ? "compact"
+                                                           : "full");
     fclose(f);
+}
+
+/* ── Playtime (Sprint 33) ────────────────────────────────────────────────
+ * The shell owns usage accounting: GameStarted arms a monotonic timer,
+ * GameExited/Crashed adds the delta to /data/playtime/<id> ("total last").
+ * Ids are validated before they are turned into a path. */
+
+static int
+playtime_id_ok(const char *id)
+{
+    if (!id || !id[0] || strlen(id) >= 128)
+        return 0;
+    for (const char *p = id; *p; p++) {
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+              (*p >= '0' && *p <= '9') || *p == '.' || *p == '_' ||
+              *p == '-'))
+            return 0;
+    }
+    return 1;
+}
+
+static void
+playtime_path(const char *id, char *out, size_t out_sz)
+{
+    snprintf(out, out_sz, "/data/playtime/%s", id);
+}
+
+void
+shell_playtime_get(const char *id, long *total_seconds, long *last_epoch)
+{
+    *total_seconds = 0;
+    *last_epoch = 0;
+    if (!playtime_id_ok(id))
+        return;
+
+    char path[256];
+    playtime_path(id, path, sizeof(path));
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;
+    long total = 0, last = 0;
+    if (fscanf(f, "%ld %ld", &total, &last) >= 1)
+        *total_seconds = total;
+    if (last > 0)
+        *last_epoch = last;
+    fclose(f);
+}
+
+static void
+playtime_write(const char *id, long total_seconds, long last_epoch)
+{
+    if (!playtime_id_ok(id))
+        return;
+
+    mkdir("/data/playtime", 0755);
+    char path[256], tmp[272];
+    playtime_path(id, path, sizeof(path));
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+
+    FILE *f = fopen(tmp, "w");
+    if (!f) {
+        PLAYOS_LOG_W("shell", "playtime: cannot write %s", tmp);
+        return;
+    }
+    fprintf(f, "%ld %ld\n", total_seconds, last_epoch);
+    if (fclose(f) != 0 || rename(tmp, path) != 0)
+        PLAYOS_LOG_W("shell", "playtime: save failed for %s", id);
+}
+
+void
+shell_playtime_format_played(long seconds, char *out, size_t out_sz)
+{
+    if (seconds <= 0)
+        snprintf(out, out_sz, "Not played");
+    else if (seconds < 60)
+        snprintf(out, out_sz, "Less than a minute");
+    else if (seconds < 3600)
+        snprintf(out, out_sz, "%ldm", seconds / 60);
+    else if (seconds < 86400)
+        snprintf(out, out_sz, "%ldh %02ldm",
+                 seconds / 3600, (seconds % 3600) / 60);
+    else
+        snprintf(out, out_sz, "%ldd %ldh",
+                 seconds / 86400, (seconds % 86400) / 3600);
+}
+
+void
+shell_playtime_format_last(long last_epoch, char *out, size_t out_sz)
+{
+    if (last_epoch <= 0) {
+        snprintf(out, out_sz, "Never");
+        return;
+    }
+    long delta = (long)time(NULL) - last_epoch;
+    if (delta < 0) delta = 0;
+    if (delta < 60)
+        snprintf(out, out_sz, "Just now");
+    else if (delta < 3600)
+        snprintf(out, out_sz, "%ldm ago", delta / 60);
+    else if (delta < 86400)
+        snprintf(out, out_sz, "%ldh ago", delta / 3600);
+    else
+        snprintf(out, out_sz, "%ldd ago", delta / 86400);
+}
+
+static void
+playtime_start(struct playos_shell *s, const char *id)
+{
+    if (!playtime_id_ok(id))
+        return;
+    snprintf(s->game_started_id, sizeof(s->game_started_id), "%s", id);
+    s->game_started_at = s->elapsed_time;
+    PLAYOS_LOG_I("shell", "playtime: start %s", id);
+}
+
+static void
+playtime_stop(struct playos_shell *s, const char *id)
+{
+    if (!s->game_started_id[0])
+        return;
+    if (id && id[0] && strcmp(id, s->game_started_id) != 0)
+        return;
+
+    double delta = s->elapsed_time - s->game_started_at;
+    if (delta < 0)
+        delta = 0;
+    if (delta > 24.0 * 3600.0)
+        delta = 24.0 * 3600.0;
+
+    long total = 0, last = 0;
+    shell_playtime_get(s->game_started_id, &total, &last);
+    total += (long)delta;
+    playtime_write(s->game_started_id, total, (long)time(NULL));
+    PLAYOS_LOG_I("shell", "playtime: %s += %lds (total %lds)",
+                 s->game_started_id, (long)delta, total);
+    s->game_started_id[0] = '\0';
 }
 
 /* ── Reduce-motion preference (persisted on /data) ──────────────────────
@@ -712,7 +965,7 @@ shell_screenshot_thumb_draw(struct playos_shell *s)
     if (!g_shot_thumb_loaded || s->output_height <= 0)
         return;
 
-    float bar_h = s->status_bar_enabled
+    float bar_h = s->status_bar_mode != SHELL_STATUS_BAR_OFF
                       ? (float)s->output_height * 0.06f : 0.0f;
     float hh = (float)s->output_height * 0.18f;
     float ww = hh * (float)g_shot_thumb.width / (float)g_shot_thumb.height;
@@ -851,6 +1104,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_HOME:        screen_home_enter(s);        break;
     case SCREEN_GAME_DETAIL: screen_game_detail_enter(s); break;
     case SCREEN_SETTINGS:    screen_settings_enter(s);    break;
+    case SCREEN_ABOUT:       screen_about_enter(s);       break;
     case SCREEN_RECOVERY:    screen_recovery_enter(s);    break;
     case SCREEN_INSTALLER:   screen_installer_enter(s);   break;
     }
@@ -946,6 +1200,13 @@ shell_debug_screen_override(struct playos_shell *s)
         shell_switch_screen(s, SCREEN_RECOVERY);
     } else if (strcmp(wanted, "installer") == 0) {
         shell_switch_screen(s, SCREEN_INSTALLER);
+    } else if (strcmp(wanted, "about") == 0) {
+        shell_switch_screen(s, SCREEN_ABOUT);
+    } else if (strcmp(wanted, "detail") == 0 ||
+               strcmp(wanted, "game_detail") == 0) {
+        screen_library_load(s, false);
+        s->selected_game_index = 0;
+        shell_switch_screen(s, SCREEN_GAME_DETAIL);
     } else {
         int tab = SHELL_TAB_DISPLAY;
         if (strcmp(wanted, "audio") == 0)           tab = SHELL_TAB_AUDIO;
@@ -1200,17 +1461,33 @@ main(int argc, char *argv[])
             if (r == 1) {
                 if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_GAME_CRASHED) == 0) {
                     PLAYOS_LOG_W("shell", "async: game crashed");
+                    char gid[128] = {0};
+                    json_str_field(ev_json, "game_id", gid, sizeof(gid));
+                    playtime_stop(s, gid);
+                    s->session_game_id[0] = '\0';
                     s->is_suspended = false;
                     s->game_running = false;
                     /* Even a crash must hand the playback device back. */
                     shell_audio_reacquire();
                 } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_GAME_EXITED) == 0) {
                     PLAYOS_LOG_I("shell", "async: game exited");
+                    char gid[128] = {0};
+                    json_str_field(ev_json, "game_id", gid, sizeof(gid));
+                    playtime_stop(s, gid);
+                    s->session_game_id[0] = '\0';
                     s->is_suspended = false;
                     s->game_running = false;
                     shell_audio_reacquire();
                 } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_GAME_STARTED) == 0) {
                     PLAYOS_LOG_I("shell", "async: game started");
+                    char gid[128] = {0};
+                    json_str_field(ev_json, "game_id", gid, sizeof(gid));
+                    if (!gid[0])
+                        snprintf(gid, sizeof(gid), "%s", s->session_game_id);
+                    playtime_start(s, gid);
+                    if (gid[0])
+                        snprintf(s->session_game_id,
+                                 sizeof(s->session_game_id), "%s", gid);
                     s->game_running = true;
                     /* A foreground game occludes the shell surface. Suspend
                      * drawing so the main loop keeps polling evdev at full
@@ -1314,6 +1591,7 @@ main(int argc, char *argv[])
             case SCREEN_HOME:        screen_home_update(s);        break;
             case SCREEN_GAME_DETAIL: screen_game_detail_update(s); break;
             case SCREEN_SETTINGS:    screen_settings_update(s);    break;
+            case SCREEN_ABOUT:       screen_about_update(s);       break;
             case SCREEN_RECOVERY:    screen_recovery_update(s);    break;
             case SCREEN_INSTALLER:   screen_installer_update(s);   break;
             }
@@ -1366,10 +1644,12 @@ main(int argc, char *argv[])
                 case SCREEN_HOME:        screen_home_draw(s);        break;
                 case SCREEN_GAME_DETAIL: screen_game_detail_draw(s); break;
                 case SCREEN_SETTINGS:    screen_settings_draw(s);    break;
+                case SCREEN_ABOUT:       screen_about_draw(s);       break;
                 case SCREEN_RECOVERY:    screen_recovery_draw(s);    break;
                 case SCREEN_INSTALLER:   screen_installer_draw(s);     break;
                 }
-                if (s->power_info_valid)
+                net_link_tick();
+                if (s->status_bar_mode != SHELL_STATUS_BAR_OFF)
                     shell_status_bar_draw(s);
 
                 /* Captures are taken in the input section (they must also

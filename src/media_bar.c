@@ -121,7 +121,7 @@ item_count(struct playos_shell *s, int category)
         return n + 2; /* Rescan, Disconnect */
     }
     case MEDIA_BAR_SYSTEM:
-        return 7;
+        return 8;
     default:
         return 0;
     }
@@ -187,11 +187,11 @@ item_text(struct playos_shell *s, int category, int idx,
         return;
     }
     if (category == MEDIA_BAR_SYSTEM) {
-        static const char *names[7] = {
+        static const char *names[8] = {
             "Check for Update", "Apply Update", "Restart to Apply",
-            "Install PlayOS", "Screenshot", "Restart", "Power Off"
+            "Install PlayOS", "Screenshot", "Restart", "Power Off", "About"
         };
-        if (idx < 0 || idx > 6)
+        if (idx < 0 || idx > 7)
             return;
         snprintf(label, labelsz, "%s", names[idx]);
         if (idx == 0)

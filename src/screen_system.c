@@ -84,6 +84,9 @@ screen_system_activate(struct playos_shell *s, int item)
         s->settings_power_cursor = 0;
         s->power_confirm = true;
         break;
+    case 7: /* About */
+        shell_switch_screen(s, SCREEN_ABOUT);
+        break;
     default:
         break;
     }

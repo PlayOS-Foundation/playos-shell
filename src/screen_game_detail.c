@@ -21,13 +21,41 @@
 
 /* ── Enter ─────────────────────────────────────────────────────────────── */
 
+static void
+format_size(long bytes, char *out, size_t out_sz)
+{
+    if (bytes < 0) {
+        snprintf(out, out_sz, "--");
+    } else if (bytes < 1024) {
+        snprintf(out, out_sz, "%ld B", bytes);
+    } else if (bytes < 1024L * 1024L) {
+        snprintf(out, out_sz, "%.1f KB", (double)bytes / 1024.0);
+    } else if (bytes < 1024L * 1024L * 1024L) {
+        snprintf(out, out_sz, "%.1f MB",
+                 (double)bytes / (1024.0 * 1024.0));
+    } else {
+        snprintf(out, out_sz, "%.2f GB",
+                 (double)bytes / (1024.0 * 1024.0 * 1024.0));
+    }
+}
+
 void
 screen_game_detail_enter(struct playos_shell *s)
 {
-    const char *display_name = s->game_names[s->selected_game_index];
+    int idx = s->selected_game_index;
+    const char *display_name = s->game_names[idx];
+    const char *id = s->game_ids[idx];
+
     PLAYOS_LOG_I("shell", "game_detail: viewing '%s' (id: %s)",
-                 display_name[0] ? display_name : s->game_ids[s->selected_game_index],
-                 s->game_ids[s->selected_game_index]);
+                 display_name[0] ? display_name : id, id);
+
+    if (!s->game_size_valid || s->game_size_index != idx) {
+        s->game_size_bytes = screen_library_game_size(id);
+        s->game_size_index = idx;
+        s->game_size_valid = (s->game_size_bytes >= 0);
+    }
+
+    shell_playtime_get(id, &s->game_played_seconds, &s->game_last_epoch);
 }
 
 /* ── Update ────────────────────────────────────────────────────────────── */
@@ -56,6 +84,9 @@ screen_game_detail_update(struct playos_shell *s)
         if (ret == 0) {
             PLAYOS_LOG_I("shell", "game_detail: launch accepted for '%s'",
                          game_id);
+            /* S33: fallback id if the GameStarted payload is unreadable. */
+            snprintf(s->session_game_id, sizeof(s->session_game_id),
+                     "%s", game_id);
             /* init has already spawned the game by the time the LaunchGameAck
              * returns, so it is safe to treat the game as running here. */
             s->game_running = true;
@@ -158,6 +189,34 @@ screen_game_detail_draw(struct playos_shell *s)
     render_draw_text(desc, desc_x, desc_y, body_scale,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
     render_end_scissor();
+
+    /* S33: usage metadata under the icon. */
+    {
+        char played[48], last[48], size_text[32];
+        float my = panel_y + base * 7.0f + icon + base * 1.5f;
+        float step = base * 4.6f;
+        float label_x = panel_x + base * 2.0f;
+        float value_x = panel_x + base * 15.0f;
+        float ms = body_scale * 0.9f;
+
+        shell_playtime_format_played(s->game_played_seconds,
+                                     played, sizeof(played));
+        shell_playtime_format_last(s->game_last_epoch, last, sizeof(last));
+        format_size(s->game_size_bytes, size_text, sizeof(size_text));
+
+        render_draw_text("Played", label_x, my, ms,
+                         t->dim_r, t->dim_g, t->dim_b, 0.9f);
+        render_draw_text(played, value_x, my, ms,
+                         t->text_r, t->text_g, t->text_b, 1.0f);
+        render_draw_text("Last played", label_x, my + step, ms,
+                         t->dim_r, t->dim_g, t->dim_b, 0.9f);
+        render_draw_text(last, value_x, my + step, ms,
+                         t->text_r, t->text_g, t->text_b, 1.0f);
+        render_draw_text("Size", label_x, my + step * 2.0f, ms,
+                         t->dim_r, t->dim_g, t->dim_b, 0.9f);
+        render_draw_text(size_text, value_x, my + step * 2.0f, ms,
+                         t->text_r, t->text_g, t->text_b, 1.0f);
+    }
 
     render_draw_text("A: Launch", panel_x + base * 2.0f,
                      panel_y + panel_h - base * 5.0f, body_scale,

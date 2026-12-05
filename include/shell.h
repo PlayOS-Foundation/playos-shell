@@ -29,8 +29,17 @@ enum playos_screen {
     SCREEN_HOME,
     SCREEN_GAME_DETAIL,
     SCREEN_SETTINGS,
+    SCREEN_ABOUT,         /* S33: build/device information */
     SCREEN_RECOVERY,
     SCREEN_INSTALLER,     /* S14-T10: app-style install front-end */
+};
+
+/* S33: persisted status-bar styles. */
+enum shell_status_bar_mode {
+    SHELL_STATUS_BAR_FULL = 0,
+    SHELL_STATUS_BAR_COMPACT,
+    SHELL_STATUS_BAR_OFF,
+    SHELL_STATUS_BAR_COUNT
 };
 
 /* Settings tab order, shared with the Media Bar router. */
@@ -140,6 +149,16 @@ struct playos_shell {
     int    selected_game_index;
     bool   library_scanned;            /* manifest scan already performed */
 
+    /* S33: playtime session and detail size cache. */
+    char   session_game_id[128];       /* id accepted by the launch ack */
+    char   game_started_id[128];       /* id whose timer is running */
+    double game_started_at;            /* elapsed_time at GameStarted */
+    int    game_size_index;            /* index the cached size belongs to */
+    long   game_size_bytes;
+    bool   game_size_valid;
+    long   game_played_seconds;        /* detail: total playtime */
+    long   game_last_epoch;            /* detail: last played */
+
     /* ── Lifecycle ── */
     bool   is_suspended;
     bool   game_running;   /* a game is launched and has not yet exited */
@@ -170,7 +189,7 @@ struct playos_shell {
     int    settings_appearance_cursor; /* 0 = theme, 1 = status bar */
 
     /* ── Status bar (persisted appearance option) ── */
-    bool   status_bar_enabled;      /* draw the bottom status bar when true */
+    int    status_bar_mode;         /* enum shell_status_bar_mode */
     bool   reduce_motion;           /* disable easing/scale animations */
     bool   ui_sounds;               /* navigation tones enabled */
     /* ── Selectable rows (System tab) ── */
@@ -274,6 +293,7 @@ void screen_home_update(struct playos_shell *s);
 void screen_home_draw(struct playos_shell *s);
 
 void screen_library_load(struct playos_shell *s, bool force);
+long screen_library_game_size(const char *id);
 bool screen_library_draw_icon(struct playos_shell *s, int index,
                               float x, float y, float size, float alpha);
 
@@ -284,6 +304,11 @@ void screen_game_detail_draw(struct playos_shell *s);
 void screen_settings_enter(struct playos_shell *s);
 void screen_settings_update(struct playos_shell *s);
 void screen_settings_draw(struct playos_shell *s);
+
+/* S33: build and device information (rail-less panel). */
+void screen_about_enter(struct playos_shell *s);
+void screen_about_update(struct playos_shell *s);
+void screen_about_draw(struct playos_shell *s);
 
 /* Wi-Fi panel, drawn inside Settings → Network (Sprint 16, T6). */
 void screen_network_enter(struct playos_shell *s);
@@ -332,6 +357,7 @@ void net_select(int idx);             /* A: open -> connect, secured -> OSK */
 void net_rescan(void);                /* Y */
 void net_disconnect(void);            /* X */
 void net_pass_poll(void);             /* drain OSK text events (every frame) */
+void net_link_tick(void);             /* link-only refresh (no scan), 5 s cadence */
 
 /* S14-T6: recovery menu shown when launched with PLAYOS_RECOVERY=1. */
 void screen_recovery_enter(struct playos_shell *s);
@@ -371,6 +397,12 @@ void shell_screenshot_setting_load(struct playos_shell *s);
 void shell_screenshot_setting_save(const struct playos_shell *s);
 void shell_status_bar_setting_load(struct playos_shell *s);
 void shell_status_bar_setting_save(const struct playos_shell *s);
+const char *shell_status_bar_mode_label(int mode);
+
+/* S33 playtime helpers (defined in main.c). */
+void shell_playtime_get(const char *id, long *total_seconds, long *last_epoch);
+void shell_playtime_format_played(long seconds, char *out, size_t out_sz);
+void shell_playtime_format_last(long last_epoch, char *out, size_t out_sz);
 void shell_reduce_motion_setting_load(struct playos_shell *s);
 void shell_reduce_motion_setting_save(const struct playos_shell *s);
 void shell_ui_sounds_setting_load(struct playos_shell *s);
