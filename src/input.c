@@ -170,8 +170,46 @@ static void shell_input_detect_face_swap(struct playos_shell *s)
     }
 }
 
+/* Sprint 43: prefer a dev-only virtual pad by exact name so the harness can
+ * drive the UI while the real Ally pad is still present. */
+static int
+find_named_gamepad(const char *want)
+{
+    DIR *dir = opendir("/dev/input");
+    if (!dir)
+        return -1;
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (strncmp(entry->d_name, "event", 5) != 0)
+            continue;
+        char path[320];
+        snprintf(path, sizeof(path), "/dev/input/%s", entry->d_name);
+        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0)
+            continue;
+        if (is_gamepad_device(fd)) {
+            char name[256] = {0};
+            ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+            if (strcmp(name, want) == 0) {
+                closedir(dir);
+                return fd;
+            }
+        }
+        close(fd);
+    }
+    closedir(dir);
+    return -1;
+}
+
 static int find_gamepad_device(void)
 {
+    int preferred = find_named_gamepad("PlayOS Virtual Gamepad");
+    if (preferred >= 0) {
+        PLAYOS_LOG_I("input", "selected virtual gamepad 'PlayOS Virtual Gamepad' (fd=%d)",
+                     preferred);
+        return preferred;
+    }
+
     PLAYOS_LOG_I("input", "scanning /dev/input/event* for gamepad...");
 
     DIR *dir = opendir("/dev/input");
