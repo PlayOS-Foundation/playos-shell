@@ -104,6 +104,27 @@ static double now_s(void)
 }
 
 /* Copy "key":"value" out of a flat JSON object. */
+/* Scan results carry "saved" as a JSON boolean, not a string — using json_str()
+ * on it silently always failed, so every saved network still asked for its key
+ * (S48, found on device). */
+static int json_bool_field(const char *json, const char *key)
+{
+    char pat[48];
+    const char *p;
+
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    p = strstr(json, pat);
+    if (!p)
+        return 0;
+    p = strchr(p + strlen(pat), ':');
+    if (!p)
+        return 0;
+    p++;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    return strncmp(p, "true", 4) == 0;
+}
+
 static int json_str(const char *json, const char *key, char *out, size_t out_sz)
 {
     char pat[64];
@@ -171,19 +192,19 @@ static void parse_networks(const char *json)
         char ssid[NET_SSID_MAX] = {0};
         char sec[16] = {0};
         int dbm = 0;
-        char saved[8] = {0};
+        int saved = 0;
 
         json_str(obj, "ssid", ssid, sizeof(ssid));
         json_str(obj, "security", sec, sizeof(sec));
         json_int(obj, "signal_dbm", &dbm);
-        json_str(obj, "saved", saved, sizeof(saved));
+        saved = json_bool_field(obj, "saved");
 
         if (ssid[0]) {
             snprintf(g.ap[n].ssid, sizeof(g.ap[n].ssid), "%s", ssid);
             snprintf(g.ap[n].security, sizeof(g.ap[n].security), "%s",
                      sec[0] ? sec : "open");
             g.ap[n].dbm = dbm;
-            g.ap[n].saved = (strcmp(saved, "true") == 0);
+            g.ap[n].saved = saved;
             n++;
         }
 
@@ -621,8 +642,8 @@ void screen_network_update(struct playos_shell *s)
                 g.cursor++;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
             const net_ap *ap = &g.ap[g.cursor];
-            if (strcmp(ap->security, "open") == 0) {
-                connect_to(ap, "");
+            if (ap->saved || strcmp(ap->security, "open") == 0) {
+                connect_to(ap, "");   /* the daemon substitutes the stored key */
             } else {
                 pass_request(ap);
             }
