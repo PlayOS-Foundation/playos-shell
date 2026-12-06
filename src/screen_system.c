@@ -92,6 +92,10 @@ screen_system_activate(struct playos_shell *s, int item)
     case 8: /* Screenshots */
         shell_switch_screen(s, SCREEN_GALLERY);
         break;
+    case 9: /* Date & Time (Sprint 47) */
+        shell_switch_screen(s, SCREEN_TIME);
+        break;
+
     default:
         break;
     }

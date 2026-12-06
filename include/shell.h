@@ -32,6 +32,7 @@ enum playos_screen {
     SCREEN_GAME_DETAIL,
     SCREEN_SETTINGS,
     SCREEN_ABOUT,         /* S33: build/device information */
+    SCREEN_TIME,          /* S47: date & time (clock status, sync, offset) */
     SCREEN_GALLERY,       /* S38: screenshot gallery */
     SCREEN_RECOVERY,
     SCREEN_INSTALLER,     /* S14-T10: app-style install front-end */
@@ -340,6 +341,10 @@ void screen_settings_update(struct playos_shell *s);
 void screen_settings_draw(struct playos_shell *s);
 
 /* S33: build and device information (rail-less panel). */
+void screen_time_enter(struct playos_shell *s);
+void screen_time_update(struct playos_shell *s);
+void screen_time_draw(struct playos_shell *s);
+
 void screen_about_enter(struct playos_shell *s);
 void screen_about_update(struct playos_shell *s);
 void screen_about_draw(struct playos_shell *s);

@@ -153,6 +153,7 @@ set(SHELL_SOURCES
     src/screen_settings.c
     src/screen_system.c
     src/screen_about.c
+    src/screen_time.c
     src/screen_network.c
     src/screen_recovery.c
     src/screen_installer.c

@@ -21,6 +21,7 @@ struct shell_settings {
     bool screenshot;
     bool reduce_motion;
     bool ui_sounds;
+    int  time_offset_min;   /* Sprint 47: minutes east of UTC, display only */
     int  favorite_count;
     char favorites[SETTINGS_MAX_FAVORITES][SETTINGS_FAVORITE_LEN];
 };
@@ -33,6 +34,11 @@ void settings_apply(struct playos_shell *s);
 void settings_mark_dirty(struct playos_shell *s);
 void settings_flush(struct playos_shell *s);
 void settings_flush_now(struct playos_shell *s);
+
+/* Sprint 47: clock display offset in minutes east of UTC, from the same
+ * versioned store. The system clock itself stays UTC (ADR-0017). */
+int  settings_time_offset_min(void);
+int  settings_set_time_offset_min(int minutes);
 
 /* Sprint 40: project the display policy to the compositor's contract file
  * (/data/config/hdmi-mode). Atomic write; "mirror" when mode is NULL/empty. */

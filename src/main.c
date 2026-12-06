@@ -382,17 +382,56 @@ static const char *const k_months[12] =
     { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
-/* HH:MM plus a weekday/date, or 0 when the clock is not set (before 2020). */
+/* Sprint 47: is the running clock only approximate (restored floor file or a
+ * manual set)? Read from init's status file, throttled — the status bar is
+ * redrawn far more often than this can change. */
+static int
+shell_clock_is_approximate(void)
+{
+    static long long last_check_ms = -60000;
+    static int approximate = 0;
+    struct timespec ts;
+
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+        long long now_ms = (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000L;
+        if (now_ms - last_check_ms < 60000)
+            return approximate;
+        last_check_ms = now_ms;
+    }
+
+    {
+        char buf[400];
+        FILE *f = fopen("/run/playos/time/status", "r");
+        if (f) {
+            size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+            fclose(f);
+            buf[n] = '\0';
+            approximate = (strstr(buf, "\"source\":\"floor\"") != NULL ||
+                           strstr(buf, "\"source\":\"manual\"") != NULL);
+        } else {
+            approximate = 0;
+        }
+    }
+    return approximate;
+}
+
+/* HH:MM plus a weekday/date, or 0 when the clock is not set (before 2024).
+ *
+ * The system clock is UTC (ADR-0017): the display offset is applied here, from
+ * the settings store, rather than through TZ strings — POSIX offsets are
+ * inverted and there is no tzdata in the image. */
 static int
 shell_clock_text(char *time_out, size_t time_sz,
                  char *stamp_out, size_t stamp_sz)
 {
-    time_t now = time(NULL);
+    time_t now = time(NULL) + (time_t)settings_time_offset_min() * 60;
     struct tm tm;
-    if (!localtime_r(&now, &tm) || tm.tm_year + 1900 < 2020)
+
+    if (!gmtime_r(&now, &tm) || tm.tm_year + 1900 < 2024)
         return 0;
 
-    snprintf(time_out, time_sz, "%02d:%02d", tm.tm_hour, tm.tm_min);
+    snprintf(time_out, time_sz, "%s%02d:%02d",
+             shell_clock_is_approximate() ? "~" : "", tm.tm_hour, tm.tm_min);
     snprintf(stamp_out, stamp_sz, "%s %d %s  %s",
              k_weekdays[tm.tm_wday % 7], tm.tm_mday,
              k_months[tm.tm_mon % 12], time_out);
@@ -1022,6 +1061,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_GAME_DETAIL: screen_game_detail_enter(s); break;
     case SCREEN_SETTINGS:    screen_settings_enter(s);    break;
     case SCREEN_ABOUT:       screen_about_enter(s);       break;
+    case SCREEN_TIME:        screen_time_enter(s);        break;
     case SCREEN_GALLERY:     screen_gallery_enter(s);     break;
     case SCREEN_RECOVERY:    screen_recovery_enter(s);    break;
     case SCREEN_INSTALLER:   screen_installer_enter(s);   break;
@@ -1564,6 +1604,7 @@ main(int argc, char *argv[])
             case SCREEN_GAME_DETAIL: screen_game_detail_update(s); break;
             case SCREEN_SETTINGS:    screen_settings_update(s);    break;
             case SCREEN_ABOUT:       screen_about_update(s);       break;
+            case SCREEN_TIME:        screen_time_update(s);        break;
             case SCREEN_GALLERY:     screen_gallery_update(s);     break;
             case SCREEN_RECOVERY:    screen_recovery_update(s);    break;
             case SCREEN_INSTALLER:   screen_installer_update(s);   break;
@@ -1618,6 +1659,7 @@ main(int argc, char *argv[])
                 case SCREEN_GAME_DETAIL: screen_game_detail_draw(s); break;
                 case SCREEN_SETTINGS:    screen_settings_draw(s);    break;
                 case SCREEN_ABOUT:       screen_about_draw(s);       break;
+                case SCREEN_TIME:        screen_time_draw(s);         break;
                 case SCREEN_GALLERY:     screen_gallery_draw(s);     break;
                 case SCREEN_RECOVERY:    screen_recovery_draw(s);    break;
                 case SCREEN_INSTALLER:   screen_installer_draw(s);     break;

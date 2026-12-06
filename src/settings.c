@@ -88,6 +88,7 @@ set_defaults(struct shell_settings *st)
     st->screenshot = true;
     st->reduce_motion = false;
     st->ui_sounds = true;
+    st->time_offset_min = 0;
 }
 
 /* ── Minimal JSON reader (flat object + favorites array) ───────────────── */
@@ -231,6 +232,17 @@ parse_store(const char *json, struct shell_settings *st)
     (void)json_bool(json, "reduce_motion", &st->reduce_motion);
     (void)json_bool(json, "ui_sounds", &st->ui_sounds);
 
+    /* Sprint 47: reject an absurd offset rather than shifting the clock by
+     * days; the sane range covers every real zone. */
+    {
+        const char *vp_off = find_value(json, "time_offset_min");
+        if (vp_off) {
+            int v = atoi(vp_off);
+            if (v >= -720 && v <= 840)
+                st->time_offset_min = v;
+        }
+    }
+
     return json_favorites(json, st);
 }
 
@@ -323,11 +335,12 @@ build_json(char *buf, size_t n, const struct shell_settings *st)
     int off = snprintf(buf, n,
         "{\"v\":%d,\"theme\":\"%s\",\"accent\":\"%s\","
         "\"status_bar\":\"%s\",\"hdmi_mode\":\"%s\",\"screenshot\":%s,"
-        "\"reduce_motion\":%s,\"ui_sounds\":%s,\"favorites\":[",
+        "\"reduce_motion\":%s,\"ui_sounds\":%s,\"time_offset_min\":%d,"
+        "\"favorites\":[",
         SETTINGS_VERSION, st->theme, st->accent, st->status_bar,
         st->hdmi_mode, st->screenshot ? "true" : "false",
         st->reduce_motion ? "true" : "false",
-        st->ui_sounds ? "true" : "false");
+        st->ui_sounds ? "true" : "false", st->time_offset_min);
 
     for (int i = 0; i < st->favorite_count; i++) {
         off += snprintf(buf + off, n - (size_t)off, "%s\"%s\"",
@@ -544,6 +557,53 @@ settings_mark_dirty(struct playos_shell *s)
 {
     (void)s;
     g_dirty = true;
+}
+
+/* ── Sprint 47: clock display offset ──────────────────────────────────── */
+
+static int
+load_store_raw(struct shell_settings *st)
+{
+    char json[SETTINGS_MAX_BYTES];
+    FILE *f = fopen(g_path, "r");
+
+    if (!f) {
+        migrate_legacy(st);
+        return 0;
+    }
+    {
+        size_t n = fread(json, 1, sizeof(json) - 1, f);
+        fclose(f);
+        json[n] = '\0';
+    }
+    if (parse_store(json, st) != 0) {
+        migrate_legacy(st);
+        return -1;
+    }
+    return 0;
+}
+
+int
+settings_time_offset_min(void)
+{
+    struct shell_settings st;
+
+    (void)load_store_raw(&st);
+    return st.time_offset_min;
+}
+
+int
+settings_set_time_offset_min(int minutes)
+{
+    struct shell_settings st;
+
+    (void)load_store_raw(&st);
+    if (minutes < -720)
+        minutes = -720;
+    if (minutes > 840)
+        minutes = 840;
+    st.time_offset_min = minutes;
+    return save_store(&st);
 }
 
 void
