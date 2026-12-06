@@ -11,6 +11,7 @@
 #include "settings.h"
 #include "media_bar_theme.h"
 
+#include "timezone.h"
 #include "playos/playos_logging.h"
 
 #include <errno.h>
@@ -88,7 +89,7 @@ set_defaults(struct shell_settings *st)
     st->screenshot = true;
     st->reduce_motion = false;
     st->ui_sounds = true;
-    st->time_offset_min = 0;
+    snprintf(st->time_zone, sizeof(st->time_zone), "UTC");
 }
 
 /* ── Minimal JSON reader (flat object + favorites array) ───────────────── */
@@ -232,15 +233,15 @@ parse_store(const char *json, struct shell_settings *st)
     (void)json_bool(json, "reduce_motion", &st->reduce_motion);
     (void)json_bool(json, "ui_sounds", &st->ui_sounds);
 
-    /* Sprint 47: reject an absurd offset rather than shifting the clock by
-     * days; the sane range covers every real zone. */
+    /* Sprint 49: an unknown id is ignored so the default (UTC) applies, and
+     * the UI then shows UTC — never a silent half-shift. The old
+     * "time_offset_min" key is deliberately not read: a stored offset cannot
+     * express DST (ADR-0019 decision 5). */
     {
-        const char *vp_off = find_value(json, "time_offset_min");
-        if (vp_off) {
-            int v = atoi(vp_off);
-            if (v >= -720 && v <= 840)
-                st->time_offset_min = v;
-        }
+        char zone[40];
+        if (json_string(json, "time_zone", zone, sizeof(zone)) == 0 &&
+            tz_valid(zone))
+            snprintf(st->time_zone, sizeof(st->time_zone), "%s", zone);
     }
 
     return json_favorites(json, st);
@@ -335,12 +336,12 @@ build_json(char *buf, size_t n, const struct shell_settings *st)
     int off = snprintf(buf, n,
         "{\"v\":%d,\"theme\":\"%s\",\"accent\":\"%s\","
         "\"status_bar\":\"%s\",\"hdmi_mode\":\"%s\",\"screenshot\":%s,"
-        "\"reduce_motion\":%s,\"ui_sounds\":%s,\"time_offset_min\":%d,"
+        "\"reduce_motion\":%s,\"ui_sounds\":%s,\"time_zone\":\"%s\","
         "\"favorites\":[",
         SETTINGS_VERSION, st->theme, st->accent, st->status_bar,
         st->hdmi_mode, st->screenshot ? "true" : "false",
         st->reduce_motion ? "true" : "false",
-        st->ui_sounds ? "true" : "false", st->time_offset_min);
+        st->ui_sounds ? "true" : "false", st->time_zone);
 
     for (int i = 0; i < st->favorite_count; i++) {
         off += snprintf(buf + off, n - (size_t)off, "%s\"%s\"",
@@ -495,6 +496,12 @@ settings_apply(struct playos_shell *s)
     (void)settings_write_hdmi_mode(s->hdmi_mode);
     s->screenshot_enabled = st.screenshot;
     s->reduce_motion = st.reduce_motion;
+
+    /* Sprint 49: one TZ for the whole process, applied here (load and change)
+     * and never from a draw path — localtime_r is used everywhere after this. */
+    setenv("TZ", st.time_zone[0] ? st.time_zone : "UTC", 1);
+    tzset();
+    PLAYOS_LOG_I("settings", "time zone: %s", st.time_zone);
     s->ui_sounds = st.ui_sounds;
 
     s->favorite_count = st.favorite_count;
@@ -520,10 +527,9 @@ capture_store(struct playos_shell *s, struct shell_settings *st)
     st->screenshot = s->screenshot_enabled;
     st->reduce_motion = s->reduce_motion;
     st->ui_sounds = s->ui_sounds;
-    /* Sprint 47: the offset is not part of the shell's UI state, so it must be
-     * carried over explicitly — otherwise any unrelated settings change (a
-     * theme switch, a favourite) would reset it to the default. */
-    st->time_offset_min = settings_time_offset_min();
+    /* Sprint 49: the zone is not part of the shell's UI state, so carry it
+     * over explicitly — otherwise a theme switch would reset it to UTC. */
+    snprintf(st->time_zone, sizeof(st->time_zone), "%s", settings_time_zone());
     st->favorite_count = s->favorite_count;
     for (int i = 0; i < s->favorite_count && i < SETTINGS_MAX_FAVORITES; i++)
         snprintf(st->favorites[i], SETTINGS_FAVORITE_LEN, "%s",
@@ -587,26 +593,26 @@ load_store_raw(struct shell_settings *st)
     return 0;
 }
 
-int
-settings_time_offset_min(void)
+const char *
+settings_time_zone(void)
 {
+    static char zone[40];
     struct shell_settings st;
 
     (void)load_store_raw(&st);
-    return st.time_offset_min;
+    snprintf(zone, sizeof(zone), "%s", st.time_zone);
+    return zone;
 }
 
 int
-settings_set_time_offset_min(int minutes)
+settings_set_time_zone(const char *tz)
 {
     struct shell_settings st;
 
+    if (!tz_valid(tz))
+        return -1;
     (void)load_store_raw(&st);
-    if (minutes < -720)
-        minutes = -720;
-    if (minutes > 840)
-        minutes = 840;
-    st.time_offset_min = minutes;
+    snprintf(st.time_zone, sizeof(st.time_zone), "%s", tz);
     return save_store(&st);
 }
 

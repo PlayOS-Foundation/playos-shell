@@ -2,9 +2,10 @@
  * screen_time.c — Date & Time (Sprint 47, ADR-0017)
  *
  * Reached from the Media Bar System column. init owns the clock; this screen
- * only asks it for the status, requests a sync, and edits the display offset
- * (the system clock always stays UTC). Manual set exists for the case NTP
- * cannot reach anything — a hotel or corporate network that drops UDP/123.
+ * asks it for the status, requests a sync, and picks the display time zone
+ * (Sprint 49 / ADR-0019) — the system clock always stays UTC. Manual set exists
+ * for the case NTP cannot reach anything, e.g. a network that drops UDP/123,
+ * and is entered in the selected zone's local time.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -13,6 +14,8 @@
 #include "media_bar.h"
 #include "media_bar_theme.h"
 #include "settings.h"
+#include "timezone.h"
+#include "playos/playos_logging.h"
 
 #ifdef PLAYOS_TRUSTED_IPC
 #include "playos-runtime/trusted_control.h"
@@ -25,7 +28,7 @@
 
 enum time_row {
     TIME_ROW_SYNC = 0,
-    TIME_ROW_OFFSET,
+    TIME_ROW_ZONE,
     TIME_ROW_MANUAL,
     TIME_ROW_COUNT
 };
@@ -44,7 +47,7 @@ static struct {
     int  synced;
     char source[16];
     char status[96];      /* "Synced 2 min ago" / "Not set" / "No network" */
-    int  offset_min;
+    char zone[40];        /* IANA id currently selected */
     int  busy;
     double poll_next;     /* next status poll while a sync is in flight */
     int  polls;           /* polls left before giving up */
@@ -52,6 +55,10 @@ static struct {
     int     editing;      /* manual editor open */
     int     field;        /* enum edit_field */
     struct tm edit;
+
+    int     picking;      /* time-zone list open */
+    int     pick_sel;
+    int     pick_top;
 } g;
 
 /* ── JSON field readers (flat object, same style as the update code) ──── */
@@ -181,16 +188,6 @@ time_refresh(void)
         snprintf(g.status, sizeof(g.status), "Time not set");
 }
 
-static void
-offset_label(char *out, size_t out_sz)
-{
-    int off = g.offset_min;
-    char sign = off < 0 ? '-' : '+';
-    int abs_off = off < 0 ? -off : off;
-
-    snprintf(out, out_sz, "UTC%c%02d:%02d", sign, abs_off / 60, abs_off % 60);
-}
-
 /* ── Screen ───────────────────────────────────────────────────────────── */
 
 void
@@ -202,29 +199,53 @@ screen_time_enter(struct playos_shell *s)
     g.busy = 0;
     g.polls = 0;
     g.editing = 0;
-    g.offset_min = settings_time_offset_min();
+    g.picking = 0;
+    snprintf(g.zone, sizeof(g.zone), "%s", settings_time_zone());
     time_refresh();
 }
 
-static void
-apply_offset(struct playos_shell *s, int delta_min)
+static int
+zone_index(const char *id)
 {
-    char msg[64];
+    for (int i = 0; i < tz_count(); i++)
+        if (strcmp(tz_id(i), id) == 0)
+            return i;
+    return 0;   /* UTC */
+}
 
-    g.offset_min += delta_min;
-    if (g.offset_min < -720)
-        g.offset_min = -720;
-    if (g.offset_min > 840)
-        g.offset_min = 840;
+static void
+open_zone_list(void)
+{
+    g.picking = 1;
+    g.pick_sel = zone_index(g.zone);
+    g.pick_top = 0;
+}
 
-    if (settings_set_time_offset_min(g.offset_min) == 0) {
-        char label[24];
-        offset_label(label, sizeof(label));
-        snprintf(msg, sizeof(msg), "Display time set to %s", label);
-        shell_set_toast(s, msg);
-    } else {
-        shell_set_toast(s, "Could not save the time offset");
+static void
+choose_zone(struct playos_shell *s, int index)
+{
+    const char *id = tz_id(index);
+    char msg[96];
+
+    g.picking = 0;
+    if (settings_set_time_zone(id) != 0) {
+        shell_set_toast(s, "Could not save the time zone");
+        return;
     }
+
+    snprintf(g.zone, sizeof(g.zone), "%s", id);
+    /* One TZ for the process, exactly as settings_apply does it. */
+    setenv("TZ", g.zone, 1);
+    tzset();
+
+    {
+        char city[32], off[16];
+        tz_city_label(id, city, sizeof(city));
+        tz_offset_label(id, off, sizeof(off));
+        snprintf(msg, sizeof(msg), "Time zone: %s (%s)", city, off);
+    }
+    shell_set_toast(s, msg);
+    PLAYOS_LOG_I("shell", "clock: time zone set to '%s'", id);
 }
 
 static void
@@ -233,7 +254,8 @@ begin_manual_edit(void)
     time_t now = time(NULL);
     struct tm tm;
 
-    if (!gmtime_r(&now, &tm))
+    /* Local fields: the editor reads and writes the selected zone's time. */
+    if (!localtime_r(&now, &tm))
         memset(&tm, 0, sizeof(tm));
     g.edit = tm;
     g.editing = 1;
@@ -246,11 +268,12 @@ commit_manual_edit(struct playos_shell *s)
     struct tm tm = g.edit;
     time_t epoch;
 
-    tm.tm_isdst = 0;
+    /* The fields are local to the selected zone, so mktime() is the only
+     * correct conversion: it applies the zone and the DST rule for that date.
+     * tm_isdst = -1 lets the library decide, including on a transition day. */
+    tm.tm_isdst = -1;
     tm.tm_sec = 0;
-    /* The fields are UTC: the display offset is applied when drawing, not when
-     * storing, so a manually set clock stays consistent with NTP. */
-    epoch = timegm(&tm);
+    epoch = mktime(&tm);
     if (epoch <= 0) {
         shell_set_toast(s, "That date is not valid");
         return;
@@ -348,6 +371,31 @@ screen_time_update(struct playos_shell *s)
         return;
     }
 
+    if (g.picking) {
+        int vis = 8;
+
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+            g.picking = 0;
+            return;
+        }
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+            choose_zone(s, g.pick_sel);
+            return;
+        }
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) && g.pick_sel > 0)
+            g.pick_sel--;
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
+            g.pick_sel < tz_count() - 1)
+            g.pick_sel++;
+
+        /* Keep the cursor inside the window the draw will show. */
+        if (g.pick_sel < g.pick_top)
+            g.pick_top = g.pick_sel;
+        if (g.pick_sel >= g.pick_top + vis)
+            g.pick_top = g.pick_sel - vis + 1;
+        return;
+    }
+
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
         shell_switch_screen(s, SCREEN_HOME);
         return;
@@ -359,11 +407,10 @@ screen_time_update(struct playos_shell *s)
         g.sel < TIME_ROW_COUNT - 1)
         g.sel++;
 
-    if (g.sel == TIME_ROW_OFFSET) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT))
-            apply_offset(s, -15);
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT))
-            apply_offset(s, 15);
+    if (g.sel == TIME_ROW_ZONE &&
+        shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        open_zone_list();
+        return;
     }
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
@@ -420,7 +467,6 @@ screen_time_draw(struct playos_shell *s)
     float y = (float)h * 0.30f;
     float step = base * 5.0f;
     float scale = base * 0.55f;
-    char offset[24];
     static const char *const k_months_short[12] = {
         "Jan", "Feb", "Mar", "Apr", "May", "Jun",
         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
@@ -456,8 +502,14 @@ screen_time_draw(struct playos_shell *s)
         snprintf(line, sizeof(line), "%s %s %s   %s:%s", day, mon, year, hour,
                  minute);
 
-        render_draw_text("Set date and time (UTC)", (float)w * 0.12f, y, scale,
-                         t->dim_r, t->dim_g, t->dim_b, 1.0f);
+        {
+            char city[32], title[64];
+
+            tz_city_label(g.zone, city, sizeof(city));
+            snprintf(title, sizeof(title), "Set date and time (%s)", city);
+            render_draw_text(title, (float)w * 0.12f, y, scale,
+                             t->dim_r, t->dim_g, t->dim_b, 1.0f);
+        }
         render_draw_text_bold(line, (float)w * 0.12f, y + step, base * 0.9f,
                               t->text_r, t->text_g, t->text_b, 1.0f);
         snprintf(line, sizeof(line), "Editing: %s", k_fields[g.field]);
@@ -472,6 +524,46 @@ screen_time_draw(struct playos_shell *s)
         return;
     }
 
+    /* Time-zone list (PS Vita style): city on the left, the offset that
+     * applies right now on the right. */
+    if (g.picking) {
+        int vis = 8;
+        int end = g.pick_top + vis;
+
+        if (end > tz_count())
+            end = tz_count();
+
+        render_draw_text_bold("Time zone", (float)w * 0.12f, (float)h * 0.28f,
+                              base * 0.75f, t->text_r, t->text_g, t->text_b,
+                              1.0f);
+
+        for (int i = g.pick_top; i < end; i++) {
+            char city[32], line[64];
+            float ry = (float)h * 0.36f + (float)(i - g.pick_top) * step;
+
+            tz_city_label(tz_id(i), city, sizeof(city));
+            tz_offset_label(tz_id(i), line, sizeof(line));
+
+            if (i == g.pick_sel)
+                render_draw_rect((float)w * 0.12f - step * 0.12f,
+                                 ry - step * 0.22f, (float)w * 0.76f,
+                                 step * 1.05f, t->focus_r, t->focus_g,
+                                 t->focus_b, 0.22f);
+
+            render_draw_text(city, (float)w * 0.12f, ry, scale,
+                             t->text_r, t->text_g, t->text_b, 1.0f);
+            render_draw_text(line,
+                             (float)w * 0.12f + (float)w * 0.76f -
+                                 render_text_width(line, scale),
+                             ry, scale, t->dim_r, t->dim_g, t->dim_b, 1.0f);
+        }
+
+        render_draw_text("A: Select   B: Cancel", (float)w * 0.12f,
+                         (float)h * 0.86f, base * 0.48f, t->dim_r, t->dim_g,
+                         t->dim_b, 1.0f);
+        return;
+    }
+
     render_draw_text(g.status, (float)w * 0.12f, y - step * 0.85f, scale,
                      g.synced ? t->accent_r : t->dim_r,
                      g.synced ? t->accent_g : t->dim_g,
@@ -480,14 +572,20 @@ screen_time_draw(struct playos_shell *s)
     draw_row(s, TIME_ROW_SYNC, "Sync now", g.busy ? "working..." : "", y, scale,
              base * 2.2f);
 
-    offset_label(offset, sizeof(offset));
-    draw_row(s, TIME_ROW_OFFSET, "Display offset", offset, y + step, scale,
-             base * 2.2f);
+    {
+        char city[32], off[16], value[64];
+
+        tz_city_label(g.zone, city, sizeof(city));
+        tz_offset_label(g.zone, off, sizeof(off));
+        snprintf(value, sizeof(value), "%s  %s", city, off);
+        draw_row(s, TIME_ROW_ZONE, "Time zone", value, y + step, scale,
+                 base * 2.2f);
+    }
 
     draw_row(s, TIME_ROW_MANUAL, "Set manually", "", y + step * 2.0f, scale,
              base * 2.2f);
 
-    render_draw_text("Offset changes the displayed time only; the system clock stays UTC.",
+    render_draw_text("The zone changes the displayed time only; the system clock stays UTC.",
                      (float)w * 0.12f, (float)h * 0.78f, base * 0.46f,
                      t->dim_r, t->dim_g, t->dim_b, 0.9f);
     render_draw_text("B: Back", (float)w * 0.12f, (float)h * 0.86f,

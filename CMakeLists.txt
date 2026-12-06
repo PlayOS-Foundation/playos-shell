@@ -154,6 +154,7 @@ set(SHELL_SOURCES
     src/screen_system.c
     src/screen_about.c
     src/screen_time.c
+    src/timezone.c
     src/screen_network.c
     src/screen_recovery.c
     src/screen_installer.c
@@ -248,9 +249,19 @@ if(BUILD_TESTS)
     target_link_options(test_theme PRIVATE -Wl,--gc-sections)
     add_test(NAME theme COMMAND test_theme)
 
+    # Sprint 49: DST comes from tzdata, so assert two dates in one zone
+    add_executable(test_timezone
+        tests/test_timezone.c
+        src/timezone.c)
+    target_include_directories(test_timezone PRIVATE src)
+    target_compile_definitions(test_timezone PRIVATE _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
+    target_compile_options(test_timezone PRIVATE -Wall -Wextra)
+    add_test(NAME timezone COMMAND test_timezone)
+
     add_executable(test_settings
         tests/test_settings.c
         src/settings.c
+        src/timezone.c
     src/gallery_scan.c
     src/screen_gallery.c
         src/media_bar_theme.c)
@@ -269,4 +280,10 @@ if(BUILD_TESTS)
         src/gallery_scan.c)
     target_include_directories(test_gallery PRIVATE src)
     add_test(NAME gallery COMMAND test_gallery)
+
+    # Tests must actually assert: the Release flags carry -DNDEBUG, which turns
+    # every assert() into a no-op and made the whole suite vacuous (S49).
+    foreach(t test_library_view test_theme test_timezone test_settings test_gallery)
+        target_compile_options(${t} PRIVATE -UNDEBUG)
+    endforeach()
 endif()

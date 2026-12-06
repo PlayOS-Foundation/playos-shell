@@ -427,10 +427,12 @@ static int
 shell_clock_text(char *time_out, size_t time_sz,
                  char *stamp_out, size_t stamp_sz)
 {
-    time_t now = time(NULL) + (time_t)settings_time_offset_min() * 60;
+    time_t now = time(NULL);
     struct tm tm;
 
-    if (!gmtime_r(&now, &tm) || tm.tm_year + 1900 < 2024)
+    /* Sprint 49: the zone is set once by settings_apply, so localtime_r gives
+     * the civil time — including DST — with no arithmetic here. */
+    if (!localtime_r(&now, &tm) || tm.tm_year + 1900 < 2024)
         return 0;
 
     snprintf(time_out, time_sz, "%s%02d:%02d",
