@@ -928,10 +928,13 @@ net_forget(const char *ssid)
 
     if (!net_forget_pending()) {
         snprintf(g_forget_pending, sizeof(g_forget_pending), "%s", ssid);
-        g_forget_deadline = now_s() + 5.0;
+        /* 10 s rather than 5: the label change is the only feedback, and a
+         * lapse silently re-arms instead of forgetting (S48, on device). */
+        g_forget_deadline = now_s() + 10.0;
         g.message_error = 0;
         snprintf(g.message, sizeof(g.message),
                  "Press A again to forget %.32s", ssid);
+        PLAYOS_LOG_I("shell", "net: forget armed for '%.40s'", ssid);
         return;
     }
     g_forget_pending[0] = '\0';
@@ -945,6 +948,12 @@ net_forget(const char *ssid)
             g.message_error = 0;
             snprintf(g.message, sizeof(g.message), "Forgot %.40s", ssid);
             PLAYOS_LOG_I("shell", "net: forgot '%.40s'", ssid);
+            /* Drop the marker immediately: the row (and its action) disappears
+             * without waiting for the next scan, which otherwise let a second
+             * press fire the same forget again. */
+            for (int i = 0; i < g.count; i++)
+                if (strcmp(g.ap[i].ssid, ssid) == 0)
+                    g.ap[i].saved = 0;
             scan_start();
         } else {
             g.message_error = 1;
