@@ -27,7 +27,7 @@ static bool      s_icons_loaded[MEDIA_BAR_CATEGORY_COUNT];
 static bool      s_icons_attempted;
 
 static const char *const k_icon_files[MEDIA_BAR_CATEGORY_COUNT] = {
-    "gamepad-2", "settings", "wifi", "power",
+    "gamepad-2", "settings", "wifi", "sliders", "power",
 };
 
 static void
@@ -184,6 +184,7 @@ media_bar_accent_rgb(int category, float *r, float *g, float *b)
         case MEDIA_BAR_SETTINGS: *r = 0.65f; *g = 0.45f; *b = 0.95f; break;
         case MEDIA_BAR_NETWORK:  *r = 0.20f; *g = 0.75f; *b = 0.65f; break;
         case MEDIA_BAR_SYSTEM:   *r = 0.95f; *g = 0.68f; *b = 0.25f; break;
+        case MEDIA_BAR_POWER:    *r = 0.95f; *g = 0.38f; *b = 0.36f; break;
         default:                 *r = 0.30f; *g = 0.60f; *b = 1.00f; break;
         }
     }
@@ -200,10 +201,13 @@ static const char *
 category_letter(int category)
 {
     switch (category) {
+    /* Fallback glyphs, used only when the icon assets are missing. "C" keeps
+     * Settings distinct from the System column after the S47 split. */
     case MEDIA_BAR_GAMES:    return "G";
-    case MEDIA_BAR_SETTINGS: return "S";
+    case MEDIA_BAR_SETTINGS: return "C";
     case MEDIA_BAR_NETWORK:  return "N";
-    case MEDIA_BAR_SYSTEM:   return "P";
+    case MEDIA_BAR_SYSTEM:   return "S";
+    case MEDIA_BAR_POWER:    return "P";
     default:                 return "?";
     }
 }

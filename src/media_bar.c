@@ -35,7 +35,7 @@
 #define MB_EASE_RATE             16.0f
 
 static const char *const k_labels[MEDIA_BAR_CATEGORY_COUNT] = {
-    "Games", "Settings", "Network", "System",
+    "Games", "Settings", "Network", "System", "Power",
 };
 
 const char *
@@ -121,7 +121,9 @@ item_count(struct playos_shell *s, int category)
         return n + 2; /* Rescan, Disconnect */
     }
     case MEDIA_BAR_SYSTEM:
-        return 11; /* S47: Date & Time, then Sleep beside Restart */
+        return 8; /* S47: updates, install, screenshot, about, screenshots, time */
+    case MEDIA_BAR_POWER:
+        return 3; /* S47 split: sleep, restart, power off */
     default:
         return 0;
     }
@@ -195,12 +197,12 @@ item_text(struct playos_shell *s, int category, int idx,
         return;
     }
     if (category == MEDIA_BAR_SYSTEM) {
-        static const char *names[11] = {
+        static const char *names[8] = {
             "Check for Update", "Apply Update", "Restart to Apply",
-            "Install PlayOS", "Screenshot", "Sleep", "Restart", "Power Off",
-            "About", "Screenshots", "Date & Time"
+            "Install PlayOS", "Screenshot", "About", "Screenshots",
+            "Date & Time"
         };
-        if (idx < 0 || idx > 10)
+        if (idx < 0 || idx > 7)
             return;
         snprintf(label, labelsz, "%s", names[idx]);
         if (idx == 0)
@@ -215,6 +217,16 @@ item_text(struct playos_shell *s, int category, int idx,
             snprintf(value, valuesz, "%s", s->install_payload_present ? "USB" : "--");
         else if (idx == 4)
             snprintf(value, valuesz, "%s", s->screenshot_enabled ? "On" : "Off");
+        return;
+    }
+    if (category == MEDIA_BAR_POWER) {
+        static const char *names[3] = { "Sleep", "Restart", "Power Off" };
+        if (idx < 0 || idx > 2)
+            return;
+        snprintf(label, labelsz, "%s", names[idx]);
+        if (idx == 0 && s->power_info.battery_percent >= 0)
+            snprintf(value, valuesz, "%d%%", s->power_info.battery_percent);
+        return;
     }
 }
 
@@ -286,6 +298,9 @@ activate(struct playos_shell *s)
     }
     case MEDIA_BAR_SYSTEM:
         screen_system_activate(s, mb->item);
+        break;
+    case MEDIA_BAR_POWER:
+        screen_power_activate(s, mb->item);
         break;
     default:
         break;

@@ -78,32 +78,13 @@ screen_system_activate(struct playos_shell *s, int item)
         PLAYOS_LOG_I("shell", "system: screenshot capture %s",
                      s->screenshot_enabled ? "enabled" : "disabled");
         break;
-    case 5: /* Sleep (Sprint 47) */
-        /* Same path the in-game overlay uses; init owns the suspend and the
-         * clock re-check that follows it. No confirm: it is recoverable by
-         * pressing the power button, unlike power off. */
-#ifdef PLAYOS_TRUSTED_IPC
-        PLAYOS_LOG_I("shell", "system: sleep requested");
-        (void)playos_trusted_suspend(-1);
-#else
-        shell_set_toast(s, "Suspend unavailable");
-#endif
-        break;
-    case 6: /* Restart */
-        s->settings_power_cursor = 2;
-        s->power_confirm = true;
-        break;
-    case 7: /* Power Off */
-        s->settings_power_cursor = 0;
-        s->power_confirm = true;
-        break;
-    case 8: /* About */
+    case 5: /* About */
         shell_switch_screen(s, SCREEN_ABOUT);
         break;
-    case 9: /* Screenshots */
+    case 6: /* Screenshots */
         shell_switch_screen(s, SCREEN_GALLERY);
         break;
-    case 10: /* Date & Time (Sprint 47) */
+    case 7: /* Date & Time (Sprint 47) */
         shell_switch_screen(s, SCREEN_TIME);
         break;
 
@@ -132,11 +113,11 @@ screen_system_update_modal(struct playos_shell *s)
     if (s->power_confirm) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
 #ifdef PLAYOS_TRUSTED_IPC
-            if (s->settings_power_cursor == 2) {
-                PLAYOS_LOG_I("shell", "system: reboot confirmed");
+            if (s->settings_power_cursor == 1) {
+                PLAYOS_LOG_I("shell", "power: reboot confirmed");
                 playos_trusted_reboot(-1);
             } else {
-                PLAYOS_LOG_I("shell", "system: power-off confirmed");
+                PLAYOS_LOG_I("shell", "power: power-off confirmed");
                 playos_trusted_shutdown(-1);
             }
 #else
@@ -145,6 +126,34 @@ screen_system_update_modal(struct playos_shell *s)
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             s->power_confirm = false;
         }
+    }
+}
+
+/* Sprint 47: the Power column owns the three shutdown-ish actions, split out
+ * of System so update/install/time work reads as system maintenance and these
+ * read as power. The confirm modal is shared with screen_settings.c. */
+void
+screen_power_activate(struct playos_shell *s, int item)
+{
+    switch (item) {
+    case 0: /* Sleep */
+#ifdef PLAYOS_TRUSTED_IPC
+        PLAYOS_LOG_I("shell", "power: sleep requested");
+        (void)playos_trusted_suspend(-1);
+#else
+        shell_set_toast(s, "Suspend unavailable");
+#endif
+        break;
+    case 1: /* Restart */
+        s->settings_power_cursor = 1;
+        s->power_confirm = true;
+        break;
+    case 2: /* Power Off */
+        s->settings_power_cursor = 2;
+        s->power_confirm = true;
+        break;
+    default:
+        break;
     }
 }
 
@@ -163,7 +172,7 @@ screen_system_draw_modal(struct playos_shell *s)
 
     if (s->update_restart_confirm) {
         title = "Restart to apply update?";
-    } else if (s->settings_power_cursor == 2) {
+    } else if (s->settings_power_cursor == 1) {
         title = "Restart PlayOS?";
     } else {
         title = "Power off PlayOS?";

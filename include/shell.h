@@ -427,6 +427,7 @@ void installer_confirm_start(struct playos_shell *s);
 
 /* System category actions and confirm overlays (Sprint 29). */
 void screen_system_activate(struct playos_shell *s, int item);
+void screen_power_activate(struct playos_shell *s, int item);
 void screen_system_update_modal(struct playos_shell *s);
 void screen_system_draw_modal(struct playos_shell *s);
 

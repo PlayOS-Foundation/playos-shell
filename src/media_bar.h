@@ -18,7 +18,8 @@ enum media_bar_category {
     MEDIA_BAR_GAMES = 0,
     MEDIA_BAR_SETTINGS,
     MEDIA_BAR_NETWORK,
-    MEDIA_BAR_SYSTEM,
+    MEDIA_BAR_SYSTEM,   /* updates, install, screenshot, about, time */
+    MEDIA_BAR_POWER,    /* sleep, restart, power off (Sprint 47 split) */
     MEDIA_BAR_CATEGORY_COUNT
 };
 
