@@ -199,6 +199,8 @@ item_text(struct playos_shell *s, int category, int idx,
             snprintf(value, valuesz, "%s", net_scanning() ? "scanning" : "");
         } else if (idx == aps + 2) {
             snprintf(label, labelsz, "Disconnect");
+        } else if (net_forget_pending()) {
+            snprintf(label, labelsz, "Forget? A again");
         } else {
             const char *ssid = net_ssid();
             snprintf(label, labelsz, "Forget %.32s", ssid ? ssid : "");

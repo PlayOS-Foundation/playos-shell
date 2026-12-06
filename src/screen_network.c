@@ -880,11 +880,40 @@ net_current_saved(void)
     return 0;
 }
 
+/* Forget is destructive — it deletes the key, and the only way back is typing
+ * it again — so it takes two presses inside a short window. */
+static char   g_forget_pending[NET_SSID_MAX];
+static double g_forget_deadline;
+
+int
+net_forget_pending(void)
+{
+    const char *ssid = net_ssid();
+
+    if (!ssid || !ssid[0] || g_forget_pending[0] == '\0')
+        return 0;
+    if (now_s() > g_forget_deadline) {
+        g_forget_pending[0] = '\0';
+        return 0;
+    }
+    return strcmp(g_forget_pending, ssid) == 0;
+}
+
 void
 net_forget(const char *ssid)
 {
     if (!ssid || !ssid[0])
         return;
+
+    if (!net_forget_pending()) {
+        snprintf(g_forget_pending, sizeof(g_forget_pending), "%s", ssid);
+        g_forget_deadline = now_s() + 5.0;
+        g.message_error = 0;
+        snprintf(g.message, sizeof(g.message),
+                 "Press A again to forget %.32s", ssid);
+        return;
+    }
+    g_forget_pending[0] = '\0';
 
 #ifdef PLAYOS_TRUSTED_IPC
     {
