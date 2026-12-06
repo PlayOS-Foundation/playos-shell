@@ -46,6 +46,8 @@ static struct {
     char status[96];      /* "Synced 2 min ago" / "Not set" / "No network" */
     int  offset_min;
     int  busy;
+    double poll_next;     /* next status poll while a sync is in flight */
+    int  polls;           /* polls left before giving up */
 
     int     editing;      /* manual editor open */
     int     field;        /* enum edit_field */
@@ -144,6 +146,7 @@ time_refresh(void)
     char buf[512];
     char age[32];
     long long last_sync;
+    int pending = 0;
 
     g.source[0] = '\0';
     g.synced = 0;
@@ -159,11 +162,14 @@ time_refresh(void)
 #endif
 
     g.synced = json_bool_field(buf, "synced");
+    pending = json_bool_field(buf, "pending");
     (void)json_str(buf, "source", g.source, sizeof(g.source));
     last_sync = json_ll(buf, "last_sync");
     format_age((time_t)last_sync, age, sizeof(age));
 
-    if (g.synced)
+    if (pending)
+        snprintf(g.status, sizeof(g.status), "Syncing...");
+    else if (g.synced)
         snprintf(g.status, sizeof(g.status), "Synced %s", age);
     else if (strcmp(g.source, "manual") == 0)
         snprintf(g.status, sizeof(g.status), "Set manually (not verified)");
@@ -194,6 +200,7 @@ screen_time_enter(struct playos_shell *s)
 
     g.sel = TIME_ROW_SYNC;
     g.busy = 0;
+    g.polls = 0;
     g.editing = 0;
     g.offset_min = settings_time_offset_min();
     time_refresh();
@@ -271,6 +278,16 @@ screen_time_update(struct playos_shell *s)
 {
     if (s->is_suspended)
         return;
+
+    if (g.busy && s->elapsed_time >= g.poll_next) {
+        time_refresh();
+        if (g.synced || --g.polls <= 0) {
+            g.busy = 0;
+            shell_set_toast(s, g.synced ? "Clock synced" : "Sync failed");
+        } else {
+            g.poll_next = s->elapsed_time + 0.5;
+        }
+    }
 
     if (g.editing) {
         int days_in_month;
@@ -353,11 +370,14 @@ screen_time_update(struct playos_shell *s)
         if (g.sel == TIME_ROW_SYNC) {
 #ifdef PLAYOS_TRUSTED_IPC
             char buf[512];
-            g.busy = 1;
             (void)playos_trusted_sync_clock(-1, 1, buf, sizeof(buf));
-            g.busy = 0;
             time_refresh();
-            shell_set_toast(s, g.synced ? "Clock synced" : "Sync failed");
+            /* The exchange takes seconds and init must not block on it, so
+             * poll the status from the update loop instead of claiming a
+             * result we do not have yet. */
+            g.busy = 1;
+            g.polls = 20;
+            g.poll_next = s->elapsed_time + 0.5;
 #else
             shell_set_toast(s, "Trusted IPC not available");
 #endif
