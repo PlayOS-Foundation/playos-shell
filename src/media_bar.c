@@ -118,7 +118,10 @@ item_count(struct playos_shell *s, int category)
         int n = 1; /* link state */
         if (net_have_scanned())
             n += net_ap_count();
-        return n + 2; /* Rescan, Disconnect */
+        n += 2; /* Rescan, Disconnect */
+        if (net_current_saved())
+            n += 1; /* S48: Forget <ssid> */
+        return n;
     }
     case MEDIA_BAR_SYSTEM:
         return 8; /* S47: updates, install, screenshot, about, screenshots, time */
@@ -187,12 +190,18 @@ item_text(struct playos_shell *s, int category, int idx,
             struct net_ap_view ap;
             net_ap_get(idx - 1, &ap);
             snprintf(label, labelsz, "%s", ap.ssid);
-            snprintf(value, valuesz, "%s - %d dBm", ap.security, ap.dbm);
+            /* S48: mark stored networks so the row explains why selecting it
+             * will not ask for a key. */
+            snprintf(value, valuesz, "%s%s - %d dBm", ap.security,
+                     ap.saved ? " saved" : "", ap.dbm);
         } else if (idx == aps + 1) {
             snprintf(label, labelsz, "Rescan");
             snprintf(value, valuesz, "%s", net_scanning() ? "scanning" : "");
-        } else {
+        } else if (idx == aps + 2) {
             snprintf(label, labelsz, "Disconnect");
+        } else {
+            const char *ssid = net_ssid();
+            snprintf(label, labelsz, "Forget %.32s", ssid ? ssid : "");
         }
         return;
     }
@@ -291,8 +300,10 @@ activate(struct playos_shell *s)
             net_select(mb->item - 1);
         } else if (mb->item == aps + 1) {
             net_rescan();
-        } else {
+        } else if (mb->item == aps + 2) {
             net_disconnect();
+        } else {
+            net_forget(net_ssid());
         }
         break;
     }

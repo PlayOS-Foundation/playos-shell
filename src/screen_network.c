@@ -46,6 +46,7 @@ typedef struct {
     char ssid[NET_SSID_MAX];
     char security[16];
     int  dbm;
+    int  saved;             /* S48: a stored profile exists for this SSID */
 } net_ap;
 
 static struct {
@@ -170,16 +171,19 @@ static void parse_networks(const char *json)
         char ssid[NET_SSID_MAX] = {0};
         char sec[16] = {0};
         int dbm = 0;
+        char saved[8] = {0};
 
         json_str(obj, "ssid", ssid, sizeof(ssid));
         json_str(obj, "security", sec, sizeof(sec));
         json_int(obj, "signal_dbm", &dbm);
+        json_str(obj, "saved", saved, sizeof(saved));
 
         if (ssid[0]) {
             snprintf(g.ap[n].ssid, sizeof(g.ap[n].ssid), "%s", ssid);
             snprintf(g.ap[n].security, sizeof(g.ap[n].security), "%s",
                      sec[0] ? sec : "open");
             g.ap[n].dbm = dbm;
+            g.ap[n].saved = (strcmp(saved, "true") == 0);
             n++;
         }
 
@@ -462,6 +466,9 @@ static void status_poll(void)
 #endif
 }
 
+/* Defined below; connect_to() falls back to it when no key is stored. */
+static void pass_request(const net_ap *ap);
+
 static void connect_to(const net_ap *ap, const char *psk)
 {
     g.message_error = 0;
@@ -480,6 +487,14 @@ static void connect_to(const net_ap *ap, const char *psk)
     if (strstr(buf, "ConnectNetworkError")) {
         char reason[48] = {0};
         json_str(buf, "reason", reason, sizeof(reason));
+
+        /* S48: the daemon has no stored key for this SSID — that is the one
+         * case that should open the keyboard, and it is not an error. */
+        if (strcmp(reason, "no_credentials") == 0) {
+            pass_request(ap);
+            return;
+        }
+
         g.message_error = 1;
         snprintf(g.message, sizeof(g.message), "Failed: %s",
                  reason[0] ? reason : "unknown");
@@ -852,6 +867,47 @@ net_ap_count(void)
     return g.count;
 }
 
+int
+net_current_saved(void)
+{
+    const char *ssid = net_ssid();
+
+    if (!ssid || !ssid[0])
+        return 0;
+    for (int i = 0; i < g.count; i++)
+        if (g.ap[i].saved && strcmp(g.ap[i].ssid, ssid) == 0)
+            return 1;
+    return 0;
+}
+
+void
+net_forget(const char *ssid)
+{
+    if (!ssid || !ssid[0])
+        return;
+
+#ifdef PLAYOS_TRUSTED_IPC
+    {
+        char buf[512];
+
+        if (playos_trusted_forget_network(-1, ssid, buf, sizeof(buf)) == 0 &&
+            !strstr(buf, "ForgetNetworkError")) {
+            g.message_error = 0;
+            snprintf(g.message, sizeof(g.message), "Forgot %.40s", ssid);
+            PLAYOS_LOG_I("shell", "net: forgot '%.40s'", ssid);
+            scan_start();
+        } else {
+            g.message_error = 1;
+            snprintf(g.message, sizeof(g.message), "Could not forget %.40s",
+                     ssid);
+        }
+    }
+#else
+    g.message_error = 1;
+    snprintf(g.message, sizeof(g.message), "Trusted IPC not available");
+#endif
+}
+
 void
 net_ap_get(int i, struct net_ap_view *out)
 {
@@ -864,6 +920,7 @@ net_ap_get(int i, struct net_ap_view *out)
     snprintf(out->ssid, sizeof(out->ssid), "%s", g.ap[i].ssid);
     snprintf(out->security, sizeof(out->security), "%s", g.ap[i].security);
     out->dbm = g.ap[i].dbm;
+    out->saved = g.ap[i].saved;
 }
 
 int
@@ -986,7 +1043,9 @@ net_select(int idx)
 
     const net_ap *ap = &g.ap[idx];
 
-    if (strcmp(ap->security, "open") == 0)
+    /* S48: a saved network reconnects with the stored key — the daemon
+     * substitutes it, so no passphrase prompt. */
+    if (ap->saved || strcmp(ap->security, "open") == 0)
         connect_to(ap, "");
     else
         pass_request(ap);

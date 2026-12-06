@@ -380,10 +380,13 @@ struct net_ap_view {
     char ssid[64];
     char security[16];
     int  dbm;
+    int  saved;             /* S48: stored profile exists */
 };
 
 int  net_ap_count(void);
 void net_ap_get(int i, struct net_ap_view *out);
+int  net_current_saved(void);         /* S48: connected SSID has a stored key */
+void net_forget(const char *ssid);    /* S48: delete a stored profile */
 int  net_cursor(void);
 void net_cursor_set(int i);
 int  net_scanning(void);
