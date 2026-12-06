@@ -406,10 +406,13 @@ shell_clock_is_approximate(void)
             size_t n = fread(buf, 1, sizeof(buf) - 1, f);
             fclose(f);
             buf[n] = '\0';
-            approximate = (strstr(buf, "\"source\":\"floor\"") != NULL ||
-                           strstr(buf, "\"source\":\"manual\"") != NULL);
+            /* Anything init has not verified is approximate — including a
+             * plausible-looking firmware clock, which is exactly the case that
+             * used to show 2025 on a 2026 device. A missing file (older init)
+             * must not be trusted either. */
+            approximate = strstr(buf, "\"synced\":true") == NULL;
         } else {
-            approximate = 0;
+            approximate = 1;
         }
     }
     return approximate;
