@@ -27,6 +27,12 @@
 #include <sys/stat.h>
 
 #include "raylib.h"
+
+static int cmp_double_asc(const void *a, const void *b)
+{
+    double x = *(const double *)a, y = *(const double *)b;
+    return (x > y) - (x < y);
+}
 #include "shell.h"
 #include "playos-v1-client-protocol.h"
 #include "playos/playos_system.h"
@@ -1295,6 +1301,8 @@ main(int argc, char *argv[])
 
     /* ── Main loop ── */
     int    frame_count = 0;
+    double frame_samples[600];
+    int    frame_sample_n = 0;
     struct timespec last_fps_time = s->start_time;
 
     while (s->running && !WindowShouldClose()) {
@@ -1644,14 +1652,31 @@ main(int argc, char *argv[])
         s->elapsed_time = (frame_end.tv_sec - s->start_time.tv_sec) +
                           (frame_end.tv_nsec - s->start_time.tv_nsec) / 1e9;
 
-        /* FPS counter every 5 seconds */
+        if (frame_sample_n < (int)(sizeof(frame_samples) / sizeof(frame_samples[0])))
+            frame_samples[frame_sample_n++] = s->frame_time * 1000.0;
+
+        /* FPS counter every 5 seconds (frame-time percentiles for devd perf) */
         double fps_elapsed = (frame_end.tv_sec - last_fps_time.tv_sec) +
                              (frame_end.tv_nsec - last_fps_time.tv_nsec) / 1e9;
         if (fps_elapsed >= 5.0) {
             double fps = frame_count / fps_elapsed;
-            PLAYOS_LOG_I("shell", "%.1f fps (%d frames, %.1fms/frame)",
-                         fps, frame_count, s->frame_time * 1000.0);
+            double p50 = 0.0, p95 = 0.0, fmax = 0.0;
+            if (frame_sample_n > 0) {
+                double sorted[600];
+                memcpy(sorted, frame_samples, sizeof(double) * (size_t)frame_sample_n);
+                qsort(sorted, (size_t)frame_sample_n, sizeof(double), cmp_double_asc);
+                p50 = sorted[(frame_sample_n - 1) / 2];
+                int i95 = (int)(frame_sample_n * 0.95);
+                if (i95 >= frame_sample_n) i95 = frame_sample_n - 1;
+                p95 = sorted[i95];
+                fmax = sorted[frame_sample_n - 1];
+            }
+            PLAYOS_LOG_I("shell",
+                         "%.1f fps (%d frames, %.1fms/frame p50=%.1f p95=%.1f max=%.1f)",
+                         fps, frame_count, s->frame_time * 1000.0,
+                         p50, p95, fmax);
             frame_count = 0;
+            frame_sample_n = 0;
             last_fps_time = frame_end;
         }
     }
