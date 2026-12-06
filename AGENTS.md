@@ -18,7 +18,7 @@ HOME (Media Bar root — four native category columns)
   ├── Games    ── GAME_DETAIL (detail panel)
   ├── Settings ── SETTINGS (five-tab panel, no tab strip)
   ├── Network  ── link state, AP list, Rescan, Disconnect (live column)
-  └── System   ── update, install, screenshot, restart, power off,
+  └── System   ── update, install, screenshot, sleep, restart, power off,
                   Date & Time (live column)
 
 RECOVERY   ── boot mode (`PLAYOS_RECOVERY=1`), rail-less scene

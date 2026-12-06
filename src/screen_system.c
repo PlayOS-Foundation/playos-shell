@@ -78,21 +78,32 @@ screen_system_activate(struct playos_shell *s, int item)
         PLAYOS_LOG_I("shell", "system: screenshot capture %s",
                      s->screenshot_enabled ? "enabled" : "disabled");
         break;
-    case 5: /* Restart */
+    case 5: /* Sleep (Sprint 47) */
+        /* Same path the in-game overlay uses; init owns the suspend and the
+         * clock re-check that follows it. No confirm: it is recoverable by
+         * pressing the power button, unlike power off. */
+#ifdef PLAYOS_TRUSTED_IPC
+        PLAYOS_LOG_I("shell", "system: sleep requested");
+        (void)playos_trusted_suspend(-1);
+#else
+        shell_set_toast(s, "Suspend unavailable");
+#endif
+        break;
+    case 6: /* Restart */
         s->settings_power_cursor = 2;
         s->power_confirm = true;
         break;
-    case 6: /* Power Off */
+    case 7: /* Power Off */
         s->settings_power_cursor = 0;
         s->power_confirm = true;
         break;
-    case 7: /* About */
+    case 8: /* About */
         shell_switch_screen(s, SCREEN_ABOUT);
         break;
-    case 8: /* Screenshots */
+    case 9: /* Screenshots */
         shell_switch_screen(s, SCREEN_GALLERY);
         break;
-    case 9: /* Date & Time (Sprint 47) */
+    case 10: /* Date & Time (Sprint 47) */
         shell_switch_screen(s, SCREEN_TIME);
         break;
 
