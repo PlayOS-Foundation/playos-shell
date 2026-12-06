@@ -520,6 +520,10 @@ capture_store(struct playos_shell *s, struct shell_settings *st)
     st->screenshot = s->screenshot_enabled;
     st->reduce_motion = s->reduce_motion;
     st->ui_sounds = s->ui_sounds;
+    /* Sprint 47: the offset is not part of the shell's UI state, so it must be
+     * carried over explicitly — otherwise any unrelated settings change (a
+     * theme switch, a favourite) would reset it to the default. */
+    st->time_offset_min = settings_time_offset_min();
     st->favorite_count = s->favorite_count;
     for (int i = 0; i < s->favorite_count && i < SETTINGS_MAX_FAVORITES; i++)
         snprintf(st->favorites[i], SETTINGS_FAVORITE_LEN, "%s",

@@ -1,6 +1,6 @@
 # AGENTS.md — playos-shell
 
-> **Implementation status:** 🟢 Media Bar complete (Sprints 28–29). Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). `screen_home.c` owns the category rail and the Games, Settings, Network and System columns; `media_bar.*` provides the model, focus, geometry and item actions; `media_bar_theme.c/.h` owns the blue/dark palettes with `/data/config/theme` persistence. `SCREEN_SETTINGS` is the five-tab panel (Display, Audio, Power, Input, Appearance); `screen_system.c` owns update/install/screenshot/restart/power actions; Recovery and Installer are restyled rail-less scenes. Direct evdev input for all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure), plus touch on the Media Bar. Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
+> **Implementation status:** 🟢 Media Bar complete (Sprints 28–29). Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). `screen_home.c` owns the category rail and the Games, Settings, Network and System columns; `media_bar.*` provides the model, focus, geometry and item actions; `media_bar_theme.c/.h` owns the blue/dark palettes with `/data/config/theme` persistence. `SCREEN_SETTINGS` is the five-tab panel (Display, Audio, Power, Input, Appearance); `screen_system.c` owns update/install/screenshot/restart/power actions; `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input for all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure), plus touch on the Media Bar. Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
 
 This repository implements the **PlayOS shell** — a controller-first, fullscreen Raylib 6.0 application that runs permanently as a Wayland client (EGL/GLES2 driven by the vendored Raylib PlayOS backend). It is the UI the user sees at boot and between games: the home screen, game library, settings, and system overlay trigger.
 
@@ -18,7 +18,8 @@ HOME (Media Bar root — four native category columns)
   ├── Games    ── GAME_DETAIL (detail panel)
   ├── Settings ── SETTINGS (five-tab panel, no tab strip)
   ├── Network  ── link state, AP list, Rescan, Disconnect (live column)
-  └── System   ── update, install, screenshot, restart, power off (live column)
+  └── System   ── update, install, screenshot, restart, power off,
+                  Date & Time (live column)
 
 RECOVERY   ── boot mode (`PLAYOS_RECOVERY=1`), rail-less scene
 INSTALLER  ── launched from System, rail-less flow
@@ -41,6 +42,7 @@ src/
 ├── screen_game_detail.c← Media Bar detail panel + launch confirm
 ├── screen_settings.c   ← five-tab Settings panel (no tab strip)
 ├── screen_system.c     ← System column actions: update, install, screenshot, restart, power
+├── screen_time.c       ← Date & Time scene (S47): clock status, sync, offset, manual set
 ├── screen_network.c    ← net_* view API used by the Network column and OSK flow
 ├── screen_recovery.c   ← rail-less recovery scene
 ├── screen_installer.c  ← rail-less install flow
