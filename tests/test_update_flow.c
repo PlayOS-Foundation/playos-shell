@@ -169,6 +169,10 @@ test_reason_fallback(void)
                   "Not connected to the internet") == 0);
     assert(strcmp(shell_update_reason_text("game_running"),
                   "Close the running game first") == 0);
+    assert(strcmp(shell_update_reason_text("not_found"),
+                  "Update file not found") == 0);
+    assert(strcmp(shell_update_reason_text("boot_ab_requires_v2"),
+                  "This update needs a newer bundle format") == 0);
     assert(strcmp(shell_update_reason_text("weird_code"), "weird_code") == 0);
     assert(strcmp(shell_update_reason_text(NULL), "Update failed") == 0);
     assert(strcmp(shell_update_reason_text(""), "Update failed") == 0);

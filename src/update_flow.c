@@ -272,9 +272,14 @@ shell_update_reason_text(const char *reason)
         { "bundle_staged",             "An update is already downloaded" },
         { "busy",                      "An update is already running" },
         { "invalid_bundle",            "Update file is invalid" },
+        { "not_found",                 "Update file not found" },
+        { "signature_invalid",         "Update signature is invalid" },
+        { "update_in_progress",        "An update is already running" },
+        { "boot_ab_requires_v2",       "This update needs a newer bundle format" },
         { "game_running",              "Close the running game first" },
         { "internal",                  "Internal error" },
         { "internal_error",            "Internal error" },
+        { "unknown",                   "Update failed" },
     };
 
     if (reason == NULL || reason[0] == '\0')
