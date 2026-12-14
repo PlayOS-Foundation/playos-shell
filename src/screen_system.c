@@ -3,6 +3,8 @@
  *
  * The System items live on the Media Bar root; this module owns their actions
  * and the power/update confirms that used to be part of the Settings System tab.
+ * Sprint 23.4 moved the update flow into a reducer (update_flow.c) so the
+ * check/download/stage/apply transitions are testable off-device.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -19,46 +21,124 @@
 #include <stdio.h>
 #include <string.h>
 
+static bool
+update_in_flight(const struct playos_shell *s)
+{
+    return s->update_flow.phase == SHELL_UPDATE_CHECKING ||
+           s->update_flow.phase == SHELL_UPDATE_DOWNLOADING ||
+           s->update_flow.phase == SHELL_UPDATE_APPLYING;
+}
+
+static void
+system_send_check(struct playos_shell *s)
+{
+#ifdef PLAYOS_TRUSTED_IPC
+    if (playos_trusted_check_update(-1, NULL) != 0) {
+        shell_update_error(&s->update_flow, "internal");
+        shell_set_toast(s, "Update check failed");
+    }
+#else
+    shell_update_error(&s->update_flow, "internal");
+    shell_set_toast(s, "Update check unavailable");
+#endif
+}
+
+static void
+system_check_update(struct playos_shell *s)
+{
+    if (s->update_flow.phase == SHELL_UPDATE_APPLIED) {
+        shell_set_toast(s, "Restart to finish the update");
+        return;
+    }
+    if (update_in_flight(s))
+        return;
+
+    /* Keep the offline/USB bundle usable even when the network is down. */
+    settings_scan_update_bundle(s);
+    shell_update_begin_check(&s->update_flow);
+    system_send_check(s);
+}
+
+static void
+system_begin_download(struct playos_shell *s)
+{
+    if (s->update_flow.version[0] == '\0') {
+        shell_update_error(&s->update_flow, "invalid_bundle");
+        return;
+    }
+
+    shell_update_begin_download(&s->update_flow);
+#ifdef PLAYOS_TRUSTED_IPC
+    if (playos_trusted_start_download(-1, s->update_flow.version) != 0)
+        shell_update_error(&s->update_flow, "internal");
+#else
+    shell_update_error(&s->update_flow, "internal");
+#endif
+}
+
+static void
+system_apply_update(struct playos_shell *s)
+{
+    if (s->update_flow.phase == SHELL_UPDATE_APPLYING)
+        return;
+    if (s->update_flow.phase == SHELL_UPDATE_APPLIED) {
+        shell_set_toast(s, "Already applied - restart to finish");
+        return;
+    }
+
+    if (!s->update_bundle_found || s->update_bundle_path[0] == '\0') {
+        shell_set_toast(s, "No update ready to apply");
+        return;
+    }
+
+    shell_update_begin_apply(&s->update_flow);
+#ifdef PLAYOS_TRUSTED_IPC
+    char reason[64] = {0};
+
+    if (playos_trusted_apply_update_ex(s->update_bundle_path, reason,
+                                       sizeof(reason)) != 0) {
+        char toast[192];
+
+        shell_update_error(&s->update_flow,
+                           reason[0] ? reason : "internal");
+        snprintf(toast, sizeof(toast), "Update failed: %s",
+                 s->update_flow.error);
+        shell_toast_push(s, toast, 5.0);
+    }
+#else
+    shell_update_error(&s->update_flow, "internal");
+#endif
+}
+
+static void
+system_retry_update(struct playos_shell *s)
+{
+    switch (s->update_flow.last_action) {
+    case SHELL_UPDATE_ACTION_DOWNLOAD:
+        system_begin_download(s);
+        break;
+    case SHELL_UPDATE_ACTION_APPLY:
+        system_apply_update(s);
+        break;
+    case SHELL_UPDATE_ACTION_CHECK:
+    default:
+        system_check_update(s);
+        break;
+    }
+}
+
 void
 screen_system_activate(struct playos_shell *s, int item)
 {
     switch (item) {
     case 0: /* Check for Update */
-        s->update_error[0] = '\0';
-        if (settings_scan_update_bundle(s)) {
-            const char *base = strrchr(s->update_bundle_path, '/');
-            base = base ? base + 1 : s->update_bundle_path;
-            char msg[256];
-            snprintf(msg, sizeof(msg), "Update found: %.220s", base);
-            shell_set_toast(s, msg);
-        } else {
-            shell_set_toast(s, "No update found (place .playosb in /data/updates)");
-        }
+        system_check_update(s);
         break;
     case 1: /* Apply Update */
-        s->update_error[0] = '\0';
-        if (!s->update_bundle_found) {
-            shell_set_toast(s, "No bundle selected");
-            break;
-        }
-        s->update_in_progress = true;
-        s->update_ready = false;
-        s->update_percent = 0;
-        snprintf(s->update_step, sizeof(s->update_step), "Applying update...");
-        shell_set_toast(s, "Applying update...");
-#ifdef PLAYOS_TRUSTED_IPC
-        if (playos_trusted_apply_update(s->update_bundle_path) != 0) {
-            s->update_in_progress = false;
-            shell_set_toast(s, "Update failed");
-        }
-#else
-        PLAYOS_LOG_W("shell", "system: apply update requested (no trusted IPC)");
-        s->update_in_progress = false;
-        shell_set_toast(s, "Update failed");
-#endif
+        system_apply_update(s);
         break;
     case 2: /* Restart to Apply */
-        if (s->update_ready)
+        if (s->update_flow.applied)
             s->update_restart_confirm = true;
         else
             shell_set_toast(s, "No update ready to apply");
@@ -110,6 +190,45 @@ screen_system_update_modal(struct playos_shell *s)
         return;
     }
 
+    if (shell_update_modal_visible(&s->update_flow)) {
+        bool confirm = shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH);
+        bool back = shell_input_button_pressed(s, PLAYOS_BUTTON_EAST);
+
+        switch (s->update_flow.phase) {
+        case SHELL_UPDATE_CHECKING:
+            if (back)
+                shell_update_dismiss(&s->update_flow);
+            break;
+        case SHELL_UPDATE_AVAILABLE:
+            if (confirm)
+                system_begin_download(s);
+            else if (back)
+                shell_update_dismiss(&s->update_flow);
+            break;
+        case SHELL_UPDATE_DOWNLOADING:
+            if (back)
+                shell_update_dismiss(&s->update_flow);
+            break;
+        case SHELL_UPDATE_STAGED:
+            if (confirm)
+                system_apply_update(s);
+            else if (back)
+                shell_update_dismiss(&s->update_flow);
+            break;
+        case SHELL_UPDATE_APPLYING:
+            break;
+        case SHELL_UPDATE_ERROR:
+            if (confirm)
+                system_retry_update(s);
+            else if (back)
+                shell_update_dismiss(&s->update_flow);
+            break;
+        default:
+            break;
+        }
+        return;
+    }
+
     if (s->power_confirm) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
 #ifdef PLAYOS_TRUSTED_IPC
@@ -157,6 +276,73 @@ screen_power_activate(struct playos_shell *s, int item)
     }
 }
 
+static void
+update_modal_text(const struct shell_update_flow *f, char *title, size_t tsz,
+                  char *body, size_t bsz, char *footer, size_t fsz)
+{
+    title[0] = '\0';
+    body[0] = '\0';
+    footer[0] = '\0';
+
+    switch (f->phase) {
+    case SHELL_UPDATE_CHECKING:
+        snprintf(title, tsz, "Checking for updates");
+        snprintf(body, bsz, "Contacting the update server...");
+        snprintf(footer, fsz, "B: Hide");
+        break;
+    case SHELL_UPDATE_AVAILABLE:
+        snprintf(title, tsz, "Update available");
+        if (f->size > 0)
+            snprintf(body, bsz, "Version %s  -  %.1f MB",
+                     f->version, (double)f->size / (1024.0 * 1024.0));
+        else
+            snprintf(body, bsz, "Version %s", f->version);
+        snprintf(footer, fsz, "A: Download    B: Cancel");
+        break;
+    case SHELL_UPDATE_DOWNLOADING:
+        snprintf(title, tsz, "Downloading update");
+        snprintf(body, bsz, "%s  %d%%",
+                 f->step[0] ? f->step : "download", f->percent);
+        snprintf(footer, fsz, "B: Hide");
+        break;
+    case SHELL_UPDATE_STAGED:
+        snprintf(title, tsz, "Update ready");
+        if (f->version[0])
+            snprintf(body, bsz, "Version %s is downloaded", f->version);
+        else
+            snprintf(body, bsz, "The update bundle is downloaded");
+        snprintf(footer, fsz, "A: Apply    B: Close");
+        break;
+    case SHELL_UPDATE_APPLYING:
+        snprintf(title, tsz, "Applying update");
+        snprintf(body, bsz, "Writing the inactive slot...");
+        snprintf(footer, fsz, "Please wait");
+        break;
+    case SHELL_UPDATE_ERROR:
+        snprintf(title, tsz, "Update failed");
+        snprintf(body, bsz, "%s", f->error[0] ? f->error : "Update failed");
+        snprintf(footer, fsz, "A: Retry    B: Close");
+        break;
+    default:
+        break;
+    }
+}
+
+static void
+draw_progress_bar(float x, float y, float w, float h, int percent,
+                  const struct media_bar_theme *t)
+{
+    float frac = (float)percent / 100.0f;
+
+    render_draw_rect(x, y, w, h, 1.0f, 1.0f, 1.0f, 0.10f);
+    if (frac <= 0.0f)
+        frac = 0.04f; /* keep the bar visible while the percent is unknown */
+    if (frac > 1.0f)
+        frac = 1.0f;
+    render_draw_rect(x, y, w * frac, h,
+                     t->accent_r, t->accent_g, t->accent_b, 0.95f);
+}
+
 void
 screen_system_draw_modal(struct playos_shell *s)
 {
@@ -166,12 +352,23 @@ screen_system_draw_modal(struct playos_shell *s)
     float base = (float)h / 240.0f * s->dpi_scale;
     const char *title;
     const char *body = "A: Confirm    B: Cancel";
+    char update_title[64] = {0};
+    char update_body[160] = {0};
+    char update_footer[96] = {0};
+    bool update_modal = shell_update_modal_visible(&s->update_flow);
 
-    if (!s->power_confirm && !s->update_restart_confirm)
+    if (!s->power_confirm && !s->update_restart_confirm && !update_modal)
         return;
 
     if (s->update_restart_confirm) {
         title = "Restart to apply update?";
+        body = "A: Confirm    B: Cancel";
+    } else if (update_modal) {
+        update_modal_text(&s->update_flow, update_title, sizeof(update_title),
+                          update_body, sizeof(update_body),
+                          update_footer, sizeof(update_footer));
+        title = update_title;
+        body = update_footer;
     } else if (s->settings_power_cursor == 1) {
         title = "Restart PlayOS?";
     } else {
@@ -181,7 +378,7 @@ screen_system_draw_modal(struct playos_shell *s)
     render_draw_rect(0, 0, (float)w, (float)h,
                      t->bg_r, t->bg_g, t->bg_b, 0.72f);
     float bw = (float)w * 0.52f;
-    float bh = (float)h * 0.24f;
+    float bh = (float)h * (update_modal ? 0.30f : 0.24f);
     float bx = ((float)w - bw) * 0.5f;
     float by = ((float)h - bh) * 0.5f;
     render_draw_rect(bx, by, bw, bh, 0.06f, 0.09f, 0.16f, 0.97f);
@@ -189,6 +386,18 @@ screen_system_draw_modal(struct playos_shell *s)
                      t->accent_r, t->accent_g, t->accent_b, 0.95f);
     render_draw_text_bold(title, bx + base * 3.0f, by + base * 3.0f,
                      base * 0.85f, t->text_r, t->text_g, t->text_b, 1.0f);
+
+    if (update_modal) {
+        render_draw_text(update_body, bx + base * 3.0f, by + base * 10.0f,
+                         base * 0.52f, t->text_r, t->text_g, t->text_b, 1.0f);
+        if (s->update_flow.phase == SHELL_UPDATE_DOWNLOADING ||
+            s->update_flow.phase == SHELL_UPDATE_APPLYING) {
+            draw_progress_bar(bx + base * 3.0f, by + bh * 0.58f,
+                              bw - base * 6.0f, base * 1.4f,
+                              s->update_flow.percent, t);
+        }
+    }
+
     render_draw_text(body, bx + base * 3.0f, by + bh - base * 5.0f,
                      base * 0.48f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }

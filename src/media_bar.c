@@ -218,21 +218,60 @@ item_text(struct playos_shell *s, int category, int idx,
             "Install PlayOS", "Screenshot", "About", "Screenshots",
             "Date & Time"
         };
+        const struct shell_update_flow *f = &s->update_flow;
+
         if (idx < 0 || idx > 7)
             return;
         snprintf(label, labelsz, "%s", names[idx]);
-        if (idx == 0)
-            snprintf(value, valuesz, "%s", s->update_bundle_found ? "found" : "none");
-        else if (idx == 1)
-            snprintf(value, valuesz, "%s", s->update_in_progress ? "applying" :
-                     s->update_error[0] ? s->update_error :
-                     s->update_bundle_found ? "ready" : "--");
-        else if (idx == 2)
-            snprintf(value, valuesz, "%s", s->update_ready ? "ready" : "--");
-        else if (idx == 3)
+        if (idx == 0) {
+            switch (f->phase) {
+            case SHELL_UPDATE_CHECKING:
+                snprintf(value, valuesz, "checking");
+                break;
+            case SHELL_UPDATE_AVAILABLE:
+                snprintf(value, valuesz, "%s", f->version);
+                break;
+            case SHELL_UPDATE_DOWNLOADING:
+                snprintf(value, valuesz, "%d%%", f->percent);
+                break;
+            case SHELL_UPDATE_STAGED:
+                snprintf(value, valuesz, "%s",
+                         f->version[0] ? f->version : "ready");
+                break;
+            case SHELL_UPDATE_APPLYING:
+                snprintf(value, valuesz, "applying");
+                break;
+            case SHELL_UPDATE_APPLIED:
+                snprintf(value, valuesz, "applied");
+                break;
+            case SHELL_UPDATE_ERROR:
+                snprintf(value, valuesz, "%s", f->error);
+                break;
+            case SHELL_UPDATE_IDLE:
+            default:
+                snprintf(value, valuesz, "%s",
+                         s->update_bundle_found ? "found" : "--");
+                break;
+            }
+        } else if (idx == 1) {
+            if (f->phase == SHELL_UPDATE_APPLYING)
+                snprintf(value, valuesz, "applying");
+            else if (f->phase == SHELL_UPDATE_APPLIED)
+                snprintf(value, valuesz, "ready");
+            else if (f->phase == SHELL_UPDATE_STAGED)
+                snprintf(value, valuesz, "ready");
+            else if (f->phase == SHELL_UPDATE_ERROR)
+                snprintf(value, valuesz, "%s", f->error);
+            else
+                snprintf(value, valuesz, "%s",
+                         s->update_bundle_found ? "ready" : "--");
+        } else if (idx == 2) {
+            snprintf(value, valuesz, "%s", f->applied ? "ready" : "--");
+        } else if (idx == 3) {
             snprintf(value, valuesz, "%s", s->install_payload_present ? "USB" : "--");
-        else if (idx == 4)
+        } else if (idx == 4) {
             snprintf(value, valuesz, "%s", s->screenshot_enabled ? "On" : "Off");
+        }
         return;
     }
     if (category == MEDIA_BAR_POWER) {
@@ -486,7 +525,8 @@ media_bar_update(struct playos_shell *s)
     float ax, ay;
     int sx, sy;
 
-    if (s->power_confirm || s->update_restart_confirm) {
+    if (s->power_confirm || s->update_restart_confirm ||
+        shell_update_modal_visible(&s->update_flow)) {
         screen_system_update_modal(s);
         return;
     }
@@ -907,6 +947,7 @@ media_bar_draw(struct playos_shell *s)
 
     draw_category_hint(s, (float)w, (float)h);
 
-    if (s->power_confirm || s->update_restart_confirm)
+    if (s->power_confirm || s->update_restart_confirm ||
+        shell_update_modal_visible(&s->update_flow))
         screen_system_draw_modal(s);
 }

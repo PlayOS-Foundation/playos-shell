@@ -14,6 +14,7 @@
 #include "media_bar.h"
 #include "library_view.h"
 #include "settings.h"
+#include "update_flow.h"
 
 /* S14 P4 tunables */
 #define PLAYOS_INPUT_ACTIVE_S          0.6   /* keep full rate this long after input */
@@ -225,14 +226,10 @@ struct playos_shell {
     double screenshot_flash_until;  /* elapsed_time until toast/thumb hides */
     double screenshot_debounce_until; /* ignore repeat presses until then */
 
-    /* ── Software update (Sprint 11) ── */
+    /* ── Software update (Sprint 11; flow in S23.4) ── */
     char   update_bundle_path[512]; /* selected *.playosb from /data/updates */
     bool   update_bundle_found;     /* a single update bundle was found */
-    bool   update_in_progress;      /* ApplyUpdate accepted; events streaming */
-    bool   update_ready;            /* UpdateComplete received; reboot to apply */
-    int    update_percent;          /* coarse 0..100 progress (IPC gives none) */
-    char   update_step[64];         /* human-readable progress label */
-    char   update_error[64];        /* mapped UpdateError reason */
+    struct shell_update_flow update_flow; /* check/download/stage/apply state */
     char   boot_slot[16];           /* boot.json active slot 'a'/'b' or unknown */
     char   boot_slot_health[16];    /* active slot health, or "unknown" */
     char   boot_slot_version[64];   /* active slot version, or "unknown" */

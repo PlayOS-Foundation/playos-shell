@@ -55,6 +55,15 @@ json_int_field(const char *json, const char *key, int fallback)
     return p ? atoi(p + strlen(pat)) : fallback;
 }
 
+static long long
+json_ll_field(const char *json, const char *key, long long fallback)
+{
+    char pat[32];
+    snprintf(pat, sizeof(pat), "\"%s\":", key);
+    const char *p = strstr(json, pat);
+    return p ? strtoll(p + strlen(pat), NULL, 10) : fallback;
+}
+
 static void
 json_str_field(const char *json, const char *key, char *out, size_t outsz)
 {
@@ -73,6 +82,23 @@ json_str_field(const char *json, const char *key, char *out, size_t outsz)
         n = outsz - 1;
     memcpy(out, p, n);
     out[n] = '\0';
+}
+
+/* /data/updates/<version>.playosb -> <version> (S23.4 offline offer). */
+static void
+bundle_version_from_path(const char *path, char *out, size_t outsz)
+{
+    const char *base = strrchr(path, '/');
+    size_t len;
+
+    base = base ? base + 1 : path;
+    len = strlen(base);
+    if (len > 8 && strcmp(base + len - 8, ".playosb") == 0)
+        len -= 8;
+    if (len >= outsz)
+        len = outsz - 1;
+    memcpy(out, base, len);
+    out[len] = '\0';
 }
 
 
@@ -1225,6 +1251,7 @@ main(int argc, char *argv[])
     memset(&shell_state, 0, sizeof(shell_state));
     struct playos_shell *s = &shell_state;
     s->settings_pending_tab = -1;
+    shell_update_flow_init(&s->update_flow);
     g_shell = s;
 
     clock_gettime(CLOCK_MONOTONIC, &s->start_time);
@@ -1538,55 +1565,85 @@ main(int argc, char *argv[])
                                  "Install failed");
                     PLAYOS_LOG_W("shell", "install error: %s", s->install_error);
                 }
+                else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_CHECK_RESULT) == 0) {
+                    char status[32] = {0};
+                    char version[64] = {0};
+                    char reason[64] = {0};
+                    long long size = 0;
+
+                    json_str_field(ev_json, "status", status, sizeof(status));
+                    json_str_field(ev_json, "version", version, sizeof(version));
+                    json_str_field(ev_json, "reason", reason, sizeof(reason));
+                    size = json_ll_field(ev_json, "size", 0);
+
+                    if (strcmp(status, "error") == 0 &&
+                        strcmp(reason, "no_network") == 0 &&
+                        s->update_bundle_found) {
+                        /* Offline bundle first: keep the USB offer usable. */
+                        char local_version[64] = {0};
+                        bundle_version_from_path(s->update_bundle_path,
+                                                 local_version,
+                                                 sizeof(local_version));
+                        shell_update_check_result(&s->update_flow, "staged",
+                                                  local_version, 0, NULL);
+                    } else {
+                        shell_update_check_result(&s->update_flow, status,
+                                                  version, size, reason);
+                        if (strcmp(status, "up_to_date") == 0) {
+                            shell_set_toast(s, "PlayOS is up to date");
+                        } else if (strcmp(status, "update_available") == 0) {
+                            /* A newer release invalidates an older local
+                             * bundle; the user must download this one. */
+                            s->update_bundle_found = false;
+                            s->update_bundle_path[0] = '\0';
+                            shell_set_toast(s, "Update available");
+                        } else if (strcmp(status, "staged") == 0) {
+                            settings_scan_update_bundle(s);
+                            shell_set_toast(s, "Update already downloaded");
+                        }
+                    }
+                    PLAYOS_LOG_I("shell", "update check: %s %s", status, reason);
+                }
                 else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_PROGRESS) == 0) {
-                    /* playos-init streams this as a bare type string; the
-                     * numeric percent / stage live in json_raw which
-                     * playos_trusted_shell_poll() discards, so there is no
-                     * number to display — keep the gauge at 0%. */
-                    s->update_in_progress = true;
-                    s->update_ready = false;
-                    snprintf(s->update_step, sizeof(s->update_step),
-                             "Applying update...");
-                    PLAYOS_LOG_I("shell", "async: update in progress");
+                    char step[32] = {0};
+                    json_str_field(ev_json, "step", step, sizeof(step));
+                    shell_update_progress(&s->update_flow, step,
+                                          json_int_field(ev_json,
+                                                         "percent", -1));
+                }
+                else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_DOWNLOAD_COMPLETE) == 0) {
+                    char path[512] = {0};
+                    char version[64] = {0};
+                    long long size = 0;
+
+                    json_str_field(ev_json, "path", path, sizeof(path));
+                    json_str_field(ev_json, "version", version, sizeof(version));
+                    size = json_ll_field(ev_json, "size", 0);
+                    if (strncmp(path, "/data/updates/", 14) == 0) {
+                        snprintf(s->update_bundle_path,
+                                 sizeof(s->update_bundle_path), "%s", path);
+                        s->update_bundle_found = true;
+                    }
+                    shell_update_download_complete(&s->update_flow,
+                                                   version, size);
+                    shell_set_toast(s, "Update downloaded - ready to apply");
+                    PLAYOS_LOG_I("shell", "update downloaded: %s", path);
                 }
                 else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_COMPLETE) == 0) {
-                    s->update_in_progress = false;
-                    s->update_ready = true;
-                    s->update_percent = 100;
-                    s->update_error[0] = '\0';
-                    snprintf(s->update_step, sizeof(s->update_step),
-                             "Update ready");
+                    shell_update_apply_complete(&s->update_flow);
                     shell_refresh_boot_slot(s);
                     shell_set_toast(s, "Update ready - restart to apply");
-                    PLAYOS_LOG_I("shell", "async: update complete — ready to apply");
+                    PLAYOS_LOG_I("shell", "async: update applied");
                 }
                 else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_ERROR) == 0) {
-                    char reason[32] = {0};
+                    char reason[64] = {0};
+                    char toast[192];
+
                     json_str_field(ev_json, "reason", reason, sizeof(reason));
-
-                    const char *why = "Update failed";
-                    if (strcmp(reason, "not_found") == 0)
-                        why = "Update file disappeared";
-                    else if (strcmp(reason, "invalid_bundle") == 0)
-                        why = "Update file is invalid";
-                    else if (strcmp(reason, "signature_invalid") == 0)
-                        why = "Signature check failed";
-                    else if (strcmp(reason, "update_in_progress") == 0)
-                        why = "An update is already running";
-                    else if (strcmp(reason, "game_running") == 0)
-                        why = "Close the running game first";
-                    else if (strcmp(reason, "internal_error") == 0)
-                        why = "Internal error";
-
-                    snprintf(s->update_error, sizeof(s->update_error),
-                             "%s", why);
-                    s->update_in_progress = false;
-                    s->update_ready = false;
-                    s->update_percent = 0;
-                    snprintf(s->update_step, sizeof(s->update_step),
-                             "Update failed");
-                    char toast[96];
-                    snprintf(toast, sizeof(toast), "Update failed: %s", why);
+                    shell_update_error(&s->update_flow,
+                                       reason[0] ? reason : "internal");
+                    snprintf(toast, sizeof(toast), "Update failed: %.150s",
+                             s->update_flow.error);
                     shell_toast_push(s, toast, 5.0);
                     PLAYOS_LOG_W("shell", "async: update error (%s)",
                                  reason[0] ? reason : "unknown");
@@ -1639,7 +1696,7 @@ main(int argc, char *argv[])
                 s->elapsed_time < s->screen_change_until ||
                 s->elapsed_time < s->toast_until ||
                 s->elapsed_time < s->screenshot_flash_until ||
-                s->update_in_progress ||
+                shell_update_busy(&s->update_flow) ||
                 s->power_confirm ||
                 s->update_restart_confirm ||
                 s->recovery_confirm ||

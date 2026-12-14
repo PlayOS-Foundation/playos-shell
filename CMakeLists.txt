@@ -152,6 +152,7 @@ set(SHELL_SOURCES
     src/screen_game_detail.c
     src/screen_settings.c
     src/screen_system.c
+    src/update_flow.c
     src/screen_about.c
     src/screen_time.c
     src/timezone.c
@@ -281,9 +282,18 @@ if(BUILD_TESTS)
     target_include_directories(test_gallery PRIVATE src)
     add_test(NAME gallery COMMAND test_gallery)
 
+    # Sprint 23.4: pure update-flow reducer, no raylib or IPC
+    add_executable(test_update_flow
+        tests/test_update_flow.c
+        src/update_flow.c)
+    target_include_directories(test_update_flow PRIVATE src)
+    target_compile_options(test_update_flow PRIVATE -Wall -Wextra)
+    add_test(NAME update_flow COMMAND test_update_flow)
+
     # Tests must actually assert: the Release flags carry -DNDEBUG, which turns
     # every assert() into a no-op and made the whole suite vacuous (S49).
-    foreach(t test_library_view test_theme test_timezone test_settings test_gallery)
+    foreach(t test_library_view test_theme test_timezone test_settings test_gallery
+              test_update_flow)
         target_compile_options(${t} PRIVATE -UNDEBUG)
     endforeach()
 endif()
