@@ -1,6 +1,6 @@
 # AGENTS.md — playos-shell
 
-> **Implementation status:** 🟢 Media Bar complete (Sprints 28–29). Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). `screen_home.c` owns the category rail and the Games, Settings, Network, System and Power columns; `media_bar.*` provides the model, focus, geometry and item actions; `media_bar_theme.c/.h` owns the blue/dark palettes with `/data/config/theme` persistence. `SCREEN_SETTINGS` is the five-tab panel (Display, Audio, Power, Input, Appearance); `screen_system.c` owns update/install/screenshot/about/time actions and `screen_power_activate()` owns sleep/restart/power-off; `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input for all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure), plus touch on the Media Bar. Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
+> **Implementation status:** 🟢 Media Bar complete (Sprints 28–29). Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). `screen_home.c` owns the category rail and the Games, Settings, Network, System and Power columns; `media_bar.*` provides the model, focus, geometry and item actions; `media_bar_theme.c/.h` owns the blue/dark palettes with `/data/config/theme` persistence. `SCREEN_SETTINGS` is the five-tab panel (Display, Audio, Power, Input, Appearance); `screen_system.c` owns update/install/screenshot/about/time actions and `screen_power_activate()` owns sleep/restart/power-off; the internet update flow (check → download → stage → apply) is a pure reducer in `update_flow.c` with host tests (S23.4); `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input for all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure), plus touch on the Media Bar. Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
 
 This repository implements the **PlayOS shell** — a controller-first, fullscreen Raylib 6.0 application that runs permanently as a Wayland client (EGL/GLES2 driven by the vendored Raylib PlayOS backend). It is the UI the user sees at boot and between games: the home screen, game library, settings, and system overlay trigger.
 
@@ -148,11 +148,27 @@ PLAYOS_DEBUG_SCREEN=system ./build/playos-shell
 - Do not add a web browser, terminal emulator, or any non-gaming UI surface.
 - Do not add mouse/touchscreen handling for production — controller only.
 
-## Trusted IPC (Sprint 5)
+## Trusted IPC (Sprint 5, extended S23.4)
 
 The shell links against `playos-runtime`'s `trusted_control.h` (guarded by `PLAYOS_TRUSTED_IPC` preprocessor define). This provides:
 - `playos_trusted_connect()` / `playos_trusted_disconnect()` — connection lifecycle
-- `playos_trusted_shell_ready(int fd)` — fire-and-forget ShellReady notification (notifies init the shell is running)
+- `playos_trusted_register_shell()` — opens the persistent listener; init streams async
+  `Game*`, `Install*` and `Update*` events to it. Poll with
+  `playos_trusted_shell_poll_json()`, which returns the event type and its JSON body.
 - `playos_trusted_launch_game()`, `playos_trusted_terminate_game()`, `playos_trusted_shutdown()`, `playos_trusted_reboot()`, `playos_trusted_start_installer()` — trusted operations (S13.7 adds the runtime installer handoff)
+- `playos_trusted_check_update(-1, NULL)`, `playos_trusted_start_download(-1, version)`, `playos_trusted_apply_update_ex(path, reason, len)` — internet updates (S23.3/23.4). Check takes no URL: init resolves `/data/config/update-url` or the channel default.
 
-The ShellReady message is sent once during startup, after EGL init and Wayland registration, using a temporary connection (connect → send → close). No response is expected.
+## System Update Flow (S23.4)
+
+- `src/update_flow.c` is a pure reducer (no raylib/IPC): idle → checking → available →
+  downloading → staged → applying → applied, plus error. It owns stale-offer clearing, Retry
+  (`last_action`) and the reason-to-sentence table. Keep UI logic out of it; extend the reducer
+  and `tests/test_update_flow.c` together.
+- `src/screen_system.c` sends the IPC calls and owns the modal (A/B per phase);
+  `src/media_bar.c` renders the three row values from the flow; `src/main.c` parses
+  `UpdateCheckResult`, `UpdateProgress`, `DownloadComplete`, `UpdateComplete`, `UpdateError`.
+- A local `/data/updates` bundle is always scanned first, so the offline/USB path survives a
+  failed or absent network. A successful online `update_available` clears the old local offer;
+  a `staged` result rescans.
+- Apply while a game runs is refused by init; `_ex()` surfaces `game_running` as a sentence.
+  Do not add a second apply path.
