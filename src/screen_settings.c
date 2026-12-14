@@ -14,6 +14,7 @@
 
 #include "playos/playos_audio.h"
 #include "playos/playos_display.h"
+#include "playos/playos_power.h"
 #include "playos/playos_system.h"
 #include "playos/playos_logging.h"
 
@@ -321,6 +322,42 @@ screen_settings_update(struct playos_shell *s)
             (void)settings_write_hdmi_mode(s->hdmi_mode);
             settings_mark_dirty(s);
         }
+    } else if (s->settings_tab == TAB_POWER) {
+        if (!s->power_info_valid &&
+            playos_power_get_info(&s->power_info) == 0)
+            s->power_info_valid = true;
+
+        bool left = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT);
+        bool right = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT);
+        bool south = shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH);
+
+        if (left || right || south) {
+            static const PlayOSPerfProfile order[3] = {
+                PLAYOS_PERF_BALANCED,
+                PLAYOS_PERF_PERFORMANCE,
+                PLAYOS_PERF_POWER_SAVE
+            };
+            int idx = 0;
+
+            for (int i = 0; i < 3; i++)
+                if (order[i] == s->power_info.active_profile)
+                    idx = i;
+
+            idx = (idx + ((left && !right) ? 2 : 1)) % 3;
+            PlayOSPerfProfile next = order[idx];
+
+            if (playos_power_request_profile(next) == 0) {
+                s->power_info.active_profile = next;
+                s->power_info_valid = true;
+                settings_mark_dirty(s);
+                PLAYOS_LOG_I("shell", "performance profile -> %s",
+                             next == PLAYOS_PERF_PERFORMANCE ? "Performance" :
+                             next == PLAYOS_PERF_POWER_SAVE ? "Power Save" :
+                             "Balanced");
+            } else {
+                PLAYOS_LOG_W("shell", "performance profile change denied");
+            }
+        }
     } else if (s->settings_tab == TAB_APPEARANCE) {
         static const char *const palettes[5] = {
             "blue", "dark", "high-contrast", "oled", "midnight"
@@ -534,7 +571,16 @@ draw_power_tab(struct playos_shell *s)
     draw_info(s, "Battery", s->power_info.battery_percent >= 0 ? batt : "--",
               x, &y, base * 0.58f);
     draw_info(s, "Temperatures", temp, x, &y, base * 0.58f);
-    draw_info(s, "Performance", prof, x, &y, base * 0.58f);
+    draw_display_row(s, "Performance", prof, x, y, base * 0.58f, true);
+    y += base * 0.58f * 7.0f;
+
+    render_draw_text("Left/Right or A: change performance",
+                     x, y, base * 0.46f,
+                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
+    if (s->power_info.thermal_state >= PLAYOS_THERMAL_HOT)
+        render_draw_text("Thermal limit: performance may be refused",
+                         x, y + base * 3.2f, base * 0.46f,
+                         t->accent_r, t->accent_g, t->accent_b, 0.9f);
     render_draw_text("B: Back", x, (float)h * 0.86f, base * 0.48f,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }

@@ -1501,8 +1501,13 @@ main(int argc, char *argv[])
                 }
                 else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_PERF_PROFILE_CHANGED) == 0) {
                     PLAYOS_LOG_I("shell", "async: performance profile changed");
+                    s->power_info.active_profile =
+                        (PlayOSPerfProfile)json_int_field(
+                            ev_json, "profile", s->power_info.active_profile);
+                    s->power_info_valid = true;
                     s->last_status_refresh.tv_sec = 0;
                     s->last_status_refresh.tv_nsec = 0;
+                    settings_mark_dirty(s);
                 }
                 else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_INSTALL_PROGRESS) == 0) {
                     /* S14.5-T4: the worker's progress, relayed by init. */

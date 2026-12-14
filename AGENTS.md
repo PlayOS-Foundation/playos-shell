@@ -85,7 +85,8 @@ Rail focus is size/alpha only: do not draw a square plate or box behind the acti
 
 ## Settings and UI Feedback (Sprint 32)
 
-- Persisted options are one small file each under `/data/config/`: `theme`, `status-bar`, `reduce-motion`, `ui-sounds` (S37 will consolidate them into `settings.json`).
+- Persisted options live in the versioned `/data/config/settings.json` store (S37); the legacy `theme`, `status-bar`, `reduce-motion` and `ui-sounds` files are migrated on first load.
+- **Power → Performance** is adjustable with D-pad Left/Right or A (Balanced → Performance → Power Save). It calls `playos_power_request_profile()`; the shell applies the `PerfProfileChanged` event immediately and shows the active profile in the status bar. Battery and temperatures stay read-only.
 - Appearance (Settings tab) edits them with the controller: Up/Down selects a row, Left/Right or A changes it.
 - UI sounds synthesise four tones at runtime (`shell_make_tone`): move 880 Hz, confirm 1320 Hz, back 660 Hz, error 220 Hz, each with a 2 ms attack/release and a −16..−20 dBFS peak. They play through Raylib's audio device, which is **closed before a game starts** and re-acquired afterwards (ADR-0007). Do not add a second playback path.
 - Reduce motion disables easing and the focus scale while keeping focus alpha and glow.

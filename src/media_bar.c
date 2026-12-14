@@ -169,7 +169,12 @@ item_text(struct playos_shell *s, int category, int idx,
         } else if (idx == 1) {
             snprintf(value, valuesz, "ALSA");
         } else if (idx == 2) {
-            snprintf(value, valuesz, "Profile %d", s->power_info.active_profile);
+            const char *pname = "Balanced";
+            if (s->power_info.active_profile == PLAYOS_PERF_PERFORMANCE)
+                pname = "Performance";
+            else if (s->power_info.active_profile == PLAYOS_PERF_POWER_SAVE)
+                pname = "Power Save";
+            snprintf(value, valuesz, "%s", pname);
         } else if (idx == 3) {
             snprintf(value, valuesz, "Diagnostic");
         } else {
