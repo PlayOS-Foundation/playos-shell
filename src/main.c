@@ -572,6 +572,10 @@ shell_status_bar_draw(struct playos_shell *s)
         char profile_text[80];
         snprintf(profile_text, sizeof(profile_text), "%s", profile);
 
+        char user_text[80] = {0};
+        if (s->profile_signed_in && s->profile_name[0])
+            snprintf(user_text, sizeof(user_text), "%s", s->profile_name);
+
         const char *st = net_state();
         const char *ssid = net_ssid();
         char wifi[80] = {0};
@@ -604,29 +608,50 @@ shell_status_bar_draw(struct playos_shell *s)
         float w_temp  = temp[0] ? render_text_width(temp, scale) + gap : 0.0f;
         float w_wifi  = wifi[0] ? render_text_width(wifi, scale) + gap : 0.0f;
         float w_prof  = render_text_width(profile_text, scale) + gap;
+        float w_user  = user_text[0]
+            ? render_text_width(user_text, scale) + gap + scale * 7.0f : 0.0f;
 
         int use_clock = have_clock;
         float w_clock = w_stamp;
-        if (w_clock + w_temp + w_wifi + w_prof > avail) {
+        if (w_clock + w_temp + w_wifi + w_prof + w_user > avail) {
             w_clock = w_time;
-            if (w_clock + w_temp + w_wifi + w_prof > avail) {
+            if (w_clock + w_temp + w_wifi + w_prof + w_user > avail) {
                 use_clock = 0;
                 w_clock = 0.0f;
             }
         }
         int use_wifi = wifi[0] != '\0';
-        if (w_clock + w_temp + w_wifi + w_prof > avail)
+        if (w_clock + w_temp + w_wifi + w_prof + w_user > avail)
             use_wifi = 0;
         int use_temp = temp[0] != '\0';
-        if (w_clock + (use_wifi ? w_wifi : 0.0f) + w_temp + w_prof > avail)
+        if (w_clock + (use_wifi ? w_wifi : 0.0f) + w_temp + w_prof +
+            w_user > avail)
             use_temp = 0;
         int use_prof = 1;
         if (w_clock + (use_wifi ? w_wifi : 0.0f) +
-            (use_temp ? w_temp : 0.0f) + w_prof > avail)
+            (use_temp ? w_temp : 0.0f) + w_prof + w_user > avail)
             use_prof = 0;
+        int use_user = user_text[0] != '\0';
+        if (w_clock + (use_wifi ? w_wifi : 0.0f) +
+            (use_temp ? w_temp : 0.0f) +
+            (use_prof ? w_prof : 0.0f) + w_user > avail)
+            use_user = 0;
 
-        /* Draw right-to-left in the visual order: profile, Wi-Fi, temps, clock. */
+        /* Draw right-to-left in the visual order: user, profile, Wi-Fi,
+         * temps, clock. */
         float right = right_x;
+        if (use_user) {
+            float ur, ug, ub;
+            shell_profile_color_rgb(s->profile_color, &ur, &ug, &ub);
+            float chip = scale * 5.0f;
+            float tx = right - render_text_width(user_text, scale);
+            render_draw_rect(tx - chip - gap * 0.5f,
+                             text_y + (scale * 8.0f - chip) * 0.5f,
+                             chip, chip, ur, ug, ub, 1.0f);
+            render_draw_text(user_text, tx, text_y, scale,
+                             ur, ug, ub, 1.0f);
+            right -= w_user;
+        }
         if (use_prof) {
             render_draw_text(profile_text, right - render_text_width(profile_text, scale),
                              text_y, scale, 0.6f, 0.6f, 0.7f, 1.0f);
@@ -658,13 +683,16 @@ shell_status_bar_draw(struct playos_shell *s)
 static void
 shell_take_screenshot(struct playos_shell *s)
 {
-    mkdir("/data/screenshots", 0755);   /* best-effort; /data persists on USB */
-
+    char dir[360];
+    char path[440];
     struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
 
-    char path[256];
-    snprintf(path, sizeof(path), "/data/screenshots/playos-%ld.%03ld.png",
+    if (shell_profile_subdir(s, "screenshots", dir, sizeof(dir)) != 0)
+        snprintf(dir, sizeof(dir), "/data/screenshots");
+    mkdir(dir, 0755);   /* best-effort; /data persists on USB */
+
+    clock_gettime(CLOCK_REALTIME, &ts);
+    snprintf(path, sizeof(path), "%s/playos-%ld.%03ld.png", dir,
              (long)ts.tv_sec, (long)(ts.tv_nsec / 1000000));
 
     if (shell_capture_output(path)) {
@@ -1096,6 +1124,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_GALLERY:     screen_gallery_enter(s);     break;
     case SCREEN_RECOVERY:    screen_recovery_enter(s);    break;
     case SCREEN_INSTALLER:   screen_installer_enter(s);   break;
+    case SCREEN_USERS:       screen_users_enter(s);       break;
     }
 }
 
@@ -1175,8 +1204,15 @@ shell_debug_screen_override(struct playos_shell *s)
     if (!wanted || !wanted[0])
         return;
 
-    if (strcmp(wanted, "home") == 0)
+    if (strcmp(wanted, "home") == 0) {
+        shell_switch_screen(s, SCREEN_HOME);
         return;
+    }
+    if (strcmp(wanted, "users") == 0) {
+        s->users_from_switch = 0;
+        shell_switch_screen(s, SCREEN_USERS);
+        return;
+    }
 
     if (strcmp(wanted, "network") == 0 ||
         strcmp(wanted, "system") == 0) {
@@ -1356,11 +1392,13 @@ main(int argc, char *argv[])
                      "running without trusted status");
     }
 
-    /* ── Enter initial screen (home, or recovery when requested) ── */
-    if (s->recovery_mode)
+    /* ── Enter initial screen (user picker, or recovery when requested) ── */
+    if (s->recovery_mode) {
         shell_switch_screen(s, SCREEN_RECOVERY);
-    else
-        shell_switch_screen(s, SCREEN_HOME);
+    } else {
+        s->users_from_switch = 0;
+        shell_switch_screen(s, SCREEN_USERS);
+    }
 
     shell_debug_screen_override(s);
 
@@ -1675,6 +1713,7 @@ main(int argc, char *argv[])
             case SCREEN_GALLERY:     screen_gallery_update(s);     break;
             case SCREEN_RECOVERY:    screen_recovery_update(s);    break;
             case SCREEN_INSTALLER:   screen_installer_update(s);   break;
+            case SCREEN_USERS:       screen_users_update(s);       break;
             }
         }
 
@@ -1704,6 +1743,7 @@ main(int argc, char *argv[])
                 s->installer_confirm ||
                 s->installer_hold_start > 0.0 ||
                 media_bar_busy(s) ||
+                screen_users_busy(s) ||
                 /* Diagnostics that must update live (stick/trigger readouts) */
                 (s->current_screen == SCREEN_SETTINGS &&
                  screen_settings_wants_full_rate(s));
@@ -1730,6 +1770,7 @@ main(int argc, char *argv[])
                 case SCREEN_GALLERY:     screen_gallery_draw(s);     break;
                 case SCREEN_RECOVERY:    screen_recovery_draw(s);    break;
                 case SCREEN_INSTALLER:   screen_installer_draw(s);     break;
+                case SCREEN_USERS:       screen_users_draw(s);       break;
                 }
                 net_link_tick();
                 if (s->status_bar_mode != SHELL_STATUS_BAR_OFF)

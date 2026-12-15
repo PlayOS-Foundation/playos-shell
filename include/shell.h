@@ -8,6 +8,7 @@
 #define PLAYOS_SHELL_H
 
 #include <stdbool.h>
+#include <stdio.h>
 #include <time.h>
 
 #include "playos/playos_input.h"
@@ -37,6 +38,7 @@ enum playos_screen {
     SCREEN_GALLERY,       /* S38: screenshot gallery */
     SCREEN_RECOVERY,
     SCREEN_INSTALLER,     /* S14-T10: app-style install front-end */
+    SCREEN_USERS,         /* S21: local user picker ("Who's using this console?") */
 };
 
 /* S33: persisted status-bar styles. */
@@ -81,6 +83,13 @@ struct playos_shell {
     /* ── Home menu cursor / Media Bar (Sprint 28) ── */
     int    home_cursor;           /* legacy home cursor, unused by the rail */
     struct media_bar_state media_bar;
+
+    /* ── Local user profile (Sprint 21) ── */
+    char   profile_id[33];        /* active signed-in profile id ("default", "uN", "guest") */
+    char   profile_name[65];      /* display name for the status bar / UI */
+    char   profile_color[16];     /* palette id */
+    bool   profile_signed_in;     /* false while on the boot/switch picker */
+    int    users_from_switch;     /* picker opened from System → Switch User */
 
     /* ── Input (evdev — trusted, keeps SYSTEM/QUICK_MENU) ── */
     int  evdev_fd;             /* Main gamepad node (face buttons, sticks) */
@@ -422,6 +431,26 @@ void recovery_rollback(struct playos_shell *s);
 void screen_installer_enter(struct playos_shell *s);
 void screen_installer_update(struct playos_shell *s);
 void screen_installer_draw(struct playos_shell *s);
+
+/* S21: local user selection, Add User, Manage and Switch User. */
+void screen_users_enter(struct playos_shell *s);
+void screen_users_update(struct playos_shell *s);
+void screen_users_draw(struct playos_shell *s);
+bool screen_users_busy(const struct playos_shell *s);
+void shell_profile_color_rgb(const char *color, float *r, float *g, float *b);
+
+/* S21: build /data/profiles/<active-or-default>/<sub> (no trailing slash). */
+static inline int
+shell_profile_subdir(const struct playos_shell *s, const char *sub,
+                     char *out, size_t outsz)
+{
+    const char *pid = (s && s->profile_id[0]) ? s->profile_id : "default";
+    int n;
+    if (!out || outsz == 0)
+        return -1;
+    n = snprintf(out, outsz, "/data/profiles/%s/%s", pid, sub ? sub : "");
+    return (n > 0 && (size_t)n < outsz) ? 0 : -1;
+}
 
 /* Installer hold-to-confirm action, shared with the Media Bar installer view. */
 void installer_confirm_start(struct playos_shell *s);

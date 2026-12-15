@@ -19,9 +19,10 @@
 #include <string.h>
 #include <unistd.h>
 
-#define GALLERY_DIR      "/data/screenshots"
 #define GALLERY_MAX      512
 #define GALLERY_PER_PAGE 6
+
+static char g_gallery_dir[360] = "/data/screenshots";
 
 static struct {
     struct gallery_entry entries[GALLERY_MAX];
@@ -43,7 +44,7 @@ static struct {
 static void
 gallery_path(const char *name, char *out, size_t out_sz)
 {
-    snprintf(out, out_sz, "%s/%s", GALLERY_DIR, name);
+    snprintf(out, out_sz, "%s/%s", g_gallery_dir, name);
 }
 
 static void
@@ -107,7 +108,7 @@ load_full(int index)
 static void
 rescan(void)
 {
-    g.count = gallery_scan(GALLERY_DIR, g.entries, GALLERY_MAX, &g.truncated);
+    g.count = gallery_scan(g_gallery_dir, g.entries, GALLERY_MAX, &g.truncated);
     if (g.count < 0)
         g.count = 0;
     g.cursor = gallery_clamp(g.cursor, g.count);
@@ -119,7 +120,9 @@ rescan(void)
 void
 screen_gallery_enter(struct playos_shell *s)
 {
-    (void)s;
+    if (shell_profile_subdir(s, "screenshots", g_gallery_dir,
+                             sizeof(g_gallery_dir)) != 0)
+        snprintf(g_gallery_dir, sizeof(g_gallery_dir), "/data/screenshots");
 
     unload_thumbs();
     unload_full();

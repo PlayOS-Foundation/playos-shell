@@ -1,5 +1,9 @@
 /**
- * settings.h — versioned shell settings store (Sprint 37)
+ * settings.h — versioned shell settings store (Sprint 37, split in Sprint 21)
+ *
+ * System settings live in /data/config/settings.json (time zone, HDMI output).
+ * Per-user settings live in /data/profiles/<profile-id>/settings/settings.json
+ * (theme, accent, status bar, screenshot, reduce motion, UI sounds, favorites).
  *
  * SPDX-License-Identifier: MIT
  */
@@ -29,6 +33,13 @@ struct shell_settings {
 struct playos_shell;
 
 void settings_init(const char *dir);          /* production: "/data/config" */
+/* Sprint 21: select the active profile store. Call after flushing the old
+ * profile; then settings_load()/settings_apply() applies the new profile. */
+int  settings_set_profile(const char *profile_id);
+const char *settings_profile_id(void);
+/* Test/diagnostics seam: where profile dirs live (production "/data/profiles"). */
+void settings_set_profiles_root(const char *root);
+
 void settings_load(struct playos_shell *s);   /* migrate if needed, then apply */
 void settings_apply(struct playos_shell *s);
 void settings_mark_dirty(struct playos_shell *s);
@@ -46,6 +57,7 @@ int  settings_write_hdmi_mode(const char *mode);
 
 /* Test/diagnostics helpers. */
 const char *settings_path(void);
+const char *settings_profile_path(void);
 bool settings_is_dirty(void);
 
 #endif /* PLAYOS_SETTINGS_H */

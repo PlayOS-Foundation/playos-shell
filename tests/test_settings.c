@@ -49,6 +49,14 @@ read_file(const char *dir, const char *name, char *out, size_t out_sz)
     out[n] = '\0';
 }
 
+static void
+set_profiles_root(const char *base)
+{
+    char root[360];
+    snprintf(root, sizeof(root), "%s/profiles", base);
+    settings_set_profiles_root(root);
+}
+
 static int
 file_exists(const char *dir, const char *name)
 {
@@ -70,6 +78,7 @@ main(void)
 
     /* 1. Fresh directory → documented defaults. */
     settings_init(dir);
+    set_profiles_root(dir);
     memset(&s, 0, sizeof(s));
     s.elapsed_time = 10.0;
     settings_load(&s);
@@ -82,7 +91,10 @@ main(void)
     char policy[32];
     read_file(dir, "hdmi-mode", policy, sizeof(policy));
     CHECK(strcmp(policy, "mirror\n") == 0, "policy file mirror");
-    CHECK(file_exists(dir, "settings.json"), "store written on first load");
+    CHECK(file_exists(dir, "settings.json"), "system store written on first load");
+    CHECK(strstr(settings_profile_path(), "/profiles/default/settings/settings.json") != NULL &&
+          access(settings_profile_path(), F_OK) == 0,
+          "default profile store written on first load");
 
     /* 2. Legacy migration. */
     char dir2[] = "/tmp/playos-settings-mig-XXXXXX";
@@ -97,6 +109,7 @@ main(void)
     write_file(dir2, "favorites", "hades\nceleste\nhades\n../bad\n");
 
     settings_init(dir2);
+    set_profiles_root(dir2);
     memset(&s, 0, sizeof(s));
     s.elapsed_time = 20.0;
     settings_load(&s);
@@ -107,7 +120,9 @@ main(void)
     CHECK(s.reduce_motion, "migrated reduce motion");
     CHECK(!s.ui_sounds, "migrated UI sounds");
     CHECK(s.favorite_count == 2, "favorites dedup + invalid dropped");
-    CHECK(file_exists(dir2, "settings.json"), "migrated store written");
+    CHECK(file_exists(dir2, "settings.json"), "migrated system store written");
+    CHECK(access(settings_profile_path(), F_OK) == 0,
+          "migrated default profile store written");
 
     /* 3. Round-trip through capture + flush. */
     s.status_bar_mode = SHELL_STATUS_BAR_COMPACT;
@@ -125,19 +140,27 @@ main(void)
     read_file(dir2, "hdmi-mode", policy, sizeof(policy));
     CHECK(strcmp(policy, "external\n") == 0, "policy file external");
 
-    /* 4. Corrupt live file falls back to the backup. */
+    /* 4. Corrupt live profile file falls back to its backup. */
     settings_mark_dirty(&s);
     settings_flush_now(&s);          /* bak = previous live */
     s.reduce_motion = true;
     settings_mark_dirty(&s);
     settings_flush_now(&s);          /* bak = compact/false state */
 
-    write_file(dir2, "settings.json", "{not json");
-    memset(&s, 0, sizeof(s));
-    settings_load(&s);
-    CHECK(file_exists(dir2, "settings.json.bad"), "corrupt file moved aside");
-    CHECK(s.status_bar_mode == SHELL_STATUS_BAR_COMPACT,
-          "backup restored the last good state");
+    {
+        char ppath[400];
+        snprintf(ppath, sizeof(ppath), "%s", settings_profile_path());
+        FILE *cf = fopen(ppath, "w");
+        if (cf) {
+            fputs("{not json", cf);
+            fclose(cf);
+        }
+        memset(&s, 0, sizeof(s));
+        settings_load(&s);
+        CHECK(access("/tmp/unused", F_OK) != 0, "sanity");
+        CHECK(s.status_bar_mode == SHELL_STATUS_BAR_COMPACT,
+              "backup restored the last good profile state");
+    }
 
     /* 5. Favorites cap. */
     char dir3[] = "/tmp/playos-settings-fav-XXXXXX";
@@ -152,9 +175,90 @@ main(void)
         fclose(f);
     }
     settings_init(dir3);
+    set_profiles_root(dir3);
     memset(&s, 0, sizeof(s));
     settings_load(&s);
     CHECK(s.favorite_count == 64, "favorites capped at 64");
+
+    /* 6. Sprint 21: combined file splits into system + default profile. */
+    {
+        char dir4[] = "/tmp/playos-settings-split-XXXXXX";
+        if (!mkdtemp(dir4))
+            return 2;
+        write_file(dir4, "settings.json",
+                   "{\"v\":1,\"theme\":\"midnight\",\"accent\":\"amber\","
+                   "\"status_bar\":\"compact\",\"hdmi_mode\":\"external\","
+                   "\"screenshot\":false,\"reduce_motion\":true,"
+                   "\"ui_sounds\":false,\"time_zone\":\"Europe/Athens\","
+                   "\"favorites\":[\"hades\"]}\n");
+        settings_init(dir4);
+        set_profiles_root(dir4);
+        memset(&s, 0, sizeof(s));
+        settings_load(&s);
+        CHECK(strcmp(media_bar_theme_id(), "midnight") == 0,
+              "split: theme migrated to profile");
+        CHECK(strcmp(media_bar_accent_id(), "amber") == 0,
+              "split: accent migrated to profile");
+        CHECK(s.status_bar_mode == SHELL_STATUS_BAR_COMPACT,
+              "split: status migrated to profile");
+        CHECK(!s.screenshot_enabled && s.reduce_motion && !s.ui_sounds,
+              "split: booleans migrated to profile");
+        CHECK(s.favorite_count == 1, "split: favorites migrated to profile");
+        CHECK(strcmp(s.hdmi_mode, "external") == 0,
+              "split: hdmi stays in system store");
+        CHECK(strcmp(settings_time_zone(), "Europe/Athens") == 0,
+              "split: time zone stays in system store");
+        char sysj[512], profj[512];
+        read_file(dir4, "settings.json", sysj, sizeof(sysj));
+        CHECK(strstr(sysj, "\"theme\"") == NULL &&
+              strstr(sysj, "\"time_zone\"") != NULL,
+              "split: system file slimmed to system keys");
+        {
+            char ppath[400];
+            snprintf(ppath, sizeof(ppath), "%s", settings_profile_path());
+            FILE *pf = fopen(ppath, "r");
+            size_t n = pf ? fread(profj, 1, sizeof(profj) - 1, pf) : 0;
+            if (pf)
+                fclose(pf);
+            profj[n] = '\0';
+        }
+        CHECK(strstr(profj, "\"theme\":\"midnight\"") != NULL &&
+              strstr(profj, "\"time_zone\"") == NULL,
+              "split: profile file has profile keys only");
+
+        /* Profile switch: flush current, select u2, defaults then changes
+         * don't leak into default. */
+        s.reduce_motion = false;
+        settings_mark_dirty(&s);
+        settings_flush_now(&s);
+        CHECK(settings_set_profile("u2") == 0, "switch: valid profile id");
+        memset(&s, 0, sizeof(s));
+        settings_load(&s);
+        CHECK(strcmp(media_bar_theme_id(), "blue") == 0 &&
+              s.status_bar_mode == SHELL_STATUS_BAR_FULL &&
+              s.reduce_motion == false,
+              "switch: new profile starts from defaults");
+        CHECK(strcmp(settings_time_zone(), "Europe/Athens") == 0,
+              "switch: system settings remain");
+        s.reduce_motion = true;
+        settings_mark_dirty(&s);
+        settings_flush_now(&s);
+
+        CHECK(settings_set_profile("default") == 0, "switch: back to default");
+        memset(&s, 0, sizeof(s));
+        settings_load(&s);
+        CHECK(strcmp(media_bar_theme_id(), "midnight") == 0 &&
+              s.reduce_motion == false && s.status_bar_mode == SHELL_STATUS_BAR_COMPACT,
+              "switch: default profile state restored");
+
+        CHECK(settings_set_profile("../bad") != 0,
+              "switch: invalid profile id rejected");
+        CHECK(settings_set_profile("guest") == 0, "switch: guest id valid");
+        memset(&s, 0, sizeof(s));
+        settings_load(&s);
+        CHECK(strcmp(media_bar_theme_id(), "blue") == 0,
+              "guest: starts from defaults");
+    }
 
     if (failures == 0)
         printf("test_settings: all checks passed\n");

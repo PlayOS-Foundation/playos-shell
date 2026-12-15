@@ -167,6 +167,10 @@ screen_system_activate(struct playos_shell *s, int item)
     case 7: /* Date & Time (Sprint 47) */
         shell_switch_screen(s, SCREEN_TIME);
         break;
+    case 8: /* Switch User (Sprint 21) */
+        s->users_from_switch = 1;
+        shell_switch_screen(s, SCREEN_USERS);
+        break;
 
     default:
         break;

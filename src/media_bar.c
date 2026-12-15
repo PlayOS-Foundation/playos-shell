@@ -124,7 +124,7 @@ item_count(struct playos_shell *s, int category)
         return n;
     }
     case MEDIA_BAR_SYSTEM:
-        return 8; /* S47: updates, install, screenshot, about, screenshots, time */
+        return 9; /* S47 + S21: switch user, updates, install, screenshot, about, screenshots, time */
     case MEDIA_BAR_POWER:
         return 3; /* S47 split: sleep, restart, power off */
     default:
@@ -213,14 +213,14 @@ item_text(struct playos_shell *s, int category, int idx,
         return;
     }
     if (category == MEDIA_BAR_SYSTEM) {
-        static const char *names[8] = {
+        static const char *names[9] = {
             "Check for Update", "Apply Update", "Restart to Apply",
             "Install PlayOS", "Screenshot", "About", "Screenshots",
-            "Date & Time"
+            "Date & Time", "Switch User"
         };
         const struct shell_update_flow *f = &s->update_flow;
 
-        if (idx < 0 || idx > 7)
+        if (idx < 0 || idx > 8)
             return;
         snprintf(label, labelsz, "%s", names[idx]);
         if (idx == 0) {
@@ -271,6 +271,10 @@ item_text(struct playos_shell *s, int category, int idx,
             snprintf(value, valuesz, "%s", s->install_payload_present ? "USB" : "--");
         } else if (idx == 4) {
             snprintf(value, valuesz, "%s", s->screenshot_enabled ? "On" : "Off");
+        } else if (idx == 8) {
+            snprintf(value, valuesz, "%s",
+                     s->profile_signed_in && s->profile_name[0]
+                         ? s->profile_name : "Sign in");
         }
         return;
     }

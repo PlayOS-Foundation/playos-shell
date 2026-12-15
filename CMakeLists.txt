@@ -159,6 +159,7 @@ set(SHELL_SOURCES
     src/screen_network.c
     src/screen_recovery.c
     src/screen_installer.c
+    src/screen_users.c
     src/render_util.c
     src/screencopy.c
     ${GEN_DIR}/wlr-screencopy-unstable-v1-protocol.c
