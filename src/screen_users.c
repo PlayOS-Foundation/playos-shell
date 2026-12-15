@@ -774,207 +774,554 @@ screen_users_update(struct playos_shell *s)
 
 /* ── Drawing ─────────────────────────────────────────────────────────── */
 
-static void
-users_draw_tile(struct playos_shell *s, int idx, float x, float y,
-                float w, float h)
+static float
+users_clampf(float v, float lo, float hi)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
-    float base = (float)s->output_height / 240.0f * s->dpi_scale;
-    bool focused = (idx == g.cursor);
-    char initial[8];
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+static void
+users_draw_pill(float x, float y, float w, float h,
+                float r, float g, float b, float a)
+{
+    float rad;
+
+    if (w <= 0.0f || h <= 0.0f)
+        return;
+    rad = h * 0.5f;
+    if (w <= h) {
+        render_draw_circle(x + w * 0.5f, y + rad, rad, r, g, b, a);
+        return;
+    }
+    render_draw_rect(x + rad, y, w - h, h, r, g, b, a);
+    render_draw_circle(x + rad, y + rad, rad, r, g, b, a);
+    render_draw_circle(x + w - rad, y + rad, rad, r, g, b, a);
+}
+
+static void
+users_text_center(const char *text, float cx, float y, float scale,
+                  float r, float g, float b, float a, bool bold)
+{
+    float tw = bold ? render_text_width_bold(text, scale)
+                    : render_text_width(text, scale);
+
+    if (bold)
+        render_draw_text_bold(text, cx - tw * 0.5f, y, scale, r, g, b, a);
+    else
+        render_draw_text(text, cx - tw * 0.5f, y, scale, r, g, b, a);
+}
+
+typedef struct {
+    const char *badge;
     const char *label;
-    const char *sub = NULL;
-    const char *color = "slate";
-    float cr, cg, cb;
-    float cx = x + w * 0.5f;
-    float cy = y + h * 0.38f;
-    float radius = w * 0.18f;
+} users_hint;
 
-    if (idx < g.count) {
-        const struct user_entry *u = &g.users[idx];
-        label = u->name;
-        color = u->color;
-        initial[0] = u->name[0] ? u->name[0] : '?';
-        initial[1] = '\0';
-        if (strcmp(u->id, g.active) == 0)
-            sub = "Last used";
-    } else if (idx == g.count) {
-        label = "Guest";
-        sub = "Temporary";
-        color = "slate";
-        snprintf(initial, sizeof(initial), "G");
-    } else {
-        label = "Add User";
-        sub = "No restrictions";
-        color = "teal";
-        snprintf(initial, sizeof(initial), "+");
+static void
+users_draw_hints(struct playos_shell *s, float y,
+                 const users_hint *hints, int n)
+{
+    float w = (float)s->output_width;
+    float base = (float)s->output_height / 240.0f * s->dpi_scale;
+    float bscale = base * 0.30f;
+    float lscale = base * 0.38f;
+    float bh = (float)render_font_size(bscale) * 1.25f;
+    float gap_in = base * 0.55f;
+    float gap_out = base * 2.1f;
+    float total = 0.0f;
+    int i;
+    float x;
+
+    for (i = 0; i < n; i++) {
+        float bw = render_text_width_bold(hints[i].badge, bscale) + base * 1.15f;
+        if (bw < bh)
+            bw = bh;
+        total += bw + gap_in + render_text_width(hints[i].label, lscale);
+        if (i + 1 < n)
+            total += gap_out;
     }
-
-    shell_profile_color_rgb(color, &cr, &cg, &cb);
-
-    render_draw_rect(x, y, w, h,
-                     t->focus_r * 0.28f, t->focus_g * 0.28f, t->focus_b * 0.28f,
-                     focused ? 0.95f : 0.55f);
-    if (focused) {
-        DrawRectangleLinesEx((Rectangle){ x, y, w, h }, 3.0f,
-                             (Color){ (unsigned char)(t->focus_r * 255),
-                                      (unsigned char)(t->focus_g * 255),
-                                      (unsigned char)(t->focus_b * 255),
-                                      255 });
-    }
-
-    render_draw_circle(cx, cy, radius, cr, cg, cb, 1.0f);
-    {
-        float iw = render_text_width_bold(initial, base * 0.9f);
-        render_draw_text_bold(initial, cx - iw * 0.5f,
-                              cy - base * 0.45f, base * 0.9f,
-                              0.05f, 0.06f, 0.09f, 1.0f);
-    }
-
-    render_begin_scissor((int)x, (int)y, (int)w, (int)h);
-    {
-        float lw = render_text_width_bold(label, base * 0.56f);
-        render_draw_text_bold(label, cx - lw * 0.5f, y + h * 0.64f,
-                              base * 0.56f, t->text_r, t->text_g, t->text_b,
-                              1.0f);
-    }
-    if (sub) {
-        float sw = render_text_width(sub, base * 0.38f);
-        render_draw_text(sub, cx - sw * 0.5f, y + h * 0.78f, base * 0.38f,
-                         t->dim_r, t->dim_g, t->dim_b, 0.95f);
-    }
-    render_end_scissor();
-
-    if (idx == g.count && idx == g.cursor) {
-        /* Guest explanation in the footer area already; keep tile clean. */
+    x = (w - total) * 0.5f;
+    for (i = 0; i < n; i++) {
+        float bw = render_text_width_bold(hints[i].badge, bscale) + base * 1.15f;
+        float bfont = (float)render_font_size(bscale);
+        float lfont = (float)render_font_size(lscale);
+        if (bw < bh)
+            bw = bh;
+        users_draw_pill(x, y, bw, bh, 1.0f, 1.0f, 1.0f, 0.14f);
+        users_text_center(hints[i].badge, x + bw * 0.5f,
+                          y + (bh - bfont) * 0.30f, bscale,
+                          1.0f, 1.0f, 1.0f, 0.96f, true);
+        x += bw + gap_in;
+        render_draw_text(hints[i].label, x, y + (bh - lfont) * 0.18f,
+                         lscale, 0.84f, 0.88f, 0.95f, 0.90f);
+        x += render_text_width(hints[i].label, lscale) + gap_out;
     }
 }
 
 static void
-users_draw_modal_box(struct playos_shell *s, float *bx, float *by,
-                     float *bw, float *bh)
+users_tile_text(int idx, const char **label, const char **color, int *kind)
+{
+    if (idx < g.count) {
+        *label = g.users[idx].name;
+        *color = g.users[idx].color;
+        *kind = 0;
+    } else if (idx == g.count) {
+        *label = "Guest";
+        *color = "slate";
+        *kind = 1;
+    } else {
+        *label = "Add User";
+        *color = "teal";
+        *kind = 2;
+    }
+}
+
+static void
+users_focus_rgb(float *r, float *g_out, float *b)
+{
+    const char *color = "slate";
+
+    if (g.cursor < g.count)
+        color = g.users[g.cursor].color;
+    else if (g.cursor == g.count)
+        color = "slate";
+    else
+        color = "teal";
+    shell_profile_color_rgb(color, r, g_out, b);
+}
+
+static void
+users_draw_background(struct playos_shell *s, float fr, float fg, float fb)
+{
+    float w = (float)s->output_width;
+    float h = (float)s->output_height;
+    const struct media_bar_theme *t = media_bar_theme_get();
+    float r0 = users_clampf(t->bg_r * 0.62f + 0.035f, 0.0f, 1.0f);
+    float g0 = users_clampf(t->bg_g * 0.68f + 0.050f, 0.0f, 1.0f);
+    float b0 = users_clampf(t->bg_b * 0.72f + 0.105f, 0.0f, 1.0f);
+    float r1 = users_clampf(t->bg_r * 0.16f + 0.005f, 0.0f, 1.0f);
+    float g1 = users_clampf(t->bg_g * 0.18f + 0.008f, 0.0f, 1.0f);
+    float b1 = users_clampf(t->bg_b * 0.20f + 0.025f, 0.0f, 1.0f);
+    float cy = h * 0.48f;
+    int i;
+
+    render_draw_rect_gradient_v(0.0f, 0.0f, w, h,
+                                r0, g0, b0, 1.0f,
+                                r1, g1, b1, 1.0f);
+
+    /* Soft halo behind the focused avatar (PS5-style spotlight). */
+    render_draw_circle(w * 0.5f, cy, h * 0.58f, fr, fg, fb, 0.045f);
+    render_draw_circle(w * 0.5f, cy, h * 0.42f, fr, fg, fb, 0.055f);
+    render_draw_circle(w * 0.5f, cy, h * 0.28f, fr, fg, fb, 0.060f);
+
+    /* Cool ambient wash on the far corners. */
+    render_draw_circle(w * 0.08f, h * 0.18f, h * 0.40f, 0.18f, 0.40f, 0.92f, 0.05f);
+    render_draw_circle(w * 0.93f, h * 0.80f, h * 0.36f, 0.32f, 0.24f, 0.86f, 0.045f);
+
+    /* Deterministic sparse bokeh dots. */
+    for (i = 0; i < 56; i++) {
+        float fx = (float)((i * 173 + 37) % 1000) / 1000.0f;
+        float fy = (float)((i * 271 + 89) % 1000) / 1000.0f * 0.82f;
+        float rad = (i % 7 == 0) ? h * 0.0032f : h * 0.0015f;
+        float a = 0.05f + (float)((i * 19) % 30) / 400.0f;
+        render_draw_circle(fx * w, fy * h, rad, 0.72f, 0.84f, 1.0f, a);
+    }
+
+    /* Bottom vignette so the hint strip reads cleanly. */
+    render_draw_rect_gradient_v(0.0f, h * 0.72f, w, h * 0.28f,
+                                0.0f, 0.0f, 0.0f, 0.0f,
+                                0.0f, 0.0f, 0.0f, 0.55f);
+}
+
+static void
+users_draw_tile(struct playos_shell *s, int idx, float cx, float cy,
+                float radius, int dist)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
+    float base = h / 240.0f * s->dpi_scale;
+    bool focused = (dist == 0);
+    const char *label;
+    const char *color;
+    int kind;
+    float cr, cg, cb;
+    float alpha = focused ? 1.0f : (dist == 1 ? 0.70f : 0.36f);
+    float label_scale = focused ? base * 0.62f : base * 0.42f;
+    float label_font = (float)render_font_size(label_scale);
+    float label_y = cy + radius + (focused ? h * 0.022f : h * 0.015f);
+    float clip_w = focused ? w * 0.20f : w * 0.145f;
 
-    render_draw_rect(0.0f, 0.0f, w, h, 0.0f, 0.0f, 0.0f, 0.55f);
-    *bw = w * 0.42f;
-    *bh = h * 0.36f;
+    users_tile_text(idx, &label, &color, &kind);
+    shell_profile_color_rgb(color, &cr, &cg, &cb);
+
+    if (focused) {
+        render_draw_circle(cx, cy, radius * 1.55f, cr, cg, cb, 0.065f);
+        render_draw_circle(cx, cy, radius * 1.30f, cr, cg, cb, 0.10f);
+        render_draw_circle(cx, cy, radius * 1.16f, cr, cg, cb, 0.15f);
+        render_draw_circle(cx, cy + radius * 0.06f, radius * 1.04f,
+                           0.0f, 0.0f, 0.0f, 0.42f);
+    } else {
+        render_draw_circle(cx, cy + radius * 0.05f, radius * 1.03f,
+                           0.0f, 0.0f, 0.0f, 0.30f);
+    }
+
+    if (kind == 2) {
+        float ar, ag, ab;
+        float len = radius * 0.62f;
+        float thick = radius * 0.105f;
+
+        shell_profile_color_rgb("teal", &ar, &ag, &ab);
+        render_draw_circle(cx, cy, radius, 0.09f, 0.13f, 0.21f,
+                           focused ? 0.94f : 0.72f * alpha);
+        render_draw_circle(cx, cy, radius * 0.90f, ar, ag, ab,
+                           focused ? 0.10f : 0.05f * alpha);
+        render_draw_circle_lines(cx, cy, radius, ar, ag, ab,
+                                 focused ? 0.95f : 0.55f * alpha);
+        render_draw_circle_lines(cx, cy, radius * 0.985f, ar, ag, ab,
+                                 focused ? 0.50f : 0.22f * alpha);
+        render_draw_rect(cx - len, cy - thick * 0.5f, len * 2.0f, thick,
+                         0.93f, 0.97f, 1.0f,
+                         focused ? 1.0f : 0.65f * alpha);
+        render_draw_rect(cx - thick * 0.5f, cy - len, thick, len * 2.0f,
+                         0.93f, 0.97f, 1.0f,
+                         focused ? 1.0f : 0.65f * alpha);
+    } else {
+        render_draw_circle(cx, cy, radius,
+                           cr * 0.55f, cg * 0.55f, cb * 0.55f,
+                           focused ? 1.0f : alpha);
+        render_draw_circle(cx - radius * 0.03f, cy - radius * 0.04f,
+                           radius * 0.90f, cr * 0.94f, cg * 0.94f, cb * 0.94f,
+                           focused ? 0.96f : alpha * 0.9f);
+        render_draw_circle(cx - radius * 0.24f, cy - radius * 0.28f,
+                           radius * 0.56f, 1.0f, 1.0f, 1.0f,
+                           focused ? 0.07f : 0.04f);
+        render_draw_circle_lines(cx, cy, radius * 0.97f, 1.0f, 1.0f, 1.0f,
+                                 focused ? 0.20f : 0.09f);
+
+        if (kind == 1) {
+            render_draw_circle(cx, cy - radius * 0.16f, radius * 0.23f,
+                               0.86f, 0.90f, 0.96f,
+                               focused ? 0.92f : 0.78f * alpha);
+            render_draw_circle(cx, cy + radius * 0.50f, radius * 0.41f,
+                               0.86f, 0.90f, 0.96f,
+                               focused ? 0.92f : 0.78f * alpha);
+        } else {
+            char initial[8];
+            float iscale = focused ? base * 1.9f : base * 1.05f;
+            float iw;
+            float ih = (float)render_font_size(iscale);
+            float tx, ty;
+
+            initial[0] = (char)toupper((unsigned char)(label[0] ? label[0] : '?'));
+            initial[1] = '\0';
+            iw = render_text_width_bold(initial, iscale);
+            tx = cx - iw * 0.5f;
+            ty = cy - ih * 0.46f;
+            render_draw_text_bold(initial, tx + ih * 0.03f, ty + ih * 0.04f,
+                                  iscale, 0.0f, 0.0f, 0.0f,
+                                  focused ? 0.32f : 0.22f * alpha);
+            render_draw_text_bold(initial, tx, ty, iscale, 1.0f, 1.0f, 1.0f,
+                                  focused ? 1.0f : alpha);
+        }
+    }
+
+    if (focused) {
+        int k;
+        for (k = 0; k < 3; k++)
+            render_draw_circle_lines(cx, cy,
+                                     radius * 1.055f + (float)k * radius * 0.012f,
+                                     1.0f, 1.0f, 1.0f,
+                                     0.95f - (float)k * 0.26f);
+    }
+
+    render_begin_scissor((int)(cx - clip_w * 0.5f),
+                         (int)(label_y - h * 0.01f),
+                         (int)clip_w, (int)(label_font + h * 0.04f));
+    users_text_center(label, cx, label_y, label_scale,
+                      1.0f, 1.0f, 1.0f,
+                      focused ? 1.0f : alpha * 0.92f, true);
+    render_end_scissor();
+
+    {
+        const char *badge = NULL;
+        bool accent = false;
+        float bscale = base * 0.28f;
+        float tw, ph, pw, by, ba;
+
+        if (kind == 0) {
+            if (strcmp(g.users[idx].id, g.active) == 0) {
+                badge = "LAST USED";
+                accent = true;
+            } else if (focused) {
+                badge = "SIGN IN";
+            }
+        } else if (kind == 1) {
+            badge = focused ? "TEMPORARY" : NULL;
+        } else {
+            badge = focused ? "NEW PROFILE" : NULL;
+        }
+        if (!badge)
+            return;
+
+        tw = render_text_width_bold(badge, bscale);
+        ph = h * 0.034f;
+        pw = tw + h * 0.024f;
+        by = label_y + label_font + h * 0.013f;
+        ba = focused ? 1.0f : alpha * 0.85f;
+        if (pw < ph)
+            pw = ph;
+        {
+            float ty = by + (ph - (float)render_font_size(bscale)) * 0.34f;
+            if (accent) {
+                users_draw_pill(cx - pw * 0.5f, by, pw, ph,
+                                cr, cg, cb, 0.22f * ba);
+                users_text_center(badge, cx, ty, bscale,
+                                  users_clampf(cr * 1.35f, 0.0f, 1.0f),
+                                  users_clampf(cg * 1.35f, 0.0f, 1.0f),
+                                  users_clampf(cb * 1.35f, 0.0f, 1.0f),
+                                  0.95f * ba, true);
+            } else if (kind == 2) {
+                users_draw_pill(cx - pw * 0.5f, by, pw, ph,
+                                0.22f, 0.78f, 0.72f, 0.20f * ba);
+                users_text_center(badge, cx, ty, bscale,
+                                  0.72f, 0.96f, 0.92f, 0.95f * ba, true);
+            } else {
+                users_draw_pill(cx - pw * 0.5f, by, pw, ph,
+                                0.65f, 0.72f, 0.82f, 0.16f * ba);
+                users_text_center(badge, cx, ty, bscale,
+                                  0.82f, 0.86f, 0.94f, 0.85f * ba, true);
+            }
+        }
+    }
+    (void)t;
+}
+
+static const char *
+users_context_text(void)
+{
+    int idx = g.cursor;
+
+    if (idx < g.count)
+        return "Press A to sign in";
+    if (idx == g.count)
+        return "Guest session - saves, settings and screenshots are erased when you leave";
+    return "Create a user - any name and colour, no PIN, age or account restrictions";
+}
+
+static void
+users_draw_modal_box(struct playos_shell *s, float bw_frac, float bh_frac,
+                     float *bx, float *by, float *bw, float *bh)
+{
+    const struct media_bar_theme *t = media_bar_theme_get();
+    float w = (float)s->output_width;
+    float h = (float)s->output_height;
+    const char *ac = g.target_color[0] ? g.target_color : "teal";
+    float ar, ag, ab;
+    float line = h * 0.002f;
+
+    shell_profile_color_rgb(ac, &ar, &ag, &ab);
+    render_draw_rect(0.0f, 0.0f, w, h, 0.01f, 0.02f, 0.04f, 0.74f);
+
+    *bw = w * bw_frac;
+    *bh = h * bh_frac;
     *bx = (w - *bw) * 0.5f;
     *by = (h - *bh) * 0.5f;
-    render_draw_rect(*bx, *by, *bw, *bh,
-                     t->bg_r * 1.25f + 0.03f, t->bg_g * 1.25f + 0.03f,
-                     t->bg_b * 1.25f + 0.03f, 0.98f);
-    DrawRectangleLinesEx((Rectangle){ *bx, *by, *bw, *bh }, 2.0f,
-                         (Color){ (unsigned char)(t->focus_r * 255),
-                                  (unsigned char)(t->focus_g * 255),
-                                  (unsigned char)(t->focus_b * 255),
-                                  255 });
+
+    render_draw_rect(*bx + h * 0.006f, *by + h * 0.012f, *bw, *bh,
+                     0.0f, 0.0f, 0.0f, 0.35f);
+    render_draw_rect_gradient_v(*bx, *by, *bw, *bh,
+        users_clampf(t->bg_r * 1.65f + 0.045f, 0.0f, 1.0f),
+        users_clampf(t->bg_g * 1.75f + 0.050f, 0.0f, 1.0f),
+        users_clampf(t->bg_b * 1.75f + 0.075f, 0.0f, 1.0f), 0.97f,
+        users_clampf(t->bg_r * 0.85f + 0.015f, 0.0f, 1.0f),
+        users_clampf(t->bg_g * 0.90f + 0.018f, 0.0f, 1.0f),
+        users_clampf(t->bg_b * 0.95f + 0.030f, 0.0f, 1.0f), 0.98f);
+    render_draw_rect(*bx, *by, *bw, line, 1.0f, 1.0f, 1.0f, 0.18f);
+    render_draw_rect(*bx, *by + *bh - line, *bw, line,
+                     1.0f, 1.0f, 1.0f, 0.10f);
+    render_draw_rect(*bx, *by, line, *bh, 1.0f, 1.0f, 1.0f, 0.08f);
+    render_draw_rect(*bx + *bw - line, *by, line, *bh,
+                     1.0f, 1.0f, 1.0f, 0.08f);
+    render_draw_rect(*bx, *by, *bw, h * 0.004f, ar, ag, ab, 0.85f);
 }
 
 static void
 users_draw_manage(struct playos_shell *s)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
-    float base = (float)s->output_height / 240.0f * s->dpi_scale;
+    float h = (float)s->output_height;
+    float base = h / 240.0f * s->dpi_scale;
     float bx, by, bw, bh;
+    float cr, cg, cb;
+    float row_h = h * 0.062f;
+    float row_gap = h * 0.012f;
+    int i;
     static const char *rows[3] = {
         "Rename", "Change colour", "Delete"
     };
 
-    users_draw_modal_box(s, &bx, &by, &bw, &bh);
-    render_begin_scissor((int)bx, (int)by, (int)bw, (int)bh);
-    render_draw_text_bold(g.target_name, bx + bw * 0.08f, by + bh * 0.10f,
-                          base * 0.62f, t->text_r, t->text_g, t->text_b, 1.0f);
-    for (int i = 0; i < 3; i++) {
-        float ry = by + bh * (0.30f + 0.16f * (float)i);
-        if (i == g.manage_cursor) {
-            render_draw_rect(bx + bw * 0.05f, ry - base * 0.22f,
-                             bw * 0.90f, base * 1.6f,
-                             t->focus_r, t->focus_g, t->focus_b, 0.35f);
-        }
-        render_draw_text(rows[i], bx + bw * 0.10f, ry, base * 0.50f,
-                         t->text_r, t->text_g, t->text_b, 1.0f);
+    users_draw_modal_box(s, 0.40f, 0.45f, &bx, &by, &bw, &bh);
+    shell_profile_color_rgb(g.target_color, &cr, &cg, &cb);
+
+    render_draw_text_bold("USER OPTIONS", bx + bw * 0.08f, by + bh * 0.075f,
+                          base * 0.28f, 0.68f, 0.78f, 0.95f, 0.85f);
+    {
+        float r = h * 0.028f;
+        float ax = bx + bw * 0.13f;
+        float ay = by + bh * 0.20f;
+        float name_font = (float)render_font_size(base * 0.55f);
+        render_draw_circle(ax, ay, r, cr, cg, cb, 1.0f);
+        render_draw_circle_lines(ax, ay, r, 1.0f, 1.0f, 1.0f, 0.35f);
+        render_draw_text_bold(g.target_name, ax + r * 1.5f,
+                              ay - name_font * 0.42f, base * 0.55f,
+                              1.0f, 1.0f, 1.0f, 1.0f);
     }
-    render_end_scissor();
-    render_draw_text("A: Select   B: Back", bx + bw * 0.08f,
-                     by + bh * 0.86f, base * 0.40f,
-                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
+
+    for (i = 0; i < 3; i++) {
+        float rx = bx + bw * 0.06f;
+        float rw = bw * 0.88f;
+        float ry = by + bh * 0.36f + (float)i * (row_h + row_gap);
+        float row_scale = base * 0.48f;
+        float rf = (float)render_font_size(row_scale);
+        bool sel = (i == g.manage_cursor);
+        if (sel) {
+            users_draw_pill(rx, ry, rw, row_h,
+                            t->focus_r, t->focus_g, t->focus_b, 0.28f);
+            users_draw_pill(rx + rw * 0.02f, ry + row_h * 0.22f,
+                            rw * 0.012f + h * 0.005f, row_h * 0.56f,
+                            1.0f, 1.0f, 1.0f, 0.90f);
+        }
+        render_draw_text(rows[i], rx + rw * 0.07f,
+                         ry + (row_h - rf) * 0.32f, row_scale,
+                         sel ? 1.0f : 0.68f, sel ? 1.0f : 0.72f,
+                         sel ? 1.0f : 0.82f, sel ? 1.0f : 0.88f);
+    }
+
+    {
+        users_hint hints[2] = { { "A", "Select" }, { "B", "Back" } };
+        users_draw_hints(s, by + bh * 0.88f, hints, 2);
+    }
 }
 
 static void
 users_draw_color(struct playos_shell *s)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
-    float base = (float)s->output_height / 240.0f * s->dpi_scale;
+    float h = (float)s->output_height;
+    float base = h / 240.0f * s->dpi_scale;
     float bx, by, bw, bh;
+    float step, cx, cy;
     char title[160];
-    float step, cx;
+    char cname[24];
+    int i;
 
-    users_draw_modal_box(s, &bx, &by, &bw, &bh);
-    snprintf(title, sizeof(title), "%s — %s",
-             g.pending_create ? "New user" : "Change colour",
+    users_draw_modal_box(s, 0.52f, 0.38f, &bx, &by, &bw, &bh);
+    snprintf(title, sizeof(title), "%s",
              g.pending_create ? g.pending_name : g.target_name);
-    render_begin_scissor((int)bx, (int)by, (int)bw, (int)bh);
-    render_draw_text_bold(title, bx + bw * 0.07f, by + bh * 0.10f,
-                          base * 0.58f, t->text_r, t->text_g, t->text_b, 1.0f);
-    render_end_scissor();
+    render_draw_text_bold(g.pending_create ? "NEW USER" : "CHANGE COLOUR",
+                          bx + bw * 0.07f, by + bh * 0.085f,
+                          base * 0.28f, 0.68f, 0.78f, 0.95f, 0.85f);
+    render_draw_text_bold(title, bx + bw * 0.07f, by + bh * 0.18f,
+                          base * 0.54f, 1.0f, 1.0f, 1.0f, 1.0f);
 
+    cy = by + bh * 0.48f;
     step = (bw * 0.86f) / 8.0f;
     cx = bx + bw * 0.07f + step * 0.5f;
-    for (int i = 0; i < 8; i++) {
+    {
         float rr, gg, bb;
-        float cy = by + bh * 0.48f;
+        shell_profile_color_rgb(k_colors[g.color_cursor], &rr, &gg, &bb);
+        render_draw_circle(cx + step * (float)g.color_cursor, cy,
+                           step * 0.62f, rr, gg, bb, 0.10f);
+        render_draw_circle(cx + step * (float)g.color_cursor, cy,
+                           step * 0.50f, rr, gg, bb, 0.14f);
+    }
+    for (i = 0; i < 8; i++) {
+        float rr, gg, bb;
+        bool sel = (i == g.color_cursor);
         shell_profile_color_rgb(k_colors[i], &rr, &gg, &bb);
-        render_draw_circle(cx, cy, step * 0.32f, rr, gg, bb, 1.0f);
-        if (i == g.color_cursor) {
-            render_draw_circle_lines(cx, cy, step * 0.40f,
-                                     t->focus_r, t->focus_g, t->focus_b, 1.0f);
-            render_draw_circle_lines(cx, cy, step * 0.44f,
-                                     t->focus_r, t->focus_g, t->focus_b, 0.5f);
+        render_draw_circle(cx, cy, step * 0.34f,
+                           rr * 0.80f, gg * 0.80f, bb * 0.80f, 1.0f);
+        render_draw_circle(cx - step * 0.03f, cy - step * 0.04f,
+                           step * 0.29f, rr, gg, bb, 1.0f);
+        render_draw_circle(cx - step * 0.09f, cy - step * 0.11f,
+                           step * 0.15f, 1.0f, 1.0f, 1.0f, 0.12f);
+        if (sel) {
+            int k;
+            for (k = 0; k < 3; k++)
+                render_draw_circle_lines(cx, cy,
+                                         step * 0.43f + (float)k * step * 0.025f,
+                                         1.0f, 1.0f, 1.0f,
+                                         0.95f - (float)k * 0.26f);
         }
         cx += step;
     }
-    render_draw_text("Left/Right: Colour   A: Confirm   B: Cancel",
-                     bx + bw * 0.07f, by + bh * 0.78f, base * 0.38f,
-                     t->dim_r, t->dim_g, t->dim_b, 0.95f);
+
+    snprintf(cname, sizeof(cname), "%s", k_colors[g.color_cursor]);
+    for (i = 0; cname[i]; i++)
+        cname[i] = (char)toupper((unsigned char)cname[i]);
+    users_text_center(cname, bx + bw * 0.5f, by + bh * 0.67f,
+                      base * 0.38f, 0.86f, 0.90f, 0.96f, 0.92f, true);
+
+    {
+        users_hint hints[3] = { { "L/R", "Colour" }, { "A", "Confirm" }, { "B", "Cancel" } };
+        users_draw_hints(s, by + bh * 0.84f, hints, 3);
+    }
+    (void)t;
 }
 
 static void
 users_draw_delete(struct playos_shell *s)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
-    float base = (float)s->output_height / 240.0f * s->dpi_scale;
+    float h = (float)s->output_height;
+    float base = h / 240.0f * s->dpi_scale;
     float bx, by, bw, bh;
+    float row_h = h * 0.064f;
+    float row_gap = h * 0.014f;
     char title[160];
+    int i;
     static const char *rows[2] = {
         "Delete user and saved data",
         "Remove user only (keeps files)"
     };
 
-    users_draw_modal_box(s, &bx, &by, &bw, &bh);
+    users_draw_modal_box(s, 0.47f, 0.42f, &bx, &by, &bw, &bh);
     snprintf(title, sizeof(title), "Delete %s?", g.target_name);
-    render_begin_scissor((int)bx, (int)by, (int)bw, (int)bh);
-    render_draw_text_bold(title, bx + bw * 0.07f, by + bh * 0.10f,
-                          base * 0.58f, t->text_r, t->text_g, t->text_b, 1.0f);
-    for (int i = 0; i < 2; i++) {
-        float ry = by + bh * (0.32f + 0.18f * (float)i);
-        if (i == g.delete_cursor) {
-            render_draw_rect(bx + bw * 0.05f, ry - base * 0.22f,
-                             bw * 0.90f, base * 1.7f,
-                             1.0f, 0.35f, 0.30f, 0.35f);
-            render_draw_text(rows[i], bx + bw * 0.10f, ry, base * 0.46f,
-                             1.0f, 0.72f, 0.68f, 1.0f);
-        } else {
-            render_draw_text(rows[i], bx + bw * 0.10f, ry, base * 0.46f,
-                             t->text_r, t->text_g, t->text_b, 1.0f);
+    render_draw_text_bold("DELETE USER", bx + bw * 0.07f, by + bh * 0.085f,
+                          base * 0.28f, 1.0f, 0.55f, 0.52f, 0.90f);
+    render_draw_text_bold(title, bx + bw * 0.07f, by + bh * 0.18f,
+                          base * 0.54f, 1.0f, 1.0f, 1.0f, 1.0f);
+
+    for (i = 0; i < 2; i++) {
+        float rx = bx + bw * 0.06f;
+        float rw = bw * 0.88f;
+        float ry = by + bh * 0.38f + (float)i * (row_h + row_gap);
+        float row_scale = base * 0.44f;
+        float rf = (float)render_font_size(row_scale);
+        bool sel = (i == g.delete_cursor);
+        if (sel) {
+            users_draw_pill(rx, ry, rw, row_h, 1.0f, 0.32f, 0.30f, 0.30f);
+            users_draw_pill(rx + rw * 0.02f, ry + row_h * 0.22f,
+                            rw * 0.012f + h * 0.005f, row_h * 0.56f,
+                            1.0f, 0.55f, 0.52f, 0.90f);
         }
+        render_draw_text(rows[i], rx + rw * 0.07f,
+                         ry + (row_h - rf) * 0.32f, row_scale,
+                         sel ? 1.0f : 0.72f, sel ? 0.82f : 0.76f,
+                         sel ? 0.78f : 0.84f, sel ? 1.0f : 0.90f);
     }
-    render_end_scissor();
-    render_draw_text("A: Confirm   B: Cancel", bx + bw * 0.07f,
-                     by + bh * 0.84f, base * 0.40f,
-                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
+
+    users_text_center(g.delete_cursor == 0 ? "This cannot be undone."
+                                           : "The profile is removed; files stay on disk.",
+                      bx + bw * 0.5f, by + bh * 0.72f, base * 0.32f,
+                      t->dim_r, t->dim_g, t->dim_b, 0.85f, false);
+
+    {
+        users_hint hints[2] = { { "A", "Confirm" }, { "B", "Cancel" } };
+        users_draw_hints(s, by + bh * 0.86f, hints, 2);
+    }
 }
 
 bool
@@ -993,75 +1340,125 @@ screen_users_draw(struct playos_shell *s)
     float h = (float)s->output_height;
     float base = h / 240.0f * s->dpi_scale;
     int total = g.count + 2;
-    int page = g.cursor / USER_TILES_PER_PAGE;
-    int pages = (total + USER_TILES_PER_PAGE - 1) / USER_TILES_PER_PAGE;
-    float margin = w * 0.07f;
-    float gap = w * 0.025f;
-    float tile_w = (w - margin * 2.0f - gap * (USER_COLS - 1)) / USER_COLS;
-    float tile_h = h * 0.24f;
-    float top = h * 0.28f;
-    char page_text[64];
+    float fr = 0.42f, fg = 0.62f, fb = 0.95f;
+    float cy = h * 0.48f;
+    float pitch = w * 0.195f;
+    float rsel = h * 0.145f;
+    int d;
 
     if (w <= 0 || h <= 0)
         return;
 
-    render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
-    media_bar_background_draw(s);
+    users_focus_rgb(&fr, &fg, &fb);
+    render_begin_frame(0.015f, 0.022f, 0.045f, 1.0f);
+    users_draw_background(s, fr, fg, fb);
 
-    render_draw_text_bold(s->users_from_switch ? "Switch User"
-                                               : "Who's using this console?",
-                          margin, h * 0.09f, base * 0.92f,
-                          t->text_r, t->text_g, t->text_b, 1.0f);
     {
         float ar, ag, ab;
         media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &ar, &ag, &ab);
-        render_draw_rect(margin, h * 0.155f, w - margin * 2.0f,
-                         base * 0.10f, ar, ag, ab, 0.7f);
-    }
-    if (pages > 1) {
-        snprintf(page_text, sizeof(page_text), "Page %d/%d", page + 1, pages);
-        render_draw_text(page_text, w - margin -
-                         render_text_width(page_text, base * 0.46f),
-                         h * 0.095f, base * 0.46f,
-                         t->dim_r, t->dim_g, t->dim_b, 1.0f);
-    }
-
-    for (int slot = 0; slot < USER_TILES_PER_PAGE; slot++) {
-        int idx = page * USER_TILES_PER_PAGE + slot;
-        int col = slot % USER_COLS;
-        int row = slot / USER_COLS;
-        float x = margin + (float)col * (tile_w + gap);
-        float y = top + (float)row * (tile_h + h * 0.045f);
-        if (idx >= total)
-            break;
-        users_draw_tile(s, idx, x, y, tile_w, tile_h);
+        users_text_center("PLAYOS", w * 0.5f, h * 0.055f, base * 0.30f,
+                          users_clampf(ar * 1.25f, 0.0f, 1.0f),
+                          users_clampf(ag * 1.25f, 0.0f, 1.0f),
+                          users_clampf(ab * 1.25f, 0.0f, 1.0f),
+                          0.90f, true);
+        users_text_center(s->users_from_switch ? "Switch User"
+                                               : "Who's using this console?",
+                          w * 0.5f, h * 0.085f, base * 1.45f,
+                          1.0f, 1.0f, 1.0f, 0.98f, true);
+        users_text_center(s->users_from_switch ? "Choose a user to continue"
+                                               : "Select a user to continue",
+                          w * 0.5f, h * 0.185f, base * 0.46f,
+                          t->dim_r, t->dim_g, t->dim_b, 0.95f, false);
+        users_draw_pill(w * 0.5f - w * 0.035f, h * 0.235f,
+                        w * 0.07f, h * 0.004f,
+                        ar, ag, ab, 0.75f);
     }
 
-    render_draw_text("A: Sign in   X: Manage   B: Back   L1/R1: Page",
-                     margin, h * 0.865f, base * 0.44f,
-                     t->dim_r, t->dim_g, t->dim_b, 0.95f);
-    render_draw_text("Local profiles are not password-protected; Guest data is erased on sign-out.",
-                     margin, h * 0.895f, base * 0.34f,
-                     t->dim_r, t->dim_g, t->dim_b, 0.75f);
+    if (total <= 5) {
+        /* Few profiles: keep the whole row centred like a PS5 user row. */
+        float row_pitch = w * (total <= 3 ? 0.20f : 0.175f);
+        int maxd = total > 1 ? total - 1 : 0;
+        for (d = maxd; d >= 0; d--) {
+            if (d == 0) {
+                float x = w * 0.5f +
+                          ((float)g.cursor - (float)(total - 1) * 0.5f) *
+                              row_pitch;
+                users_draw_tile(s, g.cursor, x, cy, rsel, 0);
+            } else {
+                int li = g.cursor - d;
+                int ri = g.cursor + d;
+                float r = rsel * (d == 1 ? 0.76f : 0.60f);
+                if (li >= 0) {
+                    float x = w * 0.5f +
+                              ((float)li - (float)(total - 1) * 0.5f) *
+                                  row_pitch;
+                    users_draw_tile(s, li, x, cy, r, d);
+                }
+                if (ri < total) {
+                    float x = w * 0.5f +
+                              ((float)ri - (float)(total - 1) * 0.5f) *
+                                  row_pitch;
+                    users_draw_tile(s, ri, x, cy, r, d);
+                }
+            }
+        }
+    } else {
+        for (d = 2; d >= 0; d--) {
+            if (d == 0) {
+                if (g.cursor >= 0 && g.cursor < total)
+                    users_draw_tile(s, g.cursor, w * 0.5f, cy, rsel, 0);
+            } else {
+                int li = g.cursor - d;
+                int ri = g.cursor + d;
+                float r = rsel * (d == 1 ? 0.76f : 0.60f);
+                if (li >= 0)
+                    users_draw_tile(s, li, w * 0.5f - (float)d * pitch,
+                                    cy, r, d);
+                if (ri < total)
+                    users_draw_tile(s, ri, w * 0.5f + (float)d * pitch,
+                                    cy, r, d);
+            }
+        }
+    }
+
+    if (g.message[0] && s->elapsed_time < g.message_until) {
+        float mscale = base * 0.42f;
+        float mw = render_text_width(g.message, mscale);
+        float ph = h * 0.042f;
+        float pw = mw + h * 0.04f;
+        users_draw_pill((w - pw) * 0.5f, h * 0.795f, pw, ph,
+                        0.0f, 0.0f, 0.0f, 0.62f);
+        users_text_center(g.message, w * 0.5f,
+                          h * 0.795f + (ph - (float)render_font_size(mscale)) * 0.34f,
+                          mscale, 0.95f, 0.97f, 1.0f, 1.0f, false);
+    } else if (!g.osk_open) {
+        users_text_center(users_context_text(), w * 0.5f, h * 0.82f,
+                          base * 0.36f,
+                          t->dim_r, t->dim_g, t->dim_b, 0.80f, false);
+    }
+
+    if (!g.osk_open) {
+        users_hint hints[4];
+        int n = 0;
+        hints[n].badge = "A"; hints[n].label = "Sign in"; n++;
+        hints[n].badge = "X"; hints[n].label = "Manage"; n++;
+        if (s->users_from_switch) {
+            hints[n].badge = "B"; hints[n].label = "Back"; n++;
+        }
+        hints[n].badge = "L1/R1"; hints[n].label = "Browse"; n++;
+        users_draw_hints(s, h * 0.885f, hints, n);
+    }
 
     if (g.osk_open) {
-        render_draw_rect(0.0f, 0.0f, w, h, 0.0f, 0.0f, 0.0f, 0.35f);
-        render_draw_text(g.osk_text, margin, h * 0.80f, base * 0.6f,
-                         t->text_r, t->text_g, t->text_b, 1.0f);
+        render_draw_rect(0.0f, 0.0f, w, h, 0.0f, 0.0f, 0.0f, 0.42f);
+        if (g.osk_text[0])
+            users_text_center(g.osk_text, w * 0.5f, h * 0.80f,
+                              base * 0.55f, 1.0f, 1.0f, 1.0f, 0.95f, true);
     } else if (g.mode == UM_MANAGE) {
         users_draw_manage(s);
     } else if (g.mode == UM_COLOR) {
         users_draw_color(s);
     } else if (g.mode == UM_DELETE) {
         users_draw_delete(s);
-    }
-
-    if (g.message[0] && s->elapsed_time < g.message_until) {
-        float mw = render_text_width(g.message, base * 0.48f);
-        render_draw_rect((w - mw) * 0.5f - base * 0.6f, h * 0.75f,
-                         mw + base * 1.2f, base * 1.6f,
-                         0.0f, 0.0f, 0.0f, 0.65f);
-        render_draw_text(g.message, (w - mw) * 0.5f, h * 0.775f,
-                         base * 0.48f, t->text_r, t->text_g, t->text_b, 1.0f);
     }
 }
