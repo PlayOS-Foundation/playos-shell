@@ -77,6 +77,9 @@ static struct {
     char   osk_text[PLAYOS_TEXT_MAX];
     char   message[160];
     double message_until;
+
+    Texture2D glow_tex;
+    bool      glow_done;
 } g;
 
 void
@@ -588,7 +591,12 @@ users_delete_profile(struct playos_shell *s, const char *id, int delete_data)
 void
 screen_users_enter(struct playos_shell *s)
 {
+    Texture2D keep_tex = g.glow_tex;
+    bool keep_done = g.glow_done;
+
     memset(&g, 0, sizeof(g));
+    g.glow_tex = keep_tex;
+    g.glow_done = keep_done;
     g.cursor = 0;
     g.mode = UM_PICKER;
     g.color_cursor = 0;
@@ -782,9 +790,82 @@ users_clampf(float v, float lo, float hi)
     return v;
 }
 
+static Color
+users_rgba(float r, float g, float b, float a)
+{
+    Color c;
+    c.r = (unsigned char)(users_clampf(r, 0.0f, 1.0f) * 255.0f);
+    c.g = (unsigned char)(users_clampf(g, 0.0f, 1.0f) * 255.0f);
+    c.b = (unsigned char)(users_clampf(b, 0.0f, 1.0f) * 255.0f);
+    c.a = (unsigned char)(users_clampf(a, 0.0f, 1.0f) * 255.0f);
+    return c;
+}
+
+static int
+users_circle_segments(float radius)
+{
+    int seg = (int)(radius * 1.1f);
+    if (seg < 32) seg = 32;
+    if (seg > 192) seg = 192;
+    return seg;
+}
+
+static void
+users_fill_circle(float cx, float cy, float radius,
+                  float r, float g, float b, float a)
+{
+    if (radius <= 0.0f)
+        return;
+    DrawCircleSector((Vector2){ cx, cy }, radius, 0.0f, 360.0f,
+                     users_circle_segments(radius), users_rgba(r, g, b, a));
+}
+
+static void
+users_ring(float cx, float cy, float radius, float thickness,
+           float r, float g, float b, float a)
+{
+    float inner, outer;
+    if (radius <= 0.0f || thickness <= 0.0f)
+        return;
+    inner = radius - thickness * 0.5f;
+    outer = radius + thickness * 0.5f;
+    if (inner < 0.0f)
+        inner = 0.0f;
+    DrawRing((Vector2){ cx, cy }, inner, outer, 0.0f, 360.0f,
+             users_circle_segments(outer), users_rgba(r, g, b, a));
+}
+
+static void
+users_glow_ensure(void)
+{
+    if (g.glow_done)
+        return;
+    g.glow_done = true;
+    {
+        Image img = GenImageGradientRadial(256, 256, 0.0f, WHITE, BLANK);
+        g.glow_tex = LoadTextureFromImage(img);
+        UnloadImage(img);
+    }
+}
+
+static void
+users_draw_glow(float cx, float cy, float radius,
+                float r, float g_out, float b, float a)
+{
+    if (g.glow_tex.id == 0 || radius <= 0.0f)
+        return;
+    DrawTexturePro(g.glow_tex,
+                   (Rectangle){ 0.0f, 0.0f, (float)g.glow_tex.width,
+                                (float)g.glow_tex.height },
+                   (Rectangle){ cx - radius, cy - radius,
+                                radius * 2.0f, radius * 2.0f },
+                   (Vector2){ 0.0f, 0.0f }, 0.0f,
+                   users_rgba(r, g_out, b, a));
+}
+
 static void
 users_draw_pill(float x, float y, float w, float h,
-                float r, float g, float b, float a)
+                float r, float g_c, float b, float a)
 {
     float rad;
 
@@ -792,12 +873,12 @@ users_draw_pill(float x, float y, float w, float h,
         return;
     rad = h * 0.5f;
     if (w <= h) {
-        render_draw_circle(x + w * 0.5f, y + rad, rad, r, g, b, a);
+        users_fill_circle(x + w * 0.5f, y + rad, rad, r, g_c, b, a);
         return;
     }
-    render_draw_rect(x + rad, y, w - h, h, r, g, b, a);
-    render_draw_circle(x + rad, y + rad, rad, r, g, b, a);
-    render_draw_circle(x + w - rad, y + rad, rad, r, g, b, a);
+    render_draw_rect(x + rad, y, w - h, h, r, g_c, b, a);
+    users_fill_circle(x + rad, y + rad, rad, r, g_c, b, a);
+    users_fill_circle(x + w - rad, y + rad, rad, r, g_c, b, a);
 }
 
 static void
@@ -910,14 +991,14 @@ users_draw_background(struct playos_shell *s, float fr, float fg, float fb)
                                 r0, g0, b0, 1.0f,
                                 r1, g1, b1, 1.0f);
 
-    /* Soft halo behind the focused avatar (PS5-style spotlight). */
-    render_draw_circle(w * 0.5f, cy, h * 0.58f, fr, fg, fb, 0.045f);
-    render_draw_circle(w * 0.5f, cy, h * 0.42f, fr, fg, fb, 0.055f);
-    render_draw_circle(w * 0.5f, cy, h * 0.28f, fr, fg, fb, 0.060f);
+    /* Soft radial halo behind the focused avatar (PS5-style spotlight). */
+    users_glow_ensure();
+    users_draw_glow(w * 0.5f, cy, h * 0.72f, fr, fg, fb, 0.42f);
+    users_draw_glow(w * 0.5f, cy, h * 0.40f, fr, fg, fb, 0.22f);
 
     /* Cool ambient wash on the far corners. */
-    render_draw_circle(w * 0.08f, h * 0.18f, h * 0.40f, 0.18f, 0.40f, 0.92f, 0.05f);
-    render_draw_circle(w * 0.93f, h * 0.80f, h * 0.36f, 0.32f, 0.24f, 0.86f, 0.045f);
+    users_draw_glow(w * 0.06f, h * 0.14f, h * 0.68f, 0.18f, 0.40f, 0.92f, 0.18f);
+    users_draw_glow(w * 0.95f, h * 0.84f, h * 0.62f, 0.32f, 0.24f, 0.86f, 0.16f);
 
     /* Deterministic sparse bokeh dots. */
     for (i = 0; i < 56; i++) {
@@ -925,7 +1006,7 @@ users_draw_background(struct playos_shell *s, float fr, float fg, float fb)
         float fy = (float)((i * 271 + 89) % 1000) / 1000.0f * 0.82f;
         float rad = (i % 7 == 0) ? h * 0.0032f : h * 0.0015f;
         float a = 0.05f + (float)((i * 19) % 30) / 400.0f;
-        render_draw_circle(fx * w, fy * h, rad, 0.72f, 0.84f, 1.0f, a);
+        users_fill_circle(fx * w, fy * h, rad, 0.72f, 0.84f, 1.0f, a);
     }
 
     /* Bottom vignette so the hint strip reads cleanly. */
@@ -957,14 +1038,13 @@ users_draw_tile(struct playos_shell *s, int idx, float cx, float cy,
     shell_profile_color_rgb(color, &cr, &cg, &cb);
 
     if (focused) {
-        render_draw_circle(cx, cy, radius * 1.55f, cr, cg, cb, 0.065f);
-        render_draw_circle(cx, cy, radius * 1.30f, cr, cg, cb, 0.10f);
-        render_draw_circle(cx, cy, radius * 1.16f, cr, cg, cb, 0.15f);
-        render_draw_circle(cx, cy + radius * 0.06f, radius * 1.04f,
-                           0.0f, 0.0f, 0.0f, 0.42f);
+        users_glow_ensure();
+        users_draw_glow(cx, cy, radius * 2.15f, cr, cg, cb, 0.40f);
+        users_fill_circle(cx, cy + radius * 0.06f, radius * 1.04f,
+                          0.0f, 0.0f, 0.0f, 0.42f);
     } else {
-        render_draw_circle(cx, cy + radius * 0.05f, radius * 1.03f,
-                           0.0f, 0.0f, 0.0f, 0.30f);
+        users_fill_circle(cx, cy + radius * 0.05f, radius * 1.03f,
+                          0.0f, 0.0f, 0.0f, 0.30f);
     }
 
     if (kind == 2) {
@@ -973,14 +1053,14 @@ users_draw_tile(struct playos_shell *s, int idx, float cx, float cy,
         float thick = radius * 0.105f;
 
         shell_profile_color_rgb("teal", &ar, &ag, &ab);
-        render_draw_circle(cx, cy, radius, 0.09f, 0.13f, 0.21f,
-                           focused ? 0.94f : 0.72f * alpha);
-        render_draw_circle(cx, cy, radius * 0.90f, ar, ag, ab,
-                           focused ? 0.10f : 0.05f * alpha);
-        render_draw_circle_lines(cx, cy, radius, ar, ag, ab,
-                                 focused ? 0.95f : 0.55f * alpha);
-        render_draw_circle_lines(cx, cy, radius * 0.985f, ar, ag, ab,
-                                 focused ? 0.50f : 0.22f * alpha);
+        users_fill_circle(cx, cy, radius, 0.09f, 0.13f, 0.21f,
+                          focused ? 0.94f : 0.72f * alpha);
+        users_fill_circle(cx, cy, radius * 0.90f, ar, ag, ab,
+                          focused ? 0.10f : 0.05f * alpha);
+        users_ring(cx, cy, radius, radius * 0.022f + h * 0.0015f,
+                   ar, ag, ab, focused ? 0.95f : 0.55f * alpha);
+        users_ring(cx, cy, radius * 0.985f, radius * 0.010f + h * 0.0008f,
+                   ar, ag, ab, focused ? 0.50f : 0.22f * alpha);
         render_draw_rect(cx - len, cy - thick * 0.5f, len * 2.0f, thick,
                          0.93f, 0.97f, 1.0f,
                          focused ? 1.0f : 0.65f * alpha);
@@ -988,25 +1068,25 @@ users_draw_tile(struct playos_shell *s, int idx, float cx, float cy,
                          0.93f, 0.97f, 1.0f,
                          focused ? 1.0f : 0.65f * alpha);
     } else {
-        render_draw_circle(cx, cy, radius,
-                           cr * 0.55f, cg * 0.55f, cb * 0.55f,
-                           focused ? 1.0f : alpha);
-        render_draw_circle(cx - radius * 0.03f, cy - radius * 0.04f,
-                           radius * 0.90f, cr * 0.94f, cg * 0.94f, cb * 0.94f,
-                           focused ? 0.96f : alpha * 0.9f);
-        render_draw_circle(cx - radius * 0.24f, cy - radius * 0.28f,
-                           radius * 0.56f, 1.0f, 1.0f, 1.0f,
-                           focused ? 0.07f : 0.04f);
-        render_draw_circle_lines(cx, cy, radius * 0.97f, 1.0f, 1.0f, 1.0f,
-                                 focused ? 0.20f : 0.09f);
+        users_fill_circle(cx, cy, radius,
+                          cr * 0.55f, cg * 0.55f, cb * 0.55f,
+                          focused ? 1.0f : alpha);
+        users_fill_circle(cx - radius * 0.03f, cy - radius * 0.04f,
+                          radius * 0.90f, cr * 0.94f, cg * 0.94f, cb * 0.94f,
+                          focused ? 0.96f : alpha * 0.9f);
+        users_fill_circle(cx - radius * 0.24f, cy - radius * 0.28f,
+                          radius * 0.56f, 1.0f, 1.0f, 1.0f,
+                          focused ? 0.07f : 0.04f);
+        users_ring(cx, cy, radius * 0.97f, radius * 0.012f + h * 0.0008f,
+                   1.0f, 1.0f, 1.0f, focused ? 0.20f : 0.09f);
 
         if (kind == 1) {
-            render_draw_circle(cx, cy - radius * 0.16f, radius * 0.23f,
-                               0.86f, 0.90f, 0.96f,
-                               focused ? 0.92f : 0.78f * alpha);
-            render_draw_circle(cx, cy + radius * 0.50f, radius * 0.41f,
-                               0.86f, 0.90f, 0.96f,
-                               focused ? 0.92f : 0.78f * alpha);
+            users_fill_circle(cx, cy - radius * 0.16f, radius * 0.23f,
+                              0.86f, 0.90f, 0.96f,
+                              focused ? 0.92f : 0.78f * alpha);
+            users_fill_circle(cx, cy + radius * 0.50f, radius * 0.41f,
+                              0.86f, 0.90f, 0.96f,
+                              focused ? 0.92f : 0.78f * alpha);
         } else {
             char initial[8];
             float iscale = focused ? base * 1.9f : base * 1.05f;
@@ -1028,12 +1108,12 @@ users_draw_tile(struct playos_shell *s, int idx, float cx, float cy,
     }
 
     if (focused) {
-        int k;
-        for (k = 0; k < 3; k++)
-            render_draw_circle_lines(cx, cy,
-                                     radius * 1.055f + (float)k * radius * 0.012f,
-                                     1.0f, 1.0f, 1.0f,
-                                     0.95f - (float)k * 0.26f);
+        users_ring(cx, cy, radius * 1.055f,
+                   radius * 0.030f + h * 0.0015f,
+                   1.0f, 1.0f, 1.0f, 0.95f);
+        users_ring(cx, cy, radius * 1.055f + radius * 0.045f,
+                   radius * 0.010f + h * 0.0008f,
+                   1.0f, 1.0f, 1.0f, 0.32f);
     }
 
     render_begin_scissor((int)(cx - clip_w * 0.5f),
@@ -1172,8 +1252,8 @@ users_draw_manage(struct playos_shell *s)
         float ax = bx + bw * 0.13f;
         float ay = by + bh * 0.20f;
         float name_font = (float)render_font_size(base * 0.55f);
-        render_draw_circle(ax, ay, r, cr, cg, cb, 1.0f);
-        render_draw_circle_lines(ax, ay, r, 1.0f, 1.0f, 1.0f, 0.35f);
+        users_fill_circle(ax, ay, r, cr, cg, cb, 1.0f);
+        users_ring(ax, ay, r, r * 0.06f, 1.0f, 1.0f, 1.0f, 0.35f);
         render_draw_text_bold(g.target_name, ax + r * 1.5f,
                               ay - name_font * 0.42f, base * 0.55f,
                               1.0f, 1.0f, 1.0f, 1.0f);
@@ -1229,31 +1309,28 @@ users_draw_color(struct playos_shell *s)
     cy = by + bh * 0.48f;
     step = (bw * 0.86f) / 8.0f;
     cx = bx + bw * 0.07f + step * 0.5f;
+    users_glow_ensure();
     {
         float rr, gg, bb;
         shell_profile_color_rgb(k_colors[g.color_cursor], &rr, &gg, &bb);
-        render_draw_circle(cx + step * (float)g.color_cursor, cy,
-                           step * 0.62f, rr, gg, bb, 0.10f);
-        render_draw_circle(cx + step * (float)g.color_cursor, cy,
-                           step * 0.50f, rr, gg, bb, 0.14f);
+        users_draw_glow(cx + step * (float)g.color_cursor, cy,
+                        step * 0.85f, rr, gg, bb, 0.34f);
     }
     for (i = 0; i < 8; i++) {
         float rr, gg, bb;
         bool sel = (i == g.color_cursor);
         shell_profile_color_rgb(k_colors[i], &rr, &gg, &bb);
-        render_draw_circle(cx, cy, step * 0.34f,
-                           rr * 0.80f, gg * 0.80f, bb * 0.80f, 1.0f);
-        render_draw_circle(cx - step * 0.03f, cy - step * 0.04f,
-                           step * 0.29f, rr, gg, bb, 1.0f);
-        render_draw_circle(cx - step * 0.09f, cy - step * 0.11f,
-                           step * 0.15f, 1.0f, 1.0f, 1.0f, 0.12f);
+        users_fill_circle(cx, cy, step * 0.34f,
+                          rr * 0.80f, gg * 0.80f, bb * 0.80f, 1.0f);
+        users_fill_circle(cx - step * 0.03f, cy - step * 0.04f,
+                          step * 0.29f, rr, gg, bb, 1.0f);
+        users_fill_circle(cx - step * 0.09f, cy - step * 0.11f,
+                          step * 0.15f, 1.0f, 1.0f, 1.0f, 0.12f);
         if (sel) {
-            int k;
-            for (k = 0; k < 3; k++)
-                render_draw_circle_lines(cx, cy,
-                                         step * 0.43f + (float)k * step * 0.025f,
-                                         1.0f, 1.0f, 1.0f,
-                                         0.95f - (float)k * 0.26f);
+            users_ring(cx, cy, step * 0.45f, step * 0.035f,
+                       1.0f, 1.0f, 1.0f, 0.95f);
+            users_ring(cx, cy, step * 0.45f + step * 0.055f,
+                       step * 0.015f, 1.0f, 1.0f, 1.0f, 0.32f);
         }
         cx += step;
     }
