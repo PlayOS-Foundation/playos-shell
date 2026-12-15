@@ -21,6 +21,7 @@
 #include "raylib.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,6 +62,7 @@ static struct {
     char   active[33];
 
     int    cursor;
+    float  pos;         /* eased cursor position for smooth carousel motion */
     int    mode;
     int    manage_cursor;
     int    delete_cursor;      /* 0 erase data, 1 remove user only */
@@ -610,6 +612,7 @@ screen_users_enter(struct playos_shell *s)
     }
     if (g.cursor >= g.count + 2)
         g.cursor = 0;
+    g.pos = (float)g.cursor;
     PLAYOS_LOG_I("users", "picker: %d local user(s), active %s, from_switch=%d",
                  g.count, g.active, s->users_from_switch);
 }
@@ -665,6 +668,25 @@ users_activate_tile(struct playos_shell *s, int idx)
     }
 }
 
+static void
+users_anim_tick(struct playos_shell *s)
+{
+    float target = (float)g.cursor;
+    float diff = target - g.pos;
+    float dt;
+
+    if (s->reduce_motion || fabsf(diff) < 0.0015f) {
+        g.pos = target;
+        return;
+    }
+    dt = s->frame_time;
+    if (!(dt > 0.0f))
+        dt = 1.0f / 60.0f;
+    if (dt > 0.1f)
+        dt = 0.1f;
+    g.pos += diff * (1.0f - expf(-dt / 0.085f));
+}
+
 void
 screen_users_update(struct playos_shell *s)
 {
@@ -672,6 +694,8 @@ screen_users_update(struct playos_shell *s)
 
     if (s->is_suspended)
         return;
+
+    users_anim_tick(s);
 
     if (g.osk_open) {
         users_handle_osk(s);
@@ -959,17 +983,35 @@ users_tile_text(int idx, const char **label, const char **color, int *kind)
 }
 
 static void
-users_focus_rgb(float *r, float *g_out, float *b)
+users_color_at(int idx, float *r, float *g_out, float *b)
 {
     const char *color = "slate";
 
-    if (g.cursor < g.count)
-        color = g.users[g.cursor].color;
-    else if (g.cursor == g.count)
+    if (idx < 0)
+        idx = 0;
+    if (idx >= g.count + 2)
+        idx = g.count + 1;
+    if (idx < g.count)
+        color = g.users[idx].color;
+    else if (idx == g.count)
         color = "slate";
     else
         color = "teal";
     shell_profile_color_rgb(color, r, g_out, b);
+}
+
+static void
+users_focus_rgb(float *r, float *g_out, float *b)
+{
+    int i0 = (int)floorf(g.pos);
+    float frac = users_clampf(g.pos - (float)i0, 0.0f, 1.0f);
+    float r0, g0, b0, r1, g1, b1;
+
+    users_color_at(i0, &r0, &g0, &b0);
+    users_color_at(i0 + 1, &r1, &g1, &b1);
+    *r = r0 + (r1 - r0) * frac;
+    *g_out = g0 + (g1 - g0) * frac;
+    *b = b0 + (b1 - b0) * frac;
 }
 
 static void
@@ -1017,35 +1059,32 @@ users_draw_background(struct playos_shell *s, float fr, float fg, float fb)
 
 static void
 users_draw_tile(struct playos_shell *s, int idx, float cx, float cy,
-                float radius, int dist)
+                float radius, float dist)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     float base = h / 240.0f * s->dpi_scale;
-    bool focused = (dist == 0);
+    float focus = users_clampf(1.0f - dist, 0.0f, 1.0f);
+    float alpha = users_clampf(1.0f - 0.30f * dist, 0.36f, 1.0f);
+    float solid = alpha + (1.0f - alpha) * focus;
     const char *label;
     const char *color;
     int kind;
     float cr, cg, cb;
-    float alpha = focused ? 1.0f : (dist == 1 ? 0.70f : 0.36f);
-    float label_scale = focused ? base * 0.62f : base * 0.42f;
+    float label_scale = base * (0.42f + 0.20f * focus);
     float label_font = (float)render_font_size(label_scale);
-    float label_y = cy + radius + (focused ? h * 0.022f : h * 0.015f);
-    float clip_w = focused ? w * 0.20f : w * 0.145f;
+    float label_y = cy + radius + h * (0.015f + 0.007f * focus);
+    float clip_w = w * (0.145f + 0.055f * focus);
 
     users_tile_text(idx, &label, &color, &kind);
     shell_profile_color_rgb(color, &cr, &cg, &cb);
 
-    if (focused) {
+    if (focus > 0.01f) {
         users_glow_ensure();
-        users_draw_glow(cx, cy, radius * 2.15f, cr, cg, cb, 0.40f);
-        users_fill_circle(cx, cy + radius * 0.06f, radius * 1.04f,
-                          0.0f, 0.0f, 0.0f, 0.42f);
-    } else {
-        users_fill_circle(cx, cy + radius * 0.05f, radius * 1.03f,
-                          0.0f, 0.0f, 0.0f, 0.30f);
+        users_draw_glow(cx, cy, radius * 2.15f, cr, cg, cb, 0.40f * focus);
     }
+    users_fill_circle(cx, cy + radius * (0.05f + 0.01f * focus), radius * 1.04f,
+                      0.0f, 0.0f, 0.0f, 0.30f + 0.12f * focus);
 
     if (kind == 2) {
         float ar, ag, ab;
@@ -1054,42 +1093,41 @@ users_draw_tile(struct playos_shell *s, int idx, float cx, float cy,
 
         shell_profile_color_rgb("teal", &ar, &ag, &ab);
         users_fill_circle(cx, cy, radius, 0.09f, 0.13f, 0.21f,
-                          focused ? 0.94f : 0.72f * alpha);
+                          (0.72f + 0.22f * focus) * alpha);
         users_fill_circle(cx, cy, radius * 0.90f, ar, ag, ab,
-                          focused ? 0.10f : 0.05f * alpha);
+                          (0.05f + 0.05f * focus) * alpha);
         users_ring(cx, cy, radius, radius * 0.022f + h * 0.0015f,
-                   ar, ag, ab, focused ? 0.95f : 0.55f * alpha);
+                   ar, ag, ab, (0.55f + 0.40f * focus) * alpha);
         users_ring(cx, cy, radius * 0.985f, radius * 0.010f + h * 0.0008f,
-                   ar, ag, ab, focused ? 0.50f : 0.22f * alpha);
+                   ar, ag, ab, (0.22f + 0.28f * focus) * alpha);
         render_draw_rect(cx - len, cy - thick * 0.5f, len * 2.0f, thick,
                          0.93f, 0.97f, 1.0f,
-                         focused ? 1.0f : 0.65f * alpha);
+                         (0.65f + 0.35f * focus) * alpha);
         render_draw_rect(cx - thick * 0.5f, cy - len, thick, len * 2.0f,
                          0.93f, 0.97f, 1.0f,
-                         focused ? 1.0f : 0.65f * alpha);
+                         (0.65f + 0.35f * focus) * alpha);
     } else {
         users_fill_circle(cx, cy, radius,
-                          cr * 0.55f, cg * 0.55f, cb * 0.55f,
-                          focused ? 1.0f : alpha);
+                          cr * 0.55f, cg * 0.55f, cb * 0.55f, solid);
         users_fill_circle(cx - radius * 0.03f, cy - radius * 0.04f,
                           radius * 0.90f, cr * 0.94f, cg * 0.94f, cb * 0.94f,
-                          focused ? 0.96f : alpha * 0.9f);
+                          solid * (0.90f + 0.06f * focus));
         users_fill_circle(cx - radius * 0.24f, cy - radius * 0.28f,
                           radius * 0.56f, 1.0f, 1.0f, 1.0f,
-                          focused ? 0.07f : 0.04f);
+                          (0.04f + 0.03f * focus) * alpha);
         users_ring(cx, cy, radius * 0.97f, radius * 0.012f + h * 0.0008f,
-                   1.0f, 1.0f, 1.0f, focused ? 0.20f : 0.09f);
+                   1.0f, 1.0f, 1.0f, 0.09f + 0.11f * focus);
 
         if (kind == 1) {
             users_fill_circle(cx, cy - radius * 0.16f, radius * 0.23f,
                               0.86f, 0.90f, 0.96f,
-                              focused ? 0.92f : 0.78f * alpha);
+                              (0.78f + 0.14f * focus) * alpha);
             users_fill_circle(cx, cy + radius * 0.50f, radius * 0.41f,
                               0.86f, 0.90f, 0.96f,
-                              focused ? 0.92f : 0.78f * alpha);
+                              (0.78f + 0.14f * focus) * alpha);
         } else {
             char initial[8];
-            float iscale = focused ? base * 1.9f : base * 1.05f;
+            float iscale = base * (1.05f + 0.85f * focus);
             float iw;
             float ih = (float)render_font_size(iscale);
             float tx, ty;
@@ -1101,19 +1139,19 @@ users_draw_tile(struct playos_shell *s, int idx, float cx, float cy,
             ty = cy - ih * 0.46f;
             render_draw_text_bold(initial, tx + ih * 0.03f, ty + ih * 0.04f,
                                   iscale, 0.0f, 0.0f, 0.0f,
-                                  focused ? 0.32f : 0.22f * alpha);
+                                  (0.22f + 0.10f * focus) * alpha);
             render_draw_text_bold(initial, tx, ty, iscale, 1.0f, 1.0f, 1.0f,
-                                  focused ? 1.0f : alpha);
+                                  solid);
         }
     }
 
-    if (focused) {
+    if (focus > 0.01f) {
         users_ring(cx, cy, radius * 1.055f,
                    radius * 0.030f + h * 0.0015f,
-                   1.0f, 1.0f, 1.0f, 0.95f);
+                   1.0f, 1.0f, 1.0f, 0.95f * focus);
         users_ring(cx, cy, radius * 1.055f + radius * 0.045f,
                    radius * 0.010f + h * 0.0008f,
-                   1.0f, 1.0f, 1.0f, 0.32f);
+                   1.0f, 1.0f, 1.0f, 0.32f * focus);
     }
 
     render_begin_scissor((int)(cx - clip_w * 0.5f),
@@ -1121,35 +1159,45 @@ users_draw_tile(struct playos_shell *s, int idx, float cx, float cy,
                          (int)clip_w, (int)(label_font + h * 0.04f));
     users_text_center(label, cx, label_y, label_scale,
                       1.0f, 1.0f, 1.0f,
-                      focused ? 1.0f : alpha * 0.92f, true);
+                      users_clampf(alpha * 0.92f + focus * 0.30f, 0.0f, 1.0f),
+                      true);
     render_end_scissor();
 
     {
         const char *badge = NULL;
         bool accent = false;
+        bool is_active = (kind == 0 &&
+                          strcmp(g.users[idx].id, g.active) == 0);
+        bool is_target = (idx == g.cursor);
         float bscale = base * 0.28f;
         float tw, ph, pw, by, ba;
 
         if (kind == 0) {
-            if (strcmp(g.users[idx].id, g.active) == 0) {
+            if (is_active) {
                 badge = "LAST USED";
                 accent = true;
-            } else if (focused) {
+            } else if (is_target) {
                 badge = "SIGN IN";
             }
         } else if (kind == 1) {
-            badge = focused ? "TEMPORARY" : NULL;
+            if (is_target)
+                badge = "TEMPORARY";
         } else {
-            badge = focused ? "NEW PROFILE" : NULL;
+            if (is_target)
+                badge = "NEW PROFILE";
         }
         if (!badge)
+            return;
+        ba = is_active
+                 ? users_clampf(alpha * 0.85f + focus * 0.35f, 0.0f, 1.0f)
+                 : focus * 0.95f;
+        if (ba < 0.04f)
             return;
 
         tw = render_text_width_bold(badge, bscale);
         ph = h * 0.034f;
         pw = tw + h * 0.024f;
         by = label_y + label_font + h * 0.013f;
-        ba = focused ? 1.0f : alpha * 0.85f;
         if (pw < ph)
             pw = ph;
         {
@@ -1175,7 +1223,6 @@ users_draw_tile(struct playos_shell *s, int idx, float cx, float cy,
             }
         }
     }
-    (void)t;
 }
 
 static const char *
@@ -1406,6 +1453,9 @@ screen_users_busy(const struct playos_shell *s)
 {
     if (g.osk_open || g.mode != UM_PICKER)
         return true;
+    if (s && !s->reduce_motion &&
+        fabsf(g.pos - (float)g.cursor) > 0.002f)
+        return true;
     return g.message[0] && s && s->elapsed_time < g.message_until;
 }
 
@@ -1421,7 +1471,6 @@ screen_users_draw(struct playos_shell *s)
     float cy = h * 0.48f;
     float pitch = w * 0.195f;
     float rsel = h * 0.145f;
-    int d;
 
     if (w <= 0 || h <= 0)
         return;
@@ -1452,49 +1501,64 @@ screen_users_draw(struct playos_shell *s)
     }
 
     if (total <= 5) {
-        /* Few profiles: keep the whole row centred like a PS5 user row. */
+        /* Few profiles: whole row centred, selection scales/slides smoothly. */
         float row_pitch = w * (total <= 3 ? 0.20f : 0.175f);
-        int maxd = total > 1 ? total - 1 : 0;
-        for (d = maxd; d >= 0; d--) {
-            if (d == 0) {
-                float x = w * 0.5f +
-                          ((float)g.cursor - (float)(total - 1) * 0.5f) *
-                              row_pitch;
-                users_draw_tile(s, g.cursor, x, cy, rsel, 0);
-            } else {
-                int li = g.cursor - d;
-                int ri = g.cursor + d;
-                float r = rsel * (d == 1 ? 0.76f : 0.60f);
-                if (li >= 0) {
-                    float x = w * 0.5f +
-                              ((float)li - (float)(total - 1) * 0.5f) *
-                                  row_pitch;
-                    users_draw_tile(s, li, x, cy, r, d);
-                }
-                if (ri < total) {
-                    float x = w * 0.5f +
-                              ((float)ri - (float)(total - 1) * 0.5f) *
-                                  row_pitch;
-                    users_draw_tile(s, ri, x, cy, r, d);
+        int order[5];
+        int i, j;
+
+        for (i = 0; i < total; i++)
+            order[i] = i;
+        for (i = 0; i < total; i++) {
+            for (j = i + 1; j < total; j++) {
+                float da = fabsf((float)order[i] - g.pos);
+                float db = fabsf((float)order[j] - g.pos);
+                if (db > da) {
+                    int tmp = order[i];
+                    order[i] = order[j];
+                    order[j] = tmp;
                 }
             }
         }
+        for (i = 0; i < total; i++) {
+            int idx = order[i];
+            float dist = fabsf((float)idx - g.pos);
+            float rdist = users_clampf(dist, 0.0f, 2.4f);
+            float r = rsel / (1.0f + 0.30f * rdist);
+            float x = w * 0.5f +
+                      ((float)idx - (float)(total - 1) * 0.5f) * row_pitch;
+            users_draw_tile(s, idx, x, cy, r, dist);
+        }
     } else {
-        for (d = 2; d >= 0; d--) {
-            if (d == 0) {
-                if (g.cursor >= 0 && g.cursor < total)
-                    users_draw_tile(s, g.cursor, w * 0.5f, cy, rsel, 0);
-            } else {
-                int li = g.cursor - d;
-                int ri = g.cursor + d;
-                float r = rsel * (d == 1 ? 0.76f : 0.60f);
-                if (li >= 0)
-                    users_draw_tile(s, li, w * 0.5f - (float)d * pitch,
-                                    cy, r, d);
-                if (ri < total)
-                    users_draw_tile(s, ri, w * 0.5f + (float)d * pitch,
-                                    cy, r, d);
+        int ids[9];
+        int n = 0;
+        int lo = (int)floorf(g.pos) - 3;
+        int hi = (int)ceilf(g.pos) + 3;
+        int i, j;
+
+        if (lo < 0) lo = 0;
+        if (hi >= total) hi = total - 1;
+        for (i = lo; i <= hi && n < 9; i++)
+            ids[n++] = i;
+        for (i = 0; i < n; i++) {
+            for (j = i + 1; j < n; j++) {
+                float da = fabsf((float)ids[i] - g.pos);
+                float db = fabsf((float)ids[j] - g.pos);
+                if (db > da) {
+                    int tmp = ids[i];
+                    ids[i] = ids[j];
+                    ids[j] = tmp;
+                }
             }
+        }
+        for (i = 0; i < n; i++) {
+            int idx = ids[i];
+            float dist = fabsf((float)idx - g.pos);
+            float rdist = users_clampf(dist, 0.0f, 2.4f);
+            float r = rsel / (1.0f + 0.30f * rdist);
+            float x = w * 0.5f + ((float)idx - g.pos) * pitch;
+            if (x < -rsel || x > w + rsel)
+                continue;
+            users_draw_tile(s, idx, x, cy, r, dist);
         }
     }
 
