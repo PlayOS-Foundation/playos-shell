@@ -783,8 +783,6 @@ input_apply_button(struct playos_shell *s, playos_button_mask_t mask, int value)
  * non-zero value (including auto-repeat), ignore release. */
 static void shell_input_volume_adjust(struct playos_shell *s, float delta)
 {
-    (void)s;
-
     PlayOSAudioInfo info;
     if (playos_audio_get_info(&info) != 0) {
         PLAYOS_LOG_W("input", "volume adjust: cannot read audio info");
@@ -796,6 +794,8 @@ static void shell_input_volume_adjust(struct playos_shell *s, float delta)
     if (next > 1.0f) next = 1.0f;
 
     if (playos_audio_set_master_volume(next) == 0) {
+        s->audio_volume_percent = (int)(next * 100.0f + 0.5f);
+        settings_mark_dirty(s);
         PLAYOS_LOG_D("input", "volume set to %.2f", next);
     } else {
         PLAYOS_LOG_W("input", "volume adjust denied (%.2f)", next);

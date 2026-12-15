@@ -194,6 +194,7 @@ struct playos_shell {
     int              display_brightness;        /* 0..100, -1 when unavailable */
     bool             display_brightness_valid;  /* display_brightness filled */
     char             hdmi_mode[16];             /* "mirror" | "external" (S40) */
+    int              audio_volume_percent;      /* persisted master volume 0..100 */
 
     /* ── Settings cursor ── */
     int    settings_tab;            /* enum playos_settings_tab */

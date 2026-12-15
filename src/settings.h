@@ -26,6 +26,8 @@ struct shell_settings {
     bool reduce_motion;
     bool ui_sounds;
     char time_zone[40];     /* Sprint 49: IANA id, e.g. "Europe/Athens" */
+    int  brightness;        /* system-wide backlight 0..100, -1 = not stored */
+    int  volume;            /* system-wide master volume 0..100, -1 = default */
     int  favorite_count;
     char favorites[SETTINGS_MAX_FAVORITES][SETTINGS_FAVORITE_LEN];
 };

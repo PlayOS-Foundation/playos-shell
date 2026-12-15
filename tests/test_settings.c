@@ -140,6 +140,37 @@ main(void)
     read_file(dir2, "hdmi-mode", policy, sizeof(policy));
     CHECK(strcmp(policy, "external\n") == 0, "policy file external");
 
+    /* System brightness/volume persist in the system store, not per profile. */
+    s.display_brightness = 35;
+    s.display_brightness_valid = true;
+    s.audio_volume_percent = 45;
+    settings_mark_dirty(&s);
+    settings_flush_now(&s);
+    {
+        char sysj[512], profj[512];
+        read_file(dir2, "settings.json", sysj, sizeof(sysj));
+        {
+            char ppath[400];
+            snprintf(ppath, sizeof(ppath), "%s", settings_profile_path());
+            FILE *pf = fopen(ppath, "r");
+            size_t n = pf ? fread(profj, 1, sizeof(profj) - 1, pf) : 0;
+            if (pf)
+                fclose(pf);
+            profj[n] = '\0';
+        }
+        CHECK(strstr(sysj, "\"brightness\":35") != NULL,
+              "brightness persisted in system store");
+        CHECK(strstr(sysj, "\"volume\":45") != NULL,
+              "volume persisted in system store");
+        CHECK(strstr(profj, "\"brightness\"") == NULL &&
+              strstr(profj, "\"volume\"") == NULL,
+              "brightness/volume are not per-profile keys");
+        memset(&s, 0, sizeof(s));
+        settings_load(&s);
+        CHECK(s.audio_volume_percent == 45,
+              "volume restored on settings load");
+    }
+
     /* 4. Corrupt live profile file falls back to its backup. */
     settings_mark_dirty(&s);
     settings_flush_now(&s);          /* bak = previous live */

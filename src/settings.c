@@ -20,6 +20,7 @@
 
 #include "timezone.h"
 #include "playos/playos_logging.h"
+#include "playos/playos_display.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -141,6 +142,8 @@ set_defaults(struct shell_settings *st)
     st->reduce_motion = false;
     st->ui_sounds = true;
     snprintf(st->time_zone, sizeof(st->time_zone), "UTC");
+    st->brightness = -1;
+    st->volume = -1;
 }
 
 /* ── Minimal JSON reader (flat object + favorites array) ───────────────── */
@@ -202,6 +205,23 @@ json_bool(const char *json, const char *key, bool *out)
         return 0;
     }
     return -1;
+}
+
+static int
+json_int(const char *json, const char *key, int *out)
+{
+    const char *p = find_value(json, key);
+    char *end = NULL;
+    long v;
+
+    if (!p || !out)
+        return -1;
+    errno = 0;
+    v = strtol(p, &end, 10);
+    if (errno != 0 || end == p)
+        return -1;
+    *out = (int)v;
+    return 0;
 }
 
 static int
@@ -274,6 +294,13 @@ parse_system_fields(const char *json, struct shell_settings *st)
         if (json_string(json, "time_zone", zone, sizeof(zone)) == 0 &&
             tz_valid(zone))
             snprintf(st->time_zone, sizeof(st->time_zone), "%s", zone);
+    }
+    {
+        int n;
+        if (json_int(json, "brightness", &n) == 0 && n >= 0 && n <= 100)
+            st->brightness = n;
+        if (json_int(json, "volume", &n) == 0 && n >= 0 && n <= 100)
+            st->volume = n;
     }
     return 0;
 }
@@ -402,8 +429,23 @@ static int
 build_system_json(char *buf, size_t n, const struct shell_settings *st)
 {
     int off = snprintf(buf, n,
-        "{\"v\":%d,\"hdmi_mode\":\"%s\",\"time_zone\":\"%s\"}\n",
+        "{\"v\":%d,\"hdmi_mode\":\"%s\",\"time_zone\":\"%s\"",
         SETTINGS_VERSION, st->hdmi_mode, st->time_zone);
+    if (off < 0 || (size_t)off >= n)
+        return -1;
+    if (st->brightness >= 0 && st->brightness <= 100) {
+        off += snprintf(buf + off, n - (size_t)off,
+                        ",\"brightness\":%d", st->brightness);
+        if ((size_t)off >= n)
+            return -1;
+    }
+    if (st->volume >= 0 && st->volume <= 100) {
+        off += snprintf(buf + off, n - (size_t)off,
+                        ",\"volume\":%d", st->volume);
+        if ((size_t)off >= n)
+            return -1;
+    }
+    off += snprintf(buf + off, n - (size_t)off, "}\n");
     return (off > 0 && (size_t)off < n) ? 0 : -1;
 }
 
@@ -654,6 +696,25 @@ apply_to_shell(struct playos_shell *s, const struct shell_settings *st)
     PLAYOS_LOG_I("settings", "time zone: %s", st->time_zone);
     s->ui_sounds = st->ui_sounds;
 
+    if (st->brightness >= 0) {
+        if (playos_display_set_brightness(st->brightness) == 0) {
+            s->display_brightness = st->brightness;
+            s->display_brightness_valid = true;
+            PLAYOS_LOG_I("settings", "brightness: %d%%", st->brightness);
+        } else {
+            int p = -1;
+            if (playos_display_get_brightness(&p) == 0) {
+                s->display_brightness = p;
+                s->display_brightness_valid = true;
+            } else {
+                s->display_brightness = -1;
+                s->display_brightness_valid = false;
+            }
+        }
+    }
+    s->audio_volume_percent = (st->volume >= 0 && st->volume <= 100)
+                                  ? st->volume : 70;
+
     s->favorite_count = st->favorite_count;
     for (int i = 0; i < st->favorite_count; i++)
         snprintf(s->favorite_ids[i], sizeof(s->favorite_ids[0]),
@@ -743,6 +804,9 @@ capture_store(struct playos_shell *s, struct shell_settings *st)
     st->screenshot = s->screenshot_enabled;
     st->reduce_motion = s->reduce_motion;
     st->ui_sounds = s->ui_sounds;
+    st->brightness = s->display_brightness_valid ? s->display_brightness : -1;
+    st->volume = (s->audio_volume_percent >= 0 && s->audio_volume_percent <= 100)
+                     ? s->audio_volume_percent : -1;
     /* Sprint 49: the zone is not part of the shell's UI state, so carry it
      * over explicitly — otherwise a theme switch would reset it to UTC. */
     snprintf(st->time_zone, sizeof(st->time_zone), "%s", settings_time_zone());

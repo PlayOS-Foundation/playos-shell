@@ -52,6 +52,7 @@ settings_adjust_brightness(struct playos_shell *s, int delta)
     if (playos_display_set_brightness(target) == 0) {
         s->display_brightness = target;
         s->display_brightness_valid = true;
+        settings_mark_dirty(s);
         return target;
     }
 

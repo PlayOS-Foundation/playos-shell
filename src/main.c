@@ -210,13 +210,22 @@ static bool g_audio_defaults_applied = false;
 static void
 shell_audio_apply_defaults(void)
 {
+    float vol;
+
     if (g_audio_defaults_applied)
         return;
 
-    if (playos_audio_set_master_volume(0.7f) == 0 &&
+    vol = g_shell ? (float)g_shell->audio_volume_percent / 100.0f : 0.70f;
+    if (vol < 0.0f)
+        vol = 0.0f;
+    if (vol > 1.0f)
+        vol = 1.0f;
+
+    if (playos_audio_set_master_volume(vol) == 0 &&
         playos_audio_set_muted(0) == 0) {
         g_audio_defaults_applied = true;
-        PLAYOS_LOG_I("shell", "audio defaults applied (volume=0.70, unmuted)");
+        PLAYOS_LOG_I("shell", "audio defaults applied (volume=%.2f, unmuted)",
+                     (double)vol);
     }
 }
 
