@@ -46,7 +46,8 @@ enum users_mode {
     UM_PICKER = 0,
     UM_MANAGE,
     UM_COLOR,
-    UM_DELETE
+    UM_DELETE,
+    UM_POWER
 };
 
 enum osk_purpose {
@@ -66,6 +67,8 @@ static struct {
     int    mode;
     int    manage_cursor;
     int    delete_cursor;      /* 0 erase data, 1 remove user only */
+    int    power_cursor;       /* 0 rest mode, 1 restart, 2 turn off */
+    int    power_confirm;
     int    color_cursor;
     int    pending_create;     /* 1 Add User, 0 recolour existing */
     char   pending_name[65];
@@ -741,6 +744,54 @@ screen_users_update(struct playos_shell *s)
                 s->users_from_switch = 0;
                 shell_switch_screen(s, SCREEN_HOME);
             }
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_START)) {
+            g.power_cursor = 0;
+            g.power_confirm = 0;
+            g.target_color[0] = '\0';
+            g.mode = UM_POWER;
+        }
+        return;
+    }
+
+    if (g.mode == UM_POWER) {
+        if (g.power_confirm) {
+            if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+                settings_flush_now(s);
+#ifdef PLAYOS_TRUSTED_IPC
+                if (g.power_cursor == 1) {
+                    PLAYOS_LOG_I("users", "power: restart confirmed");
+                    playos_trusted_reboot(-1);
+                } else {
+                    PLAYOS_LOG_I("users", "power: power-off confirmed");
+                    playos_trusted_shutdown(-1);
+                }
+#endif
+                g.power_confirm = 0;
+                g.mode = UM_PICKER;
+            } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+                g.power_confirm = 0;
+            }
+            return;
+        }
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) &&
+            g.power_cursor > 0)
+            g.power_cursor--;
+        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
+                 g.power_cursor < 2)
+            g.power_cursor++;
+        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+            g.mode = UM_PICKER;
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+            if (g.power_cursor == 0) {
+                settings_flush_now(s);
+#ifdef PLAYOS_TRUSTED_IPC
+                PLAYOS_LOG_I("users", "power: rest mode requested");
+                (void)playos_trusted_suspend(-1);
+#endif
+                g.mode = UM_PICKER;
+            } else {
+                g.power_confirm = 1;
+            }
         }
         return;
     }
@@ -1275,6 +1326,66 @@ users_draw_modal_box(struct playos_shell *s, float bw_frac, float bh_frac,
 }
 
 static void
+users_draw_power(struct playos_shell *s)
+{
+    const struct media_bar_theme *t = media_bar_theme_get();
+    float h = (float)s->output_height;
+    float base = h / 240.0f * s->dpi_scale;
+    float bx, by, bw, bh;
+    static const char *rows[3] = { "Rest Mode", "Restart", "Turn Off" };
+    int i;
+
+    if (g.power_confirm) {
+        const char *title = (g.power_cursor == 1) ? "Restart PlayOS?"
+                                                  : "Turn Off PlayOS?";
+        users_draw_modal_box(s, 0.42f, 0.30f, &bx, &by, &bw, &bh);
+        render_draw_text_bold("POWER", bx + bw * 0.07f, by + bh * 0.09f,
+                              base * 0.28f, 0.68f, 0.78f, 0.95f, 0.85f);
+        users_text_center(title, bx + bw * 0.5f, by + bh * 0.30f,
+                          base * 0.50f, 1.0f, 1.0f, 1.0f, 1.0f, true);
+        users_text_center("Any open games will close.",
+                          bx + bw * 0.5f, by + bh * 0.50f, base * 0.34f,
+                          t->dim_r, t->dim_g, t->dim_b, 0.9f, false);
+        {
+            users_hint hints[2] = { { "A", "Confirm" }, { "B", "Cancel" } };
+            users_draw_hints(s, by + bh * 0.72f, hints, 2);
+        }
+        return;
+    }
+
+    users_draw_modal_box(s, 0.38f, 0.45f, &bx, &by, &bw, &bh);
+    render_draw_text_bold("POWER", bx + bw * 0.07f, by + bh * 0.075f,
+                          base * 0.28f, 0.68f, 0.78f, 0.95f, 0.85f);
+    render_draw_text_bold("Console", bx + bw * 0.07f, by + bh * 0.17f,
+                          base * 0.54f, 1.0f, 1.0f, 1.0f, 1.0f);
+    for (i = 0; i < 3; i++) {
+        float rx = bx + bw * 0.06f;
+        float rw = bw * 0.88f;
+        float row_h = h * 0.062f;
+        float row_gap = h * 0.012f;
+        float ry = by + bh * 0.34f + (float)i * (row_h + row_gap);
+        float row_scale = base * 0.48f;
+        float rf = (float)render_font_size(row_scale);
+        bool sel = (i == g.power_cursor);
+        if (sel) {
+            users_draw_pill(rx, ry, rw, row_h,
+                            t->focus_r, t->focus_g, t->focus_b, 0.28f);
+            users_draw_pill(rx + rw * 0.02f, ry + row_h * 0.22f,
+                            rw * 0.012f + h * 0.005f, row_h * 0.56f,
+                            1.0f, 1.0f, 1.0f, 0.90f);
+        }
+        render_draw_text(rows[i], rx + rw * 0.07f,
+                         ry + (row_h - rf) * 0.32f, row_scale,
+                         sel ? 1.0f : 0.68f, sel ? 1.0f : 0.72f,
+                         sel ? 1.0f : 0.82f, sel ? 1.0f : 0.88f);
+    }
+    {
+        users_hint hints[2] = { { "A", "Select" }, { "B", "Back" } };
+        users_draw_hints(s, by + bh * 0.88f, hints, 2);
+    }
+}
+
+static void
 users_draw_manage(struct playos_shell *s)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
@@ -1579,7 +1690,7 @@ screen_users_draw(struct playos_shell *s)
     }
 
     if (!g.osk_open) {
-        users_hint hints[4];
+        users_hint hints[5];
         int n = 0;
         hints[n].badge = "A"; hints[n].label = "Sign in"; n++;
         hints[n].badge = "X"; hints[n].label = "Manage"; n++;
@@ -1587,6 +1698,7 @@ screen_users_draw(struct playos_shell *s)
             hints[n].badge = "B"; hints[n].label = "Back"; n++;
         }
         hints[n].badge = "L1/R1"; hints[n].label = "Browse"; n++;
+        hints[n].badge = "START"; hints[n].label = "Power"; n++;
         users_draw_hints(s, h * 0.885f, hints, n);
     }
 
@@ -1595,6 +1707,8 @@ screen_users_draw(struct playos_shell *s)
         if (g.osk_text[0])
             users_text_center(g.osk_text, w * 0.5f, h * 0.80f,
                               base * 0.55f, 1.0f, 1.0f, 1.0f, 0.95f, true);
+    } else if (g.mode == UM_POWER) {
+        users_draw_power(s);
     } else if (g.mode == UM_MANAGE) {
         users_draw_manage(s);
     } else if (g.mode == UM_COLOR) {

@@ -171,6 +171,15 @@ screen_system_activate(struct playos_shell *s, int item)
         s->users_from_switch = 1;
         shell_switch_screen(s, SCREEN_USERS);
         break;
+    case 9: /* Log Out (S21 follow-up): flush + clear session, force picker */
+        settings_flush_now(s);
+        s->profile_signed_in = false;
+        s->profile_id[0] = '\0';
+        s->profile_name[0] = '\0';
+        s->profile_color[0] = '\0';
+        s->users_from_switch = 0;
+        shell_switch_screen(s, SCREEN_USERS);
+        break;
 
     default:
         break;
