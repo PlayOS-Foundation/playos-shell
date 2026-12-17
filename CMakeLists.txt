@@ -291,10 +291,17 @@ if(BUILD_TESTS)
     target_compile_options(test_update_flow PRIVATE -Wall -Wextra)
     add_test(NAME update_flow COMMAND test_update_flow)
 
+    # Sprint 54: pure shader-source translator, no GL/raylib link dependency
+    add_executable(test_shader_compat tests/test_shader_compat.c)
+    target_include_directories(test_shader_compat PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src)
+    target_compile_options(test_shader_compat PRIVATE -Wall -Wextra)
+    add_test(NAME shader_compat COMMAND test_shader_compat)
+
     # Tests must actually assert: the Release flags carry -DNDEBUG, which turns
     # every assert() into a no-op and made the whole suite vacuous (S49).
     foreach(t test_library_view test_theme test_timezone test_settings test_gallery
-              test_update_flow)
+              test_update_flow test_shader_compat)
         target_compile_options(${t} PRIVATE -UNDEBUG)
     endforeach()
 endif()

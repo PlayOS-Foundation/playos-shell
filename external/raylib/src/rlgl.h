@@ -109,6 +109,11 @@
 
 #define RLGL_VERSION  "6.0"
 
+// PlayOS: translate desktop GLSL 330 shaders to GLSL ES 3.00 on the ES3 backend
+#if defined(PLATFORM_PLAYOS) && defined(GRAPHICS_API_OPENGL_ES3)
+    #include "playos_shader_compat.h"
+#endif
+
 // Function specifiers in case library is build/used as a shared library
 // NOTE: Microsoft specifiers to tell compiler that symbols are imported/exported from a .dll
 // NOTE: visibility(default) attribute makes symbols "visible" when compiled with -fvisibility=hidden
@@ -4202,7 +4207,25 @@ unsigned int rlLoadShader(const char *code, int type)
 
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
     shaderId = glCreateShader(type);
-    glShaderSource(shaderId, 1, &code, NULL);
+
+#if defined(PLATFORM_PLAYOS) && defined(GRAPHICS_API_OPENGL_ES3)
+    char *translated = NULL;
+    if (type == GL_VERTEX_SHADER || type == GL_FRAGMENT_SHADER)
+    {
+        playos_shader_compat_status compatStatus = PLAYOS_SHADER_COMPAT_NO_MATCH;
+        translated = playos_shader_compat_330(code,
+            (type == GL_VERTEX_SHADER) ? PLAYOS_SHADER_VERTEX : PLAYOS_SHADER_FRAGMENT,
+            &compatStatus);
+        if (compatStatus == PLAYOS_SHADER_COMPAT_OOM)
+        {
+            TRACELOG(RL_LOG_WARNING, "SHADER: [ID %i] GLSL 330 translation allocation failed; compiling original source", shaderId);
+        }
+    }
+    const char *source = translated ? translated : code;
+#else
+    const char *source = code;
+#endif
+    glShaderSource(shaderId, 1, &source, NULL);
 
     GLint success = 0;
     glCompileShader(shaderId);
@@ -4255,6 +4278,14 @@ unsigned int rlLoadShader(const char *code, int type)
             default: break;
         }
     }
+
+#if defined(PLATFORM_PLAYOS) && defined(GRAPHICS_API_OPENGL_ES3)
+    if (translated != NULL)
+    {
+        TRACELOG(RL_LOG_INFO, "SHADER: [ID %i] translated GLSL 330 -> GLSL ES 3.00 (PlayOS)", shaderId);
+        PLAYOS_SHADER_FREE(translated);
+    }
+#endif
 #endif
 
     return shaderId;
