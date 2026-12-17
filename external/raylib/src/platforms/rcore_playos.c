@@ -48,8 +48,23 @@
 
 #include <wayland-client.h> // Wayland client library
 #include <wayland-egl.h>    // Wayland EGL window (wl_egl_window)
+
+// In the GL43 build, rlgl.h includes GLAD's bundled khrplatform before EGL, which
+// claims the __khrplatform_h_ guard but omits KHRONOS_APIENTRY. Provide it so
+// EGL/egl.h's EGLAPIENTRY/EGLAPIENTRYP macros expand correctly.
+#if defined(GRAPHICS_API_OPENGL_43) && !defined(KHRONOS_APIENTRY)
+    #if defined(_WIN32) && !defined(__SCITECH_SNAP__)
+        #define KHRONOS_APIENTRY __stdcall
+    #else
+        #define KHRONOS_APIENTRY
+    #endif
+#endif
+
 #include <EGL/egl.h>        // EGL library
-#if defined(GRAPHICS_API_OPENGL_ES3)
+#if defined(GRAPHICS_API_OPENGL_43)
+    // GL types and gl* macros are provided by rlgl.h's GLAD include in this translation unit.
+    // Do not include GLES/GL headers here — they conflict with GLAD.
+#elif defined(GRAPHICS_API_OPENGL_ES3)
     #include <GLES3/gl3.h>  // OpenGL ES 3.0 library
 #else
     #include <GLES2/gl2.h>  // OpenGL ES 2.0 library
@@ -978,6 +993,37 @@ int InitPlatform(void)
 
     TRACELOG(LOG_INFO, "PLATFORM: PLAYOS: EGL %d.%d initialized", major, minor);
 
+#if defined(GRAPHICS_API_OPENGL_43)
+    if (!eglBindAPI(EGL_OPENGL_API))
+    {
+        TRACELOG(LOG_FATAL, "PLATFORM: PLAYOS: eglBindAPI(OpenGL) failed: 0x%x", eglGetError());
+        return -1;
+    }
+
+    EGLint config_attrs[] = {
+        EGL_SURFACE_TYPE,    EGL_WINDOW_BIT,
+        EGL_RED_SIZE,        8,
+        EGL_GREEN_SIZE,      8,
+        EGL_BLUE_SIZE,       8,
+        EGL_ALPHA_SIZE,      8,
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+        EGL_NONE
+    };
+    EGLint num_configs;
+    if (!eglChooseConfig(platform.egl_display, config_attrs, &platform.egl_config, 1, &num_configs) ||
+        (num_configs == 0))
+    {
+        TRACELOG(LOG_FATAL, "PLATFORM: PLAYOS: no suitable EGL config");
+        return -1;
+    }
+
+    EGLint ctx_attrs[] = {
+        EGL_CONTEXT_MAJOR_VERSION, 4,
+        EGL_CONTEXT_MINOR_VERSION, 3,
+        EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
+        EGL_NONE
+    };
+#else
     if (!eglBindAPI(EGL_OPENGL_ES_API))
     {
         TRACELOG(LOG_FATAL, "PLATFORM: PLAYOS: eglBindAPI(ES) failed: 0x%x", eglGetError());
@@ -1005,6 +1051,7 @@ int InitPlatform(void)
         EGL_CONTEXT_CLIENT_VERSION, (rlGetVersion() == RL_OPENGL_ES_30) ? 3 : 2,
         EGL_NONE
     };
+#endif
     platform.egl_context = eglCreateContext(platform.egl_display, platform.egl_config,
                                             EGL_NO_CONTEXT, ctx_attrs);
     if (platform.egl_context == EGL_NO_CONTEXT)
@@ -1040,21 +1087,29 @@ int InitPlatform(void)
         return -1;
     }
 
+    // Load OpenGL entry points before any rl* or GL call: platform_set_render_size()
+    // calls rlViewport/rlOrtho, which go through GLAD in the desktop GL43 build.
+    rlLoadExtensions(eglGetProcAddress);
+
     // Sync raylib window/render/viewport state to the real native size
     platform_set_render_size(width, height);
     CORE.Window.ready = true;
-
-    // Load OpenGL extensions
-    rlLoadExtensions(eglGetProcAddress);
 
     // Log GPU info
     const GLubyte *gpu_renderer = glGetString(GL_RENDERER);
     const GLubyte *gpu_vendor   = glGetString(GL_VENDOR);
     const GLubyte *gpu_version  = glGetString(GL_VERSION);
+#if defined(GRAPHICS_API_OPENGL_43)
+    TRACELOG(LOG_INFO, "PLATFORM: PLAYOS: GPU: %s / %s / OpenGL %s",
+             gpu_vendor   ? (const char *)gpu_vendor   : "?",
+             gpu_renderer ? (const char *)gpu_renderer : "?",
+             gpu_version  ? (const char *)gpu_version  : "?");
+#else
     TRACELOG(LOG_INFO, "PLATFORM: PLAYOS: GPU: %s / %s / GLES %s",
              gpu_vendor   ? (const char *)gpu_vendor   : "?",
              gpu_renderer ? (const char *)gpu_renderer : "?",
              gpu_version  ? (const char *)gpu_version  : "?");
+#endif
 
     TRACELOG(LOG_INFO, "DISPLAY: Device initialized successfully");
     TRACELOG(LOG_INFO, "    > Display size: %i x %i", CORE.Window.display.width, CORE.Window.display.height);

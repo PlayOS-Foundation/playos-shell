@@ -627,7 +627,11 @@ void InitWindow(int width, int height, const char *title)
 #elif defined(PLATFORM_ANDROID)
     TRACELOG(LOG_INFO, "Platform backend: ANDROID");
 #elif defined(PLATFORM_PLAYOS)
+#if defined(GRAPHICS_API_OPENGL_43)
+    TRACELOG(LOG_INFO, "Platform backend: PLAYOS (Wayland + EGL/OpenGL 4.3)");
+#else
     TRACELOG(LOG_INFO, "Platform backend: PLAYOS (Wayland + EGL/GLES2)");
+#endif
 #elif defined(PLATFORM_MEMORY)
     TRACELOG(LOG_INFO, "Platform backend: MEMORY (No OS)");
 #else
