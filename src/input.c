@@ -150,6 +150,14 @@ static void shell_input_detect_face_swap(struct playos_shell *s)
     PLAYOS_LOG_I("input", "gamepad face-swap quirk %s (name='%s' phys='%s')",
                  s->gamepad_face_swap ? "ON" : "off", name, phys);
 
+    /* The devd virtual pad emits BTN_* codes in their natural Linux order; a
+     * DB entry matched by its Xbox GUID can remap START/X/Y to wrong buttons.
+     * Keep the default remap for it so automated UI driving is reliable. */
+    if (strcmp(name, "PlayOS Virtual Gamepad") == 0) {
+        PLAYOS_LOG_I("input", "virtual gamepad uses default evdev remap");
+        return;
+    }
+
     /* Resolve the SDL_GameControllerDB entry (Sprint 13.6). */
     struct input_id id;
     memset(&id, 0, sizeof(id));
