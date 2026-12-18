@@ -32,7 +32,7 @@ draw_ribbon(struct playos_shell *s, float base_y_frac, float amp_frac,
 {
     int w = s->output_width;
     int h = s->output_height;
-    const int segments = 24;
+    const int segments = 16;
     float time = (float)s->bg_anim_time;
 
     float px = 0.0f, py = 0.0f;
@@ -59,10 +59,10 @@ static void
 draw_glow(float cx, float cy, float radius, float r, float g, float b,
           float alpha)
 {
-    for (int i = 0; i < 3; i++) {
-        float k = 1.0f - (float)i * 0.28f;
+    for (int i = 0; i < 2; i++) {
+        float k = 1.0f - (float)i * 0.35f;
         render_draw_circle(cx, cy, radius * k, r, g, b,
-                           alpha * (0.35f + 0.22f * (float)i));
+                           alpha * (0.48f + 0.30f * (float)i));
     }
 }
 
