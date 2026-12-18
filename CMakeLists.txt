@@ -168,6 +168,7 @@ set(SHELL_SOURCES
     src/ui_chrome.c
     src/icon_registry.c
     src/screencopy.c
+    src/perf_stats.c
     ${GEN_DIR}/wlr-screencopy-unstable-v1-protocol.c
 )
 
@@ -331,11 +332,20 @@ if(BUILD_TESTS)
     target_compile_options(test_icons PRIVATE -Wall -Wextra)
     add_test(NAME icons COMMAND test_icons)
 
+    add_executable(test_perf_stats
+        tests/test_perf_stats.c
+        src/perf_stats.c)
+    target_include_directories(test_perf_stats PRIVATE src)
+    target_compile_definitions(test_perf_stats PRIVATE
+        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
+    target_compile_options(test_perf_stats PRIVATE -Wall -Wextra)
+    add_test(NAME perf_stats COMMAND test_perf_stats)
+
     # Tests must actually assert: the Release flags carry -DNDEBUG, which turns
     # every assert() into a no-op and made the whole suite vacuous (S49).
     foreach(t test_library_view test_theme test_timezone test_settings test_gallery
               test_update_flow test_shader_compat test_layout_math test_hud_model
-              test_icons)
+              test_icons test_perf_stats)
         target_compile_options(${t} PRIVATE -UNDEBUG)
     endforeach()
 endif()

@@ -33,12 +33,19 @@ static int cmp_double_asc(const void *a, const void *b)
     double x = *(const double *)a, y = *(const double *)b;
     return (x > y) - (x < y);
 }
+
+static long long
+monotonic_ms(const struct timespec *ts)
+{
+    return (long long)ts->tv_sec * 1000LL + (long long)(ts->tv_nsec / 1000000L);
+}
 #include "shell.h"
 #include "shell_hud.h"
 #include "media_bar_theme.h"
 #include "ui_tokens.h"
 #include "ui_chrome.h"
 #include "layout_math.h"
+#include "perf_stats.h"
 #include "playos-v1-client-protocol.h"
 #include "playos/playos_system.h"
 #include "playos/playos_logging.h"
@@ -1254,9 +1261,23 @@ main(int argc, char *argv[])
     int    frame_sample_n = 0;
     struct timespec last_fps_time = s->start_time;
 
+    /* Sprint 62: structured PERF records on dev images only. Rendered-frame
+     * intervals are sampled separately from the legacy frame_samples buffer
+     * (which also records idle-skipped loop iterations). */
+    perf_window_t perf_win;
+    perf_stats_t  perf_st;
+    long long     perf_window_ms = 0;
+    int           perf_on = (access("/etc/playos/devd.enable", F_OK) == 0);
+    if (perf_on) {
+        struct timespec perf_t0;
+        clock_gettime(CLOCK_MONOTONIC, &perf_t0);
+        perf_window_init(&perf_win, monotonic_ms(&perf_t0));
+    }
+
     while (s->running && !WindowShouldClose()) {
         struct timespec frame_start;
         clock_gettime(CLOCK_MONOTONIC, &frame_start);
+        int rendered_frame = 0;
 
         /* Input — direct evdev, buttons AND analog axes decoded in
          * shell_input_poll() on one fresh frame (no Raylib one-frame lag). */
@@ -1639,6 +1660,7 @@ main(int argc, char *argv[])
 
                 render_end_frame(s);   /* EndDrawing() + swap via backend */
                 frame_count++;
+                rendered_frame = 1;
             }
         }
 
@@ -1652,6 +1674,22 @@ main(int argc, char *argv[])
 
         if (frame_sample_n < (int)(sizeof(frame_samples) / sizeof(frame_samples[0])))
             frame_samples[frame_sample_n++] = s->frame_time * 1000.0;
+
+        if (perf_on) {
+            long long now_ms = monotonic_ms(&frame_end);
+            if (rendered_frame)
+                perf_window_add(&perf_win, now_ms);
+            if (perf_window_tick(&perf_win, now_ms, &perf_st, &perf_window_ms)) {
+                char perf_line[1024];
+                int perf_len = perf_format_record(perf_line, sizeof(perf_line),
+                                                  "shell", "shell", now_ms,
+                                                  perf_window_ms, &perf_st);
+                if (perf_len > 0) {
+                    ssize_t wr = write(STDERR_FILENO, perf_line, (size_t)perf_len);
+                    (void)wr;
+                }
+            }
+        }
 
         /* FPS counter every 5 seconds (frame-time percentiles for devd perf) */
         double fps_elapsed = (frame_end.tv_sec - last_fps_time.tv_sec) +
