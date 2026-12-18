@@ -16,6 +16,8 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
+#include <stdio.h>
 
 /* Single UI font shared by every text draw (Sprint 9). Loaded from a TTF at
  * startup; on any failure we keep texture.id == 0 and the helpers fall back
@@ -94,6 +96,47 @@ render_draw_circle_lines(float cx, float cy, float radius,
 }
 
 void
+render_draw_rect_lines(float x, float y, float w, float h, float thick,
+                       float r, float g, float b, float a)
+{
+    DrawRectangleLinesEx((Rectangle){ x, y, w, h }, thick,
+                         color_from_rgba(r, g, b, a));
+}
+
+void
+render_draw_line(float x1, float y1, float x2, float y2, float thick,
+                 float r, float g, float b, float a)
+{
+    DrawLineEx((Vector2){ x1, y1 }, (Vector2){ x2, y2 }, thick,
+               color_from_rgba(r, g, b, a));
+}
+
+void
+render_draw_rect_rounded(float x, float y, float w, float h, float radius,
+                         float r, float g, float b, float a)
+{
+    float min_dim = w < h ? w : h;
+    float roundness = min_dim > 0.0f ? (2.0f * radius) / min_dim : 0.0f;
+    if (roundness > 1.0f)
+        roundness = 1.0f;
+    DrawRectangleRounded((Rectangle){ x, y, w, h }, roundness, 8,
+                         color_from_rgba(r, g, b, a));
+}
+
+void
+render_draw_rect_rounded_lines(float x, float y, float w, float h,
+                               float radius, float thick,
+                               float r, float g, float b, float a)
+{
+    float min_dim = w < h ? w : h;
+    float roundness = min_dim > 0.0f ? (2.0f * radius) / min_dim : 0.0f;
+    if (roundness > 1.0f)
+        roundness = 1.0f;
+    DrawRectangleRoundedLinesEx((Rectangle){ x, y, w, h }, roundness, 8,
+                                thick, color_from_rgba(r, g, b, a));
+}
+
+void
 render_begin_scissor(int x, int y, int w, int h)
 {
     BeginScissorMode(x, y, w, h);
@@ -134,6 +177,65 @@ render_draw_text_bold(const char *text, float x, float y,
                                                    ? s_ui_font
                                                    : GetFontDefault()),
                    text, x, y, scale, color_from_rgba(r, g, b, a));
+}
+
+static void
+draw_text_clipped_with(Font font, const char *text, float x, float y,
+                       float scale, float max_w, Color color)
+{
+    if (!text || !text[0] || max_w <= 0.0f)
+        return;
+    int size = render_font_size(scale);
+    float spacing = render_font_spacing(size);
+    Vector2 sz = MeasureTextEx(font, text, (float)size, spacing);
+
+    if (sz.x <= max_w) {
+        DrawTextEx(font, text, (Vector2){ floorf(x), floorf(y) },
+                   (float)size, spacing, color);
+        return;
+    }
+
+    char buf[192];
+    size_t len = strlen(text);
+    if (len >= sizeof(buf) - 4)
+        len = sizeof(buf) - 4;
+    memcpy(buf, text, len);
+
+    while (len > 0) {
+        buf[len] = '\0';
+        memcpy(buf + len, "...", 4);
+        sz = MeasureTextEx(font, buf, (float)size, spacing);
+        if (sz.x <= max_w)
+            break;
+        len--;
+        /* Do not split a UTF-8 continuation sequence. */
+        while (len > 0 && ((unsigned char)buf[len] & 0xC0) == 0x80)
+            len--;
+    }
+    buf[len] = '\0';
+    if (len > 0)
+        memcpy(buf + len, "...", 4);
+    DrawTextEx(font, buf, (Vector2){ floorf(x), floorf(y) },
+               (float)size, spacing, color);
+}
+
+void
+render_draw_text_clipped(const char *text, float x, float y, float scale,
+                         float max_w, float r, float g, float b, float a)
+{
+    Font font = s_ui_font.texture.id ? s_ui_font : GetFontDefault();
+    draw_text_clipped_with(font, text, x, y, scale, max_w,
+                           color_from_rgba(r, g, b, a));
+}
+
+void
+render_draw_text_bold_clipped(const char *text, float x, float y, float scale,
+                              float max_w, float r, float g, float b, float a)
+{
+    Font font = s_ui_font_bold.texture.id ? s_ui_font_bold
+               : (s_ui_font.texture.id ? s_ui_font : GetFontDefault());
+    draw_text_clipped_with(font, text, x, y, scale, max_w,
+                           color_from_rgba(r, g, b, a));
 }
 
 /* ── Gradient text ────────────────────────────────────────────────────────
@@ -203,8 +305,8 @@ render_draw_text_gradient(const char *text, float x, float y, float scale,
 {
     if (!text) return;
 
-    float fontSize = scale * 7.0f;
-    float spacing  = scale;
+    float fontSize = (float)render_font_size(scale);
+    float spacing  = render_font_spacing((int)fontSize);
     Font font = s_ui_font.texture.id ? s_ui_font : GetFontDefault();
 
     gradient_shader_init();
@@ -266,15 +368,21 @@ render_text_width_bold(const char *text, float scale)
 void
 render_font_init(void)
 {
-    /* Resolved relative to the CWD when run from the repo tree, and via the
-     * absolute install path on the Ally image. Loaded at 96 px so every
-     * snapped draw size (16/24/32/48) is an exact divisor. */
+    /* S60: prefer the OFL Inter UI font (modern sans, matching the concept
+     * direction). Installed path first, then repo-relative for host runs;
+     * legacy Silkscreen remains the fallback so text never disappears. */
     static const char *regular[] = {
+        "/usr/share/playos-shell/assets/fonts/Inter-Regular.ttf",
+        "assets/fonts/Inter-Regular.ttf",
+        "Inter-Regular.ttf",
         "/usr/share/playos-shell/assets/Silkscreen-Regular.ttf",
         "assets/Silkscreen-Regular.ttf",
         "Silkscreen-Regular.ttf",
     };
     static const char *bold[] = {
+        "/usr/share/playos-shell/assets/fonts/Inter-SemiBold.ttf",
+        "assets/fonts/Inter-SemiBold.ttf",
+        "Inter-SemiBold.ttf",
         "/usr/share/playos-shell/assets/Silkscreen-Bold.ttf",
         "assets/Silkscreen-Bold.ttf",
         "Silkscreen-Bold.ttf",

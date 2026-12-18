@@ -10,6 +10,9 @@
 #include "shell.h"
 #include "media_bar.h"
 #include "media_bar_theme.h"
+#include "ui_tokens.h"
+#include "ui_chrome.h"
+#include "layout_math.h"
 #include "gallery_scan.h"
 
 #include "raylib.h"
@@ -237,22 +240,21 @@ draw_grid(struct playos_shell *s)
     float cell_h = cell_w * 9.0f / 16.0f;
     float gap_x = (w - margin * 2.0f - cell_w * 3.0f) * 0.5f;
     float gap_y = h * 0.035f;
-    float top = h * 0.20f;
+    float top = h * 0.21f;
     int page = gallery_page_for(g.cursor);
     char page_text[64];
+    float safe_y = layout_top_inset(h, s->status_bar_mode)
+                   + h * UI_CONTENT_PAD_FRAC;
+    float meta_scale = ui_font_scale(h, UI_FONT_META_FRAC);
 
-    render_draw_text_bold("Screenshots", margin, h * 0.09f, base * 0.85f,
-                          t->text_r, t->text_g, t->text_b, 1.0f);
+    ui_header_draw(s, "Screenshots", NULL);
 
     snprintf(page_text, sizeof(page_text), "Page %d/%d%s", page + 1,
              gallery_page_count(g.count), g.truncated ? "  (newest 512)" : "");
     render_draw_text(page_text, w - margin -
-                     render_text_width(page_text, base * 0.48f),
-                     h * 0.10f, base * 0.48f,
-                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
-
-    render_draw_rect(margin, h * 0.155f, w - margin * 2.0f, base * 0.10f,
-                     t->accent_r, t->accent_g, t->accent_b, 0.7f);
+                     render_text_width(page_text, meta_scale),
+                     safe_y, meta_scale,
+                     t->dim_r, t->dim_g, t->dim_b, 0.95f);
 
     for (int i = 0; i < GALLERY_PER_PAGE; i++) {
         int idx = page * GALLERY_PER_PAGE + i;
@@ -283,18 +285,14 @@ draw_grid(struct playos_shell *s)
         if (focused) {
             float ar, ag, ab;
             media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &ar, &ag, &ab);
-            DrawRectangleLinesEx((Rectangle){ x - 3.0f, y - 3.0f,
-                                             cell_w + 6.0f, cell_h + 6.0f },
-                                 3.0f, (Color){
-                                     (unsigned char)(ar * 255),
-                                     (unsigned char)(ag * 255),
-                                     (unsigned char)(ab * 255), 255 });
+            render_draw_rect_rounded_lines(x - 3.0f, y - 3.0f,
+                                           cell_w + 6.0f, cell_h + 6.0f,
+                                           h * UI_CARD_RADIUS_FRAC * 0.5f,
+                                           3.0f, ar, ag, ab, 1.0f);
+            ui_focus_halo(x - 3.0f, y - 3.0f, cell_w + 6.0f, cell_h + 6.0f,
+                          h * UI_CARD_RADIUS_FRAC * 0.5f, 0.55f);
         }
     }
-
-    render_draw_text("D-Pad: Move   L1/R1: Page   A: View   Y: Delete   B: Back",
-                     margin, h * 0.88f, base * 0.44f,
-                     t->dim_r, t->dim_g, t->dim_b, 0.95f);
 }
 
 static void
@@ -326,9 +324,13 @@ draw_viewer(struct playos_shell *s)
         render_draw_text(g.entries[g.cursor].name, w * 0.04f, h * 0.04f,
                          base * 0.42f, t->text_r, t->text_g, t->text_b, 0.9f);
 
-    render_draw_text("Left/Right: Prev/Next   B: Back",
-                     w * 0.04f, h * 0.93f, base * 0.44f,
-                     t->dim_r, t->dim_g, t->dim_b, 0.95f);
+    {
+        struct ui_hint hints[2] = {
+            { "L/R", "Prev / Next" }, { "B", "Back" }
+        };
+        ui_hint_bar_draw(s, hints, 2);
+    }
+    (void)base;
 }
 
 static void
@@ -340,17 +342,26 @@ draw_confirm(struct playos_shell *s)
     float base = h / 240.0f * s->dpi_scale;
     char line[192];
 
-    render_draw_rect(0, 0, w, h, 0.0f, 0.0f, 0.0f, 0.70f);
+    float bw = w * 0.46f, bh = h * 0.28f;
+    float bx = (w - bw) * 0.5f, by = (h - bh) * 0.5f;
+    float ts = ui_font_scale(h, UI_FONT_HEADER_FRAC);
+    float tpx = (float)render_font_size(ts);
 
+    ui_glass_modal_backdrop(w, h);
+    ui_glass_panel(bx, by, bw, bh, h * UI_CARD_RADIUS_FRAC * 1.8f,
+                   true, 1.0f);
     snprintf(line, sizeof(line), "Delete %.60s?", g.entries[g.cursor].name);
-    render_draw_text_bold(line, (w - render_text_width_bold(line, base * 0.7f)) * 0.5f,
-                          h * 0.40f, base * 0.7f,
-                          t->text_r, t->text_g, t->text_b, 1.0f);
-    render_draw_text("A: Delete   B: Cancel",
-                     (w - render_text_width("A: Delete   B: Cancel",
-                                            base * 0.5f)) * 0.5f,
-                     h * 0.48f, base * 0.5f,
-                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
+    render_draw_text_bold_clipped(line, bx + bw * 0.08f, by + bh * 0.27f,
+                                  ts, bw * 0.84f,
+                                  t->text_r, t->text_g, t->text_b, 1.0f);
+    {
+        struct ui_hint hints[2] = {
+            { "A", "Delete" }, { "B", "Cancel" }
+        };
+        ui_hint_row_draw(s, hints, 2, by + bh * 0.60f);
+    }
+    (void)base;
+    (void)tpx;
 }
 
 void
@@ -371,10 +382,22 @@ screen_gallery_draw(struct playos_shell *s)
 
     if (g.count <= 0) {
         shell_draw_empty_state(s, "No screenshots yet",
-                               "Press the Command button to capture.",
-                               "B: Back");
+                               "Press the Command button to capture.", "");
     } else {
         draw_grid(s);
+    }
+
+    if (!g.confirm) {
+        if (g.count <= 0) {
+            struct ui_hint hints[1] = { { "B", "Back" } };
+            ui_hint_bar_draw(s, hints, 1);
+        } else {
+            struct ui_hint hints[5] = {
+                { "D-PAD", "Move" }, { "L1/R1", "Page" },
+                { "A", "View" }, { "Y", "Delete" }, { "B", "Back" }
+            };
+            ui_hint_bar_draw(s, hints, 5);
+        }
     }
 
     if (g.confirm)

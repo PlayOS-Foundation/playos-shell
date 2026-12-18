@@ -10,6 +10,9 @@
 #include "shell.h"
 #include "media_bar.h"
 #include "media_bar_theme.h"
+#include "ui_tokens.h"
+#include "ui_chrome.h"
+#include "layout_math.h"
 #include "playos-runtime/trusted_control.h"
 #include "playos/playos_input.h"
 #include "playos/playos_logging.h"
@@ -139,16 +142,21 @@ static void
 recovery_draw_log_list(struct playos_shell *s)
 {
     float w = (float)s->output_width;
+    float h = (float)s->output_height;
     float x = w * 0.12f;
-    float y = 170.0f;
+    float y = h * 0.24f;
     float header_scale = 5.0f;
     float entry_scale = 4.0f;
     float step = entry_scale * 10.0f;
 
-    render_draw_text("System logs (/data/log)", x, 60.0f, header_scale,
-                     1.0f, 1.0f, 1.0f, 1.0f);
-    render_draw_text("A: View   B: Back", x, 115.0f, 2.5f,
-                     0.6f, 0.6f, 0.6f, 1.0f);
+    ui_header_draw(s, "System logs", "/data/log");
+    {
+        struct ui_hint hints[2] = {
+            { "A", "View" }, { "B", "Back" }
+        };
+        ui_hint_bar_draw(s, hints, 2);
+    }
+    (void)header_scale;
 
     if (s->recovery_log_count == 0) {
         render_draw_text("No logs available", x, y, entry_scale,
@@ -200,14 +208,15 @@ static void
 recovery_draw_log_content(struct playos_shell *s)
 {
     float x = 60.0f;
-    float y = 130.0f;
+    float y = (float)s->output_height * 0.22f;
     float scale = 3.0f;
     float step = scale * 9.0f;
 
-    render_draw_text(s->recovery_log_path, x, 40.0f, 4.0f,
-                     1.0f, 1.0f, 1.0f, 1.0f);
-    render_draw_text("B: Back to list", x, 85.0f, 2.5f,
-                     0.6f, 0.6f, 0.6f, 1.0f);
+    ui_header_draw(s, s->recovery_log_path, "Log tail (last 8 KB)");
+    {
+        struct ui_hint hints[1] = { { "B", "Back to list" } };
+        ui_hint_bar_draw(s, hints, 1);
+    }
 
     FILE *f = fopen(s->recovery_log_path, "r");
     if (!f) {
@@ -424,7 +433,7 @@ screen_recovery_draw(struct playos_shell *s)
      * installer screen): the renderer keeps the previous frame's pixels. */
     const struct media_bar_theme *t = media_bar_theme_get();
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
-    media_bar_background_draw(s);
+    shell_background_static_draw(s);
 
     if (s->recovery_log_view) {
         recovery_draw_logs(s);
@@ -433,6 +442,7 @@ screen_recovery_draw(struct playos_shell *s)
 
     float w = (float)s->output_width;
     float h = (float)s->output_height;
+    float top = layout_top_inset(h, s->status_bar_mode) + h * UI_CONTENT_PAD_FRAC;
 
     if (s->recovery_confirm) {
         const char *title = (s->recovery_hold_item == 1)
@@ -440,49 +450,54 @@ screen_recovery_draw(struct playos_shell *s)
         const char *warn = (s->recovery_hold_item == 1)
             ? "Reboots into the other system slot."
             : "Erases games, saves, screenshots and settings.";
-        float cs = 8.0f;
+        float cs = 6.0f;
         float hs = 3.0f;
         float cw = render_text_width_bold(title, cs);
+        float pw = w * 0.60f, ph = h * 0.42f;
+        float px = (w - pw) * 0.5f, py = (h - ph) * 0.5f;
 
-        render_draw_text_bold(title, (w - cw) * 0.5f, h * 0.4f, cs,
+        ui_glass_modal_backdrop(w, h);
+        ui_glass_panel(px, py, pw, ph, h * UI_CARD_RADIUS_FRAC * 1.8f,
+                       true, 1.0f);
+        render_draw_text_bold(title, (w - cw) * 0.5f, py + ph * 0.16f, cs,
                               t->text_r, t->text_g, t->text_b, 1.0f);
         render_draw_text(warn,
                          (w - render_text_width(warn, hs)) * 0.5f,
-                         h * 0.4f + cs * 8.0f, hs, 0.9f, 0.55f, 0.55f, 1.0f);
+                         py + ph * 0.16f + cs * 8.0f, hs,
+                         0.9f, 0.55f, 0.55f, 1.0f);
 
         {
-            float bar_w = w * 0.40f;
+            float bar_w = pw * 0.66f;
             float bar_h = 20.0f;
             float bx = (w - bar_w) * 0.5f;
-            float by = h * 0.55f;
+            float by = py + ph * 0.52f;
             float progress = 0.0f;
             if (s->recovery_hold_start > 0.0) {
                 progress = (float)((s->elapsed_time - s->recovery_hold_start)
                                    / 1.5);
                 if (progress > 1.0f) progress = 1.0f;
             }
-            render_draw_rect(bx, by, bar_w, bar_h, 0.16f, 0.16f, 0.20f, 1.0f);
-            render_draw_rect(bx, by, bar_w * progress, bar_h,
-                             0.85f, 0.40f, 0.35f, 1.0f);
+            render_draw_rect_rounded(bx, by, bar_w, bar_h, bar_h * 0.5f,
+                                     0.16f, 0.16f, 0.20f, 1.0f);
+            render_draw_rect_rounded(bx, by, bar_w * progress, bar_h,
+                                     bar_h * 0.5f, 0.85f, 0.40f, 0.35f, 1.0f);
         }
 
-        render_draw_text("Hold A to confirm   B: Cancel",
-                         (w - render_text_width("Hold A to confirm   B: Cancel",
-                                                hs)) * 0.5f,
-                         h * 0.55f + 50.0f, hs, 0.8f, 0.8f, 0.8f, 1.0f);
+        {
+            struct ui_hint hints[2] = {
+                { "A", "Hold to confirm" }, { "B", "Cancel" }
+            };
+            ui_hint_row_draw(s, hints, 2, py + ph * 0.72f);
+        }
         return;
     }
 
-    /* Title */
-    float title_scale = 9.0f;
-    float title_w = render_text_width_bold("Recovery Mode", title_scale);
-    render_draw_text_bold("Recovery Mode", (w - title_w) * 0.5f, 60.0f,
-                          title_scale, t->text_r, t->text_g, t->text_b, 1.0f);
+    ui_header_draw(s, "Recovery Mode", "System recovery tools");
 
     /* Menu items (shell text scale: actual px = scale * 7) */
     float item_scale = 5.0f;
     float item_step = item_scale * 11.0f;
-    float menu_top = h * 0.32f;
+    float menu_top = h * 0.30f;
     for (int i = 0; i < RECOVERY_ITEMS; i++) {
         int sel = (i == s->recovery_cursor);
         const char *label = recovery_items[i];
@@ -499,10 +514,11 @@ screen_recovery_draw(struct playos_shell *s)
         }
     }
 
-    /* Footer hint */
-    float hint_scale = 2.5f;
-    const char *hint = "D-pad: Navigate   A: Select   B: Back";
-    float hint_w = render_text_width(hint, hint_scale);
-    render_draw_text(hint, (w - hint_w) * 0.5f, h - 80.0f, hint_scale,
-                     0.55f, 0.55f, 0.55f, 1.0f);
+    {
+        struct ui_hint hints[3] = {
+            { "D-PAD", "Navigate" }, { "A", "Select" }, { "B", "Back" }
+        };
+        ui_hint_bar_draw(s, hints, 3);
+    }
+    (void)top;
 }

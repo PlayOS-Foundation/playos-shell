@@ -10,6 +10,9 @@
 #include "shell.h"
 #include "media_bar.h"
 #include "media_bar_theme.h"
+#include "ui_tokens.h"
+#include "ui_chrome.h"
+#include "layout_math.h"
 #include "settings.h"
 
 #include "playos/playos_audio.h"
@@ -425,20 +428,8 @@ screen_settings_update(struct playos_shell *s)
 static void
 draw_heading(struct playos_shell *s, const char *sub)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
-    int w = s->output_width;
-    int h = s->output_height;
-    float base = (float)h / 240.0f * s->dpi_scale;
-    char line[128];
-    float ar, ag, ab;
-    media_bar_accent_rgb(MEDIA_BAR_SETTINGS, &ar, &ag, &ab);
-    snprintf(line, sizeof(line), "Settings - %s", sub);
-    render_draw_text_bold(line, (float)w * 0.10f, (float)h * 0.12f,
-                          base * 0.85f, t->text_r, t->text_g, t->text_b,
-                          1.0f);
-    render_draw_rect((float)w * 0.10f, (float)h * 0.16f,
-                     (float)w * 0.80f, base * 0.12f,
-                     ar, ag, ab, 0.7f);
+    (void)sub;
+    ui_header_draw(s, "Settings", tab_names[s->settings_tab]);
 }
 
 static void
@@ -512,9 +503,6 @@ draw_display_tab(struct playos_shell *s)
     draw_display_row(s, "HDMI Output", mode, x,
                      bar_y + bar_h + base * 2.4f, scale, cursor == 1);
 
-    render_draw_text("Up/Down: Select   Left/Right: Adjust   B: Back",
-                     x, (float)h * 0.86f, base * 0.48f,
-                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }
 
 static void
@@ -534,8 +522,6 @@ draw_audio_tab(struct playos_shell *s)
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
     render_draw_text("the shell does not mix over a running title.",
                      x, y + base * 7.0f, base * 0.46f,
-                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
-    render_draw_text("B: Back", x, (float)h * 0.86f, base * 0.48f,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }
 
@@ -582,8 +568,6 @@ draw_power_tab(struct playos_shell *s)
         render_draw_text("Thermal limit: performance may be refused",
                          x, y + base * 3.2f, base * 0.46f,
                          t->accent_r, t->accent_g, t->accent_b, 0.9f);
-    render_draw_text("B: Back", x, (float)h * 0.86f, base * 0.48f,
-                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }
 
 static void
@@ -609,8 +593,6 @@ draw_input_tab(struct playos_shell *s)
     draw_info(s, "Right stick", buf, x, &y, base * 0.54f);
     render_draw_text("Live input diagnostic; animations keep full rate.",
                      x, y + base * 3.0f, base * 0.46f,
-                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
-    render_draw_text("B: Back", x, (float)h * 0.86f, base * 0.48f,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }
 
@@ -770,22 +752,25 @@ draw_appearance_tab(struct playos_shell *s)
     draw_toggle_row(s, "UI sounds", s->ui_sounds ? "On" : "Off",
                     s->ui_sounds, (float)h * 0.72f, cursor == 4);
 
-    render_draw_text("D-Pad Up/Down: select   Left/Right or A: change",
-                     (float)w * 0.12f, (float)h * 0.80f, base * 0.48f,
-                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
-    render_draw_text("B: Back", (float)w * 0.12f, (float)h * 0.87f,
-                     base * 0.48f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }
 
 void
 screen_settings_draw(struct playos_shell *s)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
+    float w = (float)s->output_width;
+    float h = (float)s->output_height;
+    struct ui_hint hints[4];
+    int n = 0;
+
     if (s->output_width <= 0 || s->output_height <= 0)
         return;
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
     media_bar_background_draw(s);
     draw_heading(s, tab_names[s->settings_tab]);
+
+    ui_glass_panel(w * 0.07f, h * 0.21f, w * 0.86f, h * 0.69f,
+                   h * UI_CARD_RADIUS_FRAC, false, 0.72f);
 
     switch (s->settings_tab) {
     case TAB_DISPLAY:    draw_display_tab(s); break;
@@ -795,6 +780,27 @@ screen_settings_draw(struct playos_shell *s)
     case TAB_APPEARANCE: draw_appearance_tab(s); break;
     default: break;
     }
+
+    switch (s->settings_tab) {
+    case TAB_DISPLAY:
+        hints[n++] = (struct ui_hint){ "D-PAD", "Select" };
+        hints[n++] = (struct ui_hint){ "L/R", "Adjust" };
+        hints[n++] = (struct ui_hint){ "B", "Back" };
+        break;
+    case TAB_POWER:
+        hints[n++] = (struct ui_hint){ "L/R", "Change" };
+        hints[n++] = (struct ui_hint){ "B", "Back" };
+        break;
+    case TAB_APPEARANCE:
+        hints[n++] = (struct ui_hint){ "D-PAD", "Select" };
+        hints[n++] = (struct ui_hint){ "L/R", "Change" };
+        hints[n++] = (struct ui_hint){ "B", "Back" };
+        break;
+    default:
+        hints[n++] = (struct ui_hint){ "B", "Back" };
+        break;
+    }
+    ui_hint_bar_draw(s, hints, n);
 
     if (s->power_confirm || s->update_restart_confirm)
         screen_system_draw_modal(s);

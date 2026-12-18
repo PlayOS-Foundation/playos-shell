@@ -161,6 +161,12 @@ set(SHELL_SOURCES
     src/screen_installer.c
     src/screen_users.c
     src/render_util.c
+    src/layout_math.c
+    src/hud_model.c
+    src/shell_hud.c
+    src/shell_icons.c
+    src/ui_chrome.c
+    src/icon_registry.c
     src/screencopy.c
     ${GEN_DIR}/wlr-screencopy-unstable-v1-protocol.c
 )
@@ -223,7 +229,8 @@ include(GNUInstallDirs)
 install(TARGETS playos-shell RUNTIME DESTINATION bin)
 install(DIRECTORY assets/ DESTINATION share/playos-shell/assets
         FILES_MATCHING PATTERN "*.bmp" PATTERN "*.ttf" PATTERN "*.png"
-                       PATTERN "LICENSE" PATTERN "LICENSE-*.txt")
+                       PATTERN "*.svg" PATTERN "LICENSE" PATTERN "LICENSE-*.txt"
+                       PATTERN "README")
 
 option(BUILD_TESTS "Build host tests" OFF)
 if(BUILD_TESTS)
@@ -298,10 +305,37 @@ if(BUILD_TESTS)
     target_compile_options(test_shader_compat PRIVATE -Wall -Wextra)
     add_test(NAME shader_compat COMMAND test_shader_compat)
 
+    add_executable(test_layout_math
+        tests/test_layout_math.c
+        src/layout_math.c)
+    target_include_directories(test_layout_math PRIVATE src)
+    target_compile_options(test_layout_math PRIVATE -Wall -Wextra)
+    target_link_libraries(test_layout_math PRIVATE m)
+    add_test(NAME layout_math COMMAND test_layout_math)
+
+    add_executable(test_hud_model
+        tests/test_hud_model.c
+        src/hud_model.c)
+    target_include_directories(test_hud_model PRIVATE
+        src ${PLAYOS_INCLUDE_DIR})
+    target_compile_options(test_hud_model PRIVATE -Wall -Wextra)
+    add_test(NAME hud_model COMMAND test_hud_model)
+
+    add_executable(test_icons
+        tests/test_icons.c
+        src/icon_registry.c
+        src/media_bar_theme.c)
+    target_include_directories(test_icons PRIVATE src)
+    target_compile_definitions(test_icons PRIVATE
+        PLAYOS_ICON_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/icons")
+    target_compile_options(test_icons PRIVATE -Wall -Wextra)
+    add_test(NAME icons COMMAND test_icons)
+
     # Tests must actually assert: the Release flags carry -DNDEBUG, which turns
     # every assert() into a no-op and made the whole suite vacuous (S49).
     foreach(t test_library_view test_theme test_timezone test_settings test_gallery
-              test_update_flow test_shader_compat)
+              test_update_flow test_shader_compat test_layout_math test_hud_model
+              test_icons)
         target_compile_options(${t} PRIVATE -UNDEBUG)
     endforeach()
 endif()

@@ -11,6 +11,8 @@
 
 #include "shell.h"
 #include "media_bar_theme.h"
+#include "ui_tokens.h"
+#include "ui_chrome.h"
 
 #include "playos/playos_logging.h"
 
@@ -388,13 +390,13 @@ screen_system_draw_modal(struct playos_shell *s)
         title = "Power off PlayOS?";
     }
 
-    render_draw_rect(0, 0, (float)w, (float)h,
-                     t->bg_r, t->bg_g, t->bg_b, 0.72f);
+    ui_glass_modal_backdrop((float)w, (float)h);
     float bw = (float)w * 0.52f;
     float bh = (float)h * (update_modal ? 0.30f : 0.24f);
     float bx = ((float)w - bw) * 0.5f;
     float by = ((float)h - bh) * 0.5f;
-    render_draw_rect(bx, by, bw, bh, 0.06f, 0.09f, 0.16f, 0.97f);
+    ui_glass_panel(bx, by, bw, bh, (float)h * UI_CARD_RADIUS_FRAC * 1.8f,
+                   true, 1.0f);
     render_draw_rect(bx, by, bw, base * 0.8f,
                      t->accent_r, t->accent_g, t->accent_b, 0.95f);
     render_draw_text_bold(title, bx + base * 3.0f, by + base * 3.0f,

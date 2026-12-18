@@ -10,6 +10,9 @@
 #include "shell.h"
 #include "media_bar.h"
 #include "media_bar_theme.h"
+#include "ui_tokens.h"
+#include "ui_chrome.h"
+#include "layout_math.h"
 #include "playos/playos_logging.h"
 
 #include <stdio.h>
@@ -124,6 +127,72 @@ screen_game_detail_update(struct playos_shell *s)
 
 /* ── Draw ──────────────────────────────────────────────────────────────── */
 
+static void
+draw_wrapped_text(const char *text, float x, float y, float max_w,
+                  float line_h, float scale, float max_y,
+                  float r, float g, float b, float a)
+{
+    if (!text || !text[0])
+        return;
+    char line[512];
+    size_t line_len = 0;
+    float cy = y;
+    const char *p = text;
+
+    while (*p && cy + line_h <= max_y) {
+        while (*p == ' ')
+            p++;
+        const char *word = p;
+        while (*p && *p != ' ' && *p != '\n')
+            p++;
+        size_t wlen = (size_t)(p - word);
+
+        char candidate[512];
+        size_t cand_len = line_len;
+        if (cand_len > 0) {
+            if (cand_len + 1 >= sizeof(candidate))
+                cand_len = sizeof(candidate) - 2;
+            memcpy(candidate, line, cand_len);
+            candidate[cand_len++] = ' ';
+        }
+        size_t copy_w = wlen;
+        if (cand_len + copy_w >= sizeof(candidate))
+            copy_w = sizeof(candidate) - 1 - cand_len;
+        memcpy(candidate + cand_len, word, copy_w);
+        cand_len += copy_w;
+        candidate[cand_len] = '\0';
+
+        if (line_len > 0 && render_text_width(candidate, scale) > max_w) {
+            line[line_len] = '\0';
+            render_draw_text_clipped(line, x, cy, scale, max_w,
+                                     r, g, b, a);
+            cy += line_h;
+            line_len = 0;
+            if (cy + line_h > max_y)
+                break;
+            copy_w = wlen;
+            if (copy_w >= sizeof(line) - 1)
+                copy_w = sizeof(line) - 2;
+            memcpy(line, word, copy_w);
+            line_len = copy_w;
+            line[line_len] = '\0';
+        } else {
+            memcpy(line, candidate, cand_len);
+            line_len = cand_len;
+            line[line_len] = '\0';
+        }
+
+        if (*p == '\n') {
+            render_draw_text_clipped(line, x, cy, scale, max_w, r, g, b, a);
+            cy += line_h;
+            line_len = 0;
+            p++;
+        }
+    }
+    if (line_len > 0 && cy + line_h <= max_y + 1.0f)
+        render_draw_text_clipped(line, x, cy, scale, max_w, r, g, b, a);
+}
+
 void
 screen_game_detail_draw(struct playos_shell *s)
 {
@@ -134,114 +203,145 @@ screen_game_detail_draw(struct playos_shell *s)
     const char *name = s->game_names[idx];
     const char *version = s->game_versions[idx];
     const char *desc = s->game_descriptions[idx];
-    float base = (float)h / 240.0f * s->dpi_scale;
-    float panel_x = (float)w * 0.16f;
-    float panel_y = (float)h * 0.16f;
-    float panel_w = (float)w * 0.68f;
-    float panel_h = (float)h * 0.62f;
-    float icon = (float)h * 0.22f;
-    float title_scale = base * 0.85f;
-    float body_scale = base * 0.50f;
-    float hint_scale = base * 0.42f;
-    float desc_x, desc_y;
+    float fw = (float)w;
+    float fh = (float)h;
+    float ar, ag, ab;
+    ui_rect safe;
+    float radius = fh * UI_CARD_RADIUS_FRAC;
 
-    /* Keep the rail and Games column visible behind a modal detail card: the
-     * detail is a zoomed panel, not a separate visual world. */
-    media_bar_draw(s);
+    if (fw <= 0.0f || fh <= 0.0f)
+        return;
 
-    render_draw_rect(0.0f, 0.0f, (float)w, (float)h,
-                     t->bg_r, t->bg_g, t->bg_b, 0.55f);
-    render_draw_rect(panel_x, panel_y, panel_w, panel_h,
-                     0.055f, 0.085f, 0.150f, 0.97f);
-    {
-        float ar, ag, ab;
-        media_bar_accent_rgb(MEDIA_BAR_GAMES, &ar, &ag, &ab);
-        render_draw_rect(panel_x, panel_y, panel_w, (float)h * 0.004f,
-                         ar, ag, ab, 0.90f);
-    }
+    media_bar_accent_rgb(MEDIA_BAR_GAMES, &ar, &ag, &ab);
+    render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
+    media_bar_background_draw(s);
+
+    layout_safe_area(fw, fh, s->status_bar_mode, &safe);
 
     if (!name[0])
         name = s->game_ids[idx];
 
-    render_draw_text_bold(name, panel_x + base * 2.0f,
-                          panel_y + base * 2.0f,
-                          title_scale, t->text_r, t->text_g, t->text_b,
-                          1.0f);
+    /* ── Hero card ────────────────────────────────────────────────────── */
+    float hero_y = safe.y + fh * 0.010f;
+    float hero_h = fh * 0.335f;
+    float pad = hero_h * 0.085f;
+    ui_glass_panel(safe.x, hero_y, safe.w, hero_h, radius, true, 1.0f);
 
-    if (version[0]) {
-        char ver[128];
-        snprintf(ver, sizeof(ver), "v%s", version);
-        render_draw_text(ver, panel_x + base * 2.0f,
-                         panel_y + base * 2.0f + title_scale * 10.0f,
-                         body_scale * 0.8f, t->dim_r, t->dim_g, t->dim_b,
-                         1.0f);
-    }
-
-    if (!screen_library_draw_icon(s, idx,
-                                  panel_x + base * 2.0f,
-                                  panel_y + base * 7.0f,
-                                  icon, 1.0f)) {
-        render_draw_rect(panel_x + base * 2.0f, panel_y + base * 7.0f,
-                         icon, icon, 0.14f, 0.20f, 0.30f, 1.0f);
-        render_draw_text("?", panel_x + base * 2.0f + icon * 0.38f,
-                         panel_y + base * 7.0f + icon * 0.30f,
+    float icon = hero_h * 0.62f;
+    float ix = safe.x + pad;
+    float iy = hero_y + (hero_h - icon) * 0.5f;
+    if (!screen_library_draw_icon(s, idx, ix, iy, icon, 1.0f)) {
+        render_draw_rect_rounded(ix, iy, icon, icon, radius * 0.6f,
+                                 ar * 0.20f, ag * 0.24f, ab * 0.34f, 0.95f);
+        render_draw_text("?", ix + icon * 0.38f, iy + icon * 0.30f,
                          icon / 62.0f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
     }
 
+    float text_x = ix + icon + pad;
+    float text_w = safe.x + safe.w - text_x - pad;
+    float title_scale = ui_font_scale(fh, UI_FONT_DISPLAY_FRAC);
+    float title_px = (float)render_font_size(title_scale);
+    float title_y = hero_y + hero_h * 0.16f;
+
+    render_draw_text_bold_clipped(name, text_x, title_y, title_scale,
+                                  text_w, t->text_r, t->text_g, t->text_b,
+                                  1.0f);
+    render_draw_rect_rounded(text_x, title_y + title_px * 1.22f,
+                             fw * 0.055f, fh * 0.0045f, fh * 0.0022f,
+                             ar, ag, ab, 0.90f);
+
+    /* Chips: version, size, favourite. */
+    float chip_y = title_y + title_px * 1.50f;
+    float chip_scale = ui_font_scale(fh, UI_FONT_META_FRAC);
+    float chip_x = text_x;
+    if (version[0]) {
+        char ver[128];
+        snprintf(ver, sizeof(ver), "v%s", version);
+        ui_chip_draw(ver, chip_x, chip_y, chip_scale, ar, ag, ab, 0.95f);
+        chip_x += render_text_width(ver, chip_scale) +
+                  (float)render_font_size(chip_scale) * 1.25f;
+    }
+    {
+        char size_text[32];
+        format_size(s->game_size_bytes, size_text, sizeof(size_text));
+        if (strcmp(size_text, "--") != 0) {
+            ui_chip_draw(size_text, chip_x, chip_y, chip_scale,
+                         t->text_r, t->text_g, t->text_b, 0.85f);
+            chip_x += render_text_width(size_text, chip_scale) +
+                      (float)render_font_size(chip_scale) * 1.25f;
+        }
+    }
+    if (chip_x + fw * 0.14f < safe.x + safe.w - pad) {
+        const char *fav = library_is_favorite(s, idx) ? "Favorite" : "Not favorite";
+        ui_chip_draw(fav, chip_x, chip_y, chip_scale,
+                     ar * 0.5f + t->text_r * 0.5f,
+                     ag * 0.5f + t->text_g * 0.5f,
+                     ab * 0.5f + t->text_b * 0.5f, 0.80f);
+    }
+
+    /* ── Description panel ────────────────────────────────────────────── */
+    float desc_y = hero_y + hero_h + fh * 0.022f;
+    float desc_h = fh * 0.285f;
+    ui_glass_panel(safe.x, desc_y, safe.w, desc_h, radius, false, 0.85f);
+
     if (!desc[0])
         desc = "No description available.";
-
-    desc_x = panel_x + base * 4.0f + icon;
-    desc_y = panel_y + base * 7.0f;
-    render_begin_scissor((int)desc_x, (int)panel_y,
-                         (int)(panel_x + panel_w - desc_x),
-                         (int)panel_h);
-    render_draw_text(desc, desc_x, desc_y, body_scale,
-                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
+    float body_scale = ui_font_scale(fh, UI_FONT_BODY_FRAC);
+    float body_px = (float)render_font_size(body_scale);
+    float dpad = desc_h * 0.09f;
+    float desc_text_w = safe.w - dpad * 2.0f;
+    float desc_text_y = desc_y + dpad;
+    render_begin_scissor((int)(safe.x + dpad), (int)desc_text_y,
+                         (int)desc_text_w,
+                         (int)(desc_h - dpad * 1.4f));
+    draw_wrapped_text(desc, safe.x + dpad, desc_text_y, desc_text_w,
+                      body_px * 1.35f, body_scale,
+                      desc_y + desc_h - dpad * 0.5f,
+                      t->dim_r, t->dim_g, t->dim_b, 0.95f);
     render_end_scissor();
 
-    /* S33: usage metadata under the icon. */
+    /* ── Stats panel ──────────────────────────────────────────────────── */
+    float stats_y = desc_y + desc_h + fh * 0.018f;
+    float stats_h = safe.y + safe.h - stats_y;
+    if (stats_h < fh * 0.08f)
+        stats_h = fh * 0.08f;
+    ui_glass_panel(safe.x, stats_y, safe.w, stats_h, radius, false, 0.78f);
+
     {
         char played[48], last[48], size_text[32];
-        float my = panel_y + base * 7.0f + icon + base * 1.5f;
-        float step = base * 4.6f;
-        float label_x = panel_x + base * 2.0f;
-        float value_x = panel_x + base * 15.0f;
-        float ms = body_scale * 0.9f;
+        const char *labels[3] = { "Played", "Last played", "Size" };
+        const char *values[3];
+        float meta_scale = ui_font_scale(fh, UI_FONT_META_FRAC);
+        float val_scale = ui_font_scale(fh, UI_FONT_BODY_FRAC);
+        float col_w = safe.w / 3.0f;
+        float lpad = dpad;
 
         shell_playtime_format_played(s->game_played_seconds,
                                      played, sizeof(played));
         shell_playtime_format_last(s->game_last_epoch, last, sizeof(last));
         format_size(s->game_size_bytes, size_text, sizeof(size_text));
+        values[0] = played;
+        values[1] = last;
+        values[2] = size_text;
 
-        render_draw_text("Played", label_x, my, ms,
-                         t->dim_r, t->dim_g, t->dim_b, 0.9f);
-        render_draw_text(played, value_x, my, ms,
-                         t->text_r, t->text_g, t->text_b, 1.0f);
-        render_draw_text("Last played", label_x, my + step, ms,
-                         t->dim_r, t->dim_g, t->dim_b, 0.9f);
-        render_draw_text(last, value_x, my + step, ms,
-                         t->text_r, t->text_g, t->text_b, 1.0f);
-        render_draw_text("Size", label_x, my + step * 2.0f, ms,
-                         t->dim_r, t->dim_g, t->dim_b, 0.9f);
-        render_draw_text(size_text, value_x, my + step * 2.0f, ms,
-                         t->text_r, t->text_g, t->text_b, 1.0f);
+        for (int i = 0; i < 3; i++) {
+            float cx = safe.x + (float)i * col_w + lpad;
+            float maxw = col_w - lpad * 1.4f;
+            float ly = stats_y + stats_h * 0.21f;
+            float vy = stats_y + stats_h * 0.48f;
+            render_draw_text(labels[i], cx, ly, meta_scale,
+                             t->dim_r, t->dim_g, t->dim_b, 0.85f);
+            render_draw_text_clipped(values[i], cx, vy, val_scale, maxw,
+                                     t->text_r, t->text_g, t->text_b, 0.98f);
+        }
     }
 
-    {
-        float ar, ag, ab;
-        media_bar_accent_rgb(MEDIA_BAR_GAMES, &ar, &ag, &ab);
-        render_draw_text("A: Launch", panel_x + base * 2.0f,
-                         panel_y + panel_h - base * 5.0f, body_scale,
-                         ar, ag, ab, 1.0f);
-    }
-    render_draw_text(library_is_favorite(s, s->selected_game_index)
-                         ? "Y: Unfavorite" : "Y: Favorite",
-                     panel_x + base * 14.0f,
-                     panel_y + panel_h - base * 5.0f, hint_scale,
-                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
-    render_draw_text("B: Back to Games",
-                     panel_x + base * 26.0f,
-                     panel_y + panel_h - base * 5.0f, hint_scale,
-                     t->dim_r, t->dim_g, t->dim_b, 1.0f);
+    /* ── Bottom hint bar ──────────────────────────────────────────────── */
+    struct ui_hint hints[3];
+    int hn = 0;
+    hints[hn++] = (struct ui_hint){ "A", "Launch" };
+    hints[hn++] = (struct ui_hint){ "Y",
+        library_is_favorite(s, idx) ? "Unfavorite" : "Favorite" };
+    hints[hn++] = (struct ui_hint){ "B", "Back to Games" };
+    ui_hint_bar_draw(s, hints, hn);
 }

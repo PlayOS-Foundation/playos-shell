@@ -34,6 +34,11 @@ static int cmp_double_asc(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 #include "shell.h"
+#include "shell_hud.h"
+#include "media_bar_theme.h"
+#include "ui_tokens.h"
+#include "ui_chrome.h"
+#include "layout_math.h"
 #include "playos-v1-client-protocol.h"
 #include "playos/playos_system.h"
 #include "playos/playos_logging.h"
@@ -366,30 +371,7 @@ handle_screenshot_signal(int sig)
     g_screenshot_request = 1;
 }
 
-/* ── Power / thermal status bar (Sprint 9) ─────────────────────────────── */
-
-static const char *
-shell_perf_profile_name(int profile)
-{
-    switch (profile) {
-    case PLAYOS_PERF_POWER_SAVE:  return "Power Save";
-    case PLAYOS_PERF_PERFORMANCE: return "Performance";
-    case PLAYOS_PERF_BALANCED:
-    default:                      return "Balanced";
-    }
-}
-
-static const char *
-shell_thermal_state_name(int state)
-{
-    switch (state) {
-    case PLAYOS_THERMAL_WARM:     return "Warm";
-    case PLAYOS_THERMAL_HOT:      return "Hot";
-    case PLAYOS_THERMAL_CRITICAL: return "Critical";
-    case PLAYOS_THERMAL_NORMAL:
-    default:                      return "Normal";
-    }
-}
+/* ── Power / thermal status (Sprint 9; HUD model in hud_model.c) ─────── */
 
 static void
 shell_status_refresh(struct playos_shell *s)
@@ -408,6 +390,24 @@ shell_status_refresh(struct playos_shell *s)
     if (playos_power_get_info(&s->power_info) == 0) {
         s->power_info_valid = true;
         s->last_status_refresh = now;
+    }
+
+    {
+        PlayOSDisplayInfo di;
+        memset(&di, 0, sizeof(di));
+        if (playos_display_get_info(&di) == 0 && di.refresh_rate > 0.0f) {
+            int hz = (int)(di.refresh_rate + 0.5f);
+            if (hz >= 1 && hz <= 480) {
+                s->display_info_valid = true;
+                s->display_refresh_hz = hz;
+            } else {
+                s->display_info_valid = false;
+                s->display_refresh_hz = 0;
+            }
+        } else {
+            s->display_info_valid = false;
+            s->display_refresh_hz = 0;
+        }
     }
 }
 
@@ -458,7 +458,7 @@ shell_clock_is_approximate(void)
  * The system clock is UTC (ADR-0017): the display offset is applied here, from
  * the settings store, rather than through TZ strings — POSIX offsets are
  * inverted and there is no tzdata in the image. */
-static int
+int
 shell_clock_text(char *time_out, size_t time_sz,
                  char *stamp_out, size_t stamp_sz)
 {
@@ -472,216 +472,17 @@ shell_clock_text(char *time_out, size_t time_sz,
 
     snprintf(time_out, time_sz, "%s%02d:%02d",
              shell_clock_is_approximate() ? "~" : "", tm.tm_hour, tm.tm_min);
-    snprintf(stamp_out, stamp_sz, "%s %d %s  %s",
+    snprintf(stamp_out, stamp_sz, "%s %d %s",
              k_weekdays[tm.tm_wday % 7], tm.tm_mday,
-             k_months[tm.tm_mon % 12], time_out);
+             k_months[tm.tm_mon % 12]);
     return 1;
 }
 
-/* Small battery glyph; returns the horizontal space it consumes. */
-static float
-shell_battery_glyph(float x, float y, float scale, int pct, int charging)
-{
-    float bw = scale * 9.0f;
-    float bh = scale * 4.6f;
-    Color outline = Fade(WHITE, 0.75f);
-
-    DrawRectangleLinesEx((Rectangle){ x, y, bw, bh }, 1.0f, outline);
-    DrawRectangle((int)(x + bw), (int)(y + bh * 0.25f),
-                  (int)(scale * 1.4f), (int)(bh * 0.5f), outline);
-
-    if (pct > 0) {
-        Color fill = (pct <= 15) ? (Color){ 235, 80, 60, 255 }
-                   : (pct <= 30) ? (Color){ 235, 190, 70, 255 }
-                                 : (Color){ 90, 210, 120, 255 };
-        DrawRectangle((int)(x + 1), (int)(y + 1),
-                      (int)((bw - 2) * pct / 100.0f), (int)(bh - 2), fill);
-    }
-
-    if (charging) {
-        float cx = x + bw * 0.45f;
-        Color bolt = (Color){ 250, 230, 120, 255 };
-        DrawTriangle((Vector2){ cx + scale * 1.8f, y + bh * 0.10f },
-                     (Vector2){ cx - scale * 0.9f, y + bh * 0.55f },
-                     (Vector2){ cx + scale * 0.7f, y + bh * 0.55f }, bolt);
-        DrawTriangle((Vector2){ cx + scale * 1.8f, y + bh * 0.10f },
-                     (Vector2){ cx + scale * 0.7f, y + bh * 0.55f },
-                     (Vector2){ cx - scale * 0.2f, y + bh * 0.95f }, bolt);
-    }
-
-    return bw + scale * 3.0f;
-}
-
+/* Thin compatibility wrapper: the HUD drawing lives in shell_hud.c. */
 static void
 shell_status_bar_draw(struct playos_shell *s)
 {
-    if (s->status_bar_mode == SHELL_STATUS_BAR_OFF)
-        return;
-
-    const bool compact = (s->status_bar_mode == SHELL_STATUS_BAR_COMPACT);
-    const bool valid = s->power_info_valid;
-    int w = s->output_width;
-    int h = s->output_height;
-    float bar_h = (float)h * 0.06f;
-    if (bar_h < 24.0f)
-        bar_h = 24.0f;
-    float scale = bar_h / 24.0f * s->dpi_scale + 0.5f;
-    float y = (float)h - bar_h;
-    float text_y = y + (bar_h - scale * 8.0f) * 0.5f;
-    if (text_y < y)
-        text_y = y + scale;
-    float edge = (float)w * 0.03f;
-    float gap = scale * 8.0f;
-
-    render_draw_rect(0.0f, y, (float)w, bar_h, 0.0f, 0.0f, 0.0f, 0.55f);
-
-    /* ── Left: battery glyph + text ── */
-    int pct = valid ? s->power_info.battery_percent : -1;
-    int charging = valid &&
-        s->power_info.power_state == PLAYOS_POWER_STATE_CHARGING;
-    float x = edge;
-
-    x += shell_battery_glyph(x, y + (bar_h - scale * 4.6f) * 0.5f,
-                             scale, pct, charging);
-
-    char batt[64];
-    if (pct >= 0)
-        snprintf(batt, sizeof(batt), "%d%%", pct);
-    else
-        snprintf(batt, sizeof(batt), "--");
-    render_draw_text(batt, x, text_y, scale, 0.85f, 0.85f, 0.9f, 1.0f);
-    x += render_text_width(batt, scale) + gap;
-
-    /* ── Right: thermal chip, then profile and Wi-Fi when they fit ── */
-    const char *thermal = valid
-        ? shell_thermal_state_name(s->power_info.thermal_state) : "Unknown";
-    char thermal_text[64];
-    snprintf(thermal_text, sizeof(thermal_text), "%s", thermal);
-
-    float tr, tg, tb;
-    if (!valid) {
-        tr = tg = tb = 0.6f;
-    } else if (s->power_info.thermal_state == PLAYOS_THERMAL_WARM) {
-        tr = 1.00f; tg = 0.85f; tb = 0.30f;
-    } else if (s->power_info.thermal_state == PLAYOS_THERMAL_HOT) {
-        tr = 1.00f; tg = 0.55f; tb = 0.20f;
-    } else if (s->power_info.thermal_state == PLAYOS_THERMAL_CRITICAL) {
-        tr = 1.00f; tg = 0.25f; tb = 0.25f;
-    } else {
-        tr = 0.30f; tg = 0.85f; tb = 0.40f;
-    }
-
-    float thermal_w = render_text_width(thermal_text, scale);
-    float right_x = (float)w - edge - thermal_w;
-    render_draw_text(thermal_text, right_x, text_y, scale, tr, tg, tb, 1.0f);
-
-    if (!compact) {
-        const char *profile = valid
-            ? shell_perf_profile_name(s->power_info.active_profile) : "--";
-        char profile_text[80];
-        snprintf(profile_text, sizeof(profile_text), "%s", profile);
-
-        char user_text[80] = {0};
-        if (s->profile_signed_in && s->profile_name[0])
-            snprintf(user_text, sizeof(user_text), "%s", s->profile_name);
-
-        const char *st = net_state();
-        const char *ssid = net_ssid();
-        char wifi[80] = {0};
-        if (st && strcmp(st, "connected") == 0 && ssid && ssid[0])
-            snprintf(wifi, sizeof(wifi), "%.40s", ssid);
-
-        char time_text[16] = {0};
-        char stamp[64] = {0};
-        int have_clock = shell_clock_text(time_text, sizeof(time_text),
-                                          stamp, sizeof(stamp));
-
-        char temp[96] = {0};
-        if (valid && s->power_info.cpu_temp_c >= 0 &&
-            s->power_info.gpu_temp_c >= 0) {
-            snprintf(temp, sizeof(temp), "CPU: %dC   GPU: %dC",
-                     s->power_info.cpu_temp_c, s->power_info.gpu_temp_c);
-        } else if (valid && s->power_info.cpu_temp_c >= 0) {
-            snprintf(temp, sizeof(temp), "CPU: %dC",
-                     s->power_info.cpu_temp_c);
-        } else if (valid && s->power_info.gpu_temp_c >= 0) {
-            snprintf(temp, sizeof(temp), "GPU: %dC",
-                     s->power_info.gpu_temp_c);
-        }
-
-        /* Fit in the spec's drop order: date, clock, Wi-Fi, temperatures,
-         * profile. Widths include their trailing gap. */
-        float avail = right_x - x - gap;
-        float w_stamp = have_clock ? render_text_width(stamp, scale) + gap : 0.0f;
-        float w_time  = have_clock ? render_text_width(time_text, scale) + gap : 0.0f;
-        float w_temp  = temp[0] ? render_text_width(temp, scale) + gap : 0.0f;
-        float w_wifi  = wifi[0] ? render_text_width(wifi, scale) + gap : 0.0f;
-        float w_prof  = render_text_width(profile_text, scale) + gap;
-        float w_user  = user_text[0]
-            ? render_text_width(user_text, scale) + gap + scale * 7.0f : 0.0f;
-
-        int use_clock = have_clock;
-        float w_clock = w_stamp;
-        if (w_clock + w_temp + w_wifi + w_prof + w_user > avail) {
-            w_clock = w_time;
-            if (w_clock + w_temp + w_wifi + w_prof + w_user > avail) {
-                use_clock = 0;
-                w_clock = 0.0f;
-            }
-        }
-        int use_wifi = wifi[0] != '\0';
-        if (w_clock + w_temp + w_wifi + w_prof + w_user > avail)
-            use_wifi = 0;
-        int use_temp = temp[0] != '\0';
-        if (w_clock + (use_wifi ? w_wifi : 0.0f) + w_temp + w_prof +
-            w_user > avail)
-            use_temp = 0;
-        int use_prof = 1;
-        if (w_clock + (use_wifi ? w_wifi : 0.0f) +
-            (use_temp ? w_temp : 0.0f) + w_prof + w_user > avail)
-            use_prof = 0;
-        int use_user = user_text[0] != '\0';
-        if (w_clock + (use_wifi ? w_wifi : 0.0f) +
-            (use_temp ? w_temp : 0.0f) +
-            (use_prof ? w_prof : 0.0f) + w_user > avail)
-            use_user = 0;
-
-        /* Draw right-to-left in the visual order: user, profile, Wi-Fi,
-         * temps, clock. */
-        float right = right_x;
-        if (use_user) {
-            float ur, ug, ub;
-            shell_profile_color_rgb(s->profile_color, &ur, &ug, &ub);
-            float chip = scale * 5.0f;
-            float tx = right - render_text_width(user_text, scale);
-            render_draw_rect(tx - chip - gap * 0.5f,
-                             text_y + (scale * 8.0f - chip) * 0.5f,
-                             chip, chip, ur, ug, ub, 1.0f);
-            render_draw_text(user_text, tx, text_y, scale,
-                             ur, ug, ub, 1.0f);
-            right -= w_user;
-        }
-        if (use_prof) {
-            render_draw_text(profile_text, right - render_text_width(profile_text, scale),
-                             text_y, scale, 0.6f, 0.6f, 0.7f, 1.0f);
-            right -= w_prof;
-        }
-        if (use_wifi) {
-            render_draw_text(wifi, right - render_text_width(wifi, scale),
-                             text_y, scale, 0.55f, 0.75f, 0.95f, 1.0f);
-            right -= w_wifi;
-        }
-        if (use_temp) {
-            render_draw_text(temp, right - render_text_width(temp, scale),
-                             text_y, scale, 0.75f, 0.78f, 0.85f, 1.0f);
-            right -= w_temp;
-        }
-        if (use_clock) {
-            const char *show = (w_clock == w_stamp) ? stamp : time_text;
-            render_draw_text(show, x, text_y, scale,
-                             0.82f, 0.86f, 0.95f, 1.0f);
-        }
-    }
+    shell_hud_draw(s);
 }
 
 /* ── Screenshot capture (COMMAND reserved button) ─────────────────────────
@@ -943,15 +744,25 @@ shell_toast_draw(struct playos_shell *s)
     if (!s->toast_msg[0])
         return;
 
-    float scale = (float)s->output_height / 240.0f * s->dpi_scale * 0.7f;
-    float w = render_text_width(s->toast_msg, scale);
-    float x = ((float)s->output_width - w) * 0.5f;
-    /* Top-centre, clear of the screen heading at 0.12h and the wordmark. */
-    float y = (float)s->output_height * 0.035f;
+    float w = (float)s->output_width;
+    float h = (float)s->output_height;
+    float scale = ui_font_scale(h, UI_FONT_BODY_FRAC) * 0.90f;
+    float px = (float)render_font_size(scale);
+    float tw = render_text_width(s->toast_msg, scale);
+    float pad_x = px * 0.90f;
+    float pw = tw + pad_x * 2.0f;
+    float ph = px * 1.75f;
+    float x = (w - pw) * 0.5f;
+    /* Below the top HUD so it never overlaps the status strip. */
+    float y = layout_top_inset(h, s->status_bar_mode) + h * 0.012f;
 
-    render_draw_rect(x - scale * 2.0f, y - scale, w + scale * 4.0f,
-                     scale * 9.0f, 0.0f, 0.0f, 0.0f, 0.75f);
-    render_draw_text(s->toast_msg, x, y, scale, 1.0f, 1.0f, 1.0f, 1.0f);
+    render_draw_rect_rounded(x, y, pw, ph, ph * 0.5f,
+                             0.0f, 0.0f, 0.0f, 0.72f);
+    render_draw_rect_rounded_lines(x, y, pw, ph, ph * 0.5f, 1.0f,
+                                   1.0f, 1.0f, 1.0f, 0.18f);
+    render_draw_text_clipped(s->toast_msg, x + pad_x,
+                             y + (ph - px) * 0.42f, scale, tw + 1.0f,
+                             1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 void
@@ -961,25 +772,39 @@ shell_draw_empty_state(struct playos_shell *s, const char *title,
     if (!s || s->output_width <= 0 || s->output_height <= 0)
         return;
 
+    const struct media_bar_theme *t = media_bar_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
-    float base = h / 240.0f * s->dpi_scale;
+    ui_rect content;
+    float pw, ph, px, py;
+
+    layout_content_bounds(w, h, s->status_bar_mode, &content);
+    pw = content.w * 0.62f;
+    ph = h * 0.26f;
+    px = content.x + (content.w - pw) * 0.5f;
+    py = content.y + (content.h - ph) * 0.5f;
+    ui_glass_panel(px, py, pw, ph, h * UI_CARD_RADIUS_FRAC, false, 0.85f);
 
     if (title && title[0]) {
-        float sc = base * 0.78f;
-        render_draw_text_bold(title,
-                              (w - render_text_width_bold(title, sc)) * 0.5f,
-                              h * 0.42f, sc, 0.85f, 0.88f, 0.95f, 1.0f);
+        float sc = ui_font_scale(h, UI_FONT_HEADER_FRAC);
+        float tw = render_text_width_bold(title, sc);
+        render_draw_text_bold_clipped(title, px + (pw - tw) * 0.5f,
+                                      py + ph * 0.30f, sc, pw * 0.86f,
+                                      t->text_r, t->text_g, t->text_b, 0.96f);
     }
     if (detail && detail[0]) {
-        float sc = base * 0.50f;
-        render_draw_text(detail, (w - render_text_width(detail, sc)) * 0.5f,
-                         h * 0.50f, sc, 0.55f, 0.58f, 0.66f, 1.0f);
+        float sc = ui_font_scale(h, UI_FONT_BODY_FRAC);
+        float tw = render_text_width(detail, sc);
+        render_draw_text_clipped(detail, px + (pw - tw) * 0.5f,
+                                 py + ph * 0.54f, sc, pw * 0.86f,
+                                 t->dim_r, t->dim_g, t->dim_b, 0.88f);
     }
     if (hint && hint[0]) {
-        float sc = base * 0.42f;
-        render_draw_text(hint, (w - render_text_width(hint, sc)) * 0.5f,
-                         h * 0.58f, sc, 0.45f, 0.48f, 0.55f, 1.0f);
+        float sc = ui_font_scale(h, UI_FONT_META_FRAC);
+        float tw = render_text_width(hint, sc);
+        render_draw_text_clipped(hint, px + (pw - tw) * 0.5f,
+                                 py + ph * 0.74f, sc, pw * 0.86f,
+                                 t->dim_r, t->dim_g, t->dim_b, 0.75f);
     }
 }
 
@@ -989,8 +814,7 @@ shell_screenshot_thumb_draw(struct playos_shell *s)
     if (!g_shot_thumb_loaded || s->output_height <= 0)
         return;
 
-    float bar_h = s->status_bar_mode != SHELL_STATUS_BAR_OFF
-                      ? (float)s->output_height * 0.06f : 0.0f;
+    float bar_h = layout_bottom_inset((float)s->output_height);
     float hh = (float)s->output_height * 0.18f;
     float ww = hh * (float)g_shot_thumb.width / (float)g_shot_thumb.height;
     float margin = (float)s->output_height * 0.03f;
@@ -1361,8 +1185,12 @@ main(int argc, char *argv[])
      * stable, consistent cadence instead of spinning unthrottled. */
     SetTargetFPS(60);
 
-    /* ── UI font (Sprint 9) ── */
+    /* ── UI font (Sprint 9; Inter since S60) ── */
     render_font_init();
+
+    /* Prime cached power/display status so the HUD is populated on frame 1. */
+    shell_status_refresh(s);
+    s->bg_anim_last = s->elapsed_time;
 
     /* ── UI sounds (Sprint 8) ── */
     shell_audio_init();
@@ -1758,6 +1586,15 @@ main(int argc, char *argv[])
                 /* Diagnostics that must update live (stick/trigger readouts) */
                 (s->current_screen == SCREEN_SETTINGS &&
                  screen_settings_wants_full_rate(s));
+
+            /* S60: advance background wave phase only while busy; frozen idle
+             * and under reduce-motion so idle stays low-power. */
+            if (busy && !s->reduce_motion) {
+                double dta = s->elapsed_time - s->bg_anim_last;
+                if (dta > 0.0 && dta < 0.25)
+                    s->bg_anim_time += dta;
+            }
+            s->bg_anim_last = s->elapsed_time;
 
             if (!busy &&
                 (s->elapsed_time - s->last_draw_time) < PLAYOS_IDLE_FRAME_INTERVAL) {

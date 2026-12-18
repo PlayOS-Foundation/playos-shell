@@ -1,14 +1,16 @@
 /**
  * ui_metrics.c — pure typography metrics (Sprint 36)
  *
- * Silkscreen is loaded at 96 px; draw sizes must divide that atlas exactly.
+ * The UI font atlas is loaded at 96 px. S60 switched the default UI font to
+ * Inter (OFL); keep a broader quantized size set so body/meta roles land
+ * close to their requested pixel size without blurry fractional scaling.
  *
  * SPDX-License-Identifier: MIT
  */
 
 #include "ui_metrics.h"
 
-static const int k_ui_sizes[] = { 16, 24, 32, 48, 96 };
+static const int k_ui_sizes[] = { 16, 20, 24, 28, 32, 40, 48, 64, 96 };
 
 int
 render_font_size(float scale)
@@ -32,6 +34,6 @@ render_font_size(float scale)
 float
 render_font_spacing(int size)
 {
-    float sp = (float)(size / 16);
-    return sp < 1.0f ? 1.0f : sp;
+    float sp = (float)size * 0.03f;
+    return sp < 0.5f ? 0.5f : sp;
 }

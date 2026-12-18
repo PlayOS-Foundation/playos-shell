@@ -13,6 +13,9 @@
 #include "shell.h"
 #include "media_bar.h"
 #include "media_bar_theme.h"
+#include "ui_tokens.h"
+#include "ui_chrome.h"
+#include "layout_math.h"
 #include "settings.h"
 #include "timezone.h"
 #include "playos/playos_logging.h"
@@ -481,14 +484,10 @@ screen_time_draw(struct playos_shell *s)
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
     media_bar_background_draw(s);
 
-    render_draw_text_bold("Date & Time", (float)w * 0.12f, (float)h * 0.16f,
-                          base * 0.85f, t->text_r, t->text_g, t->text_b, 1.0f);
-    {
-        float ar, ag, ab;
-        media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &ar, &ag, &ab);
-        render_draw_rect((float)w * 0.12f, (float)h * 0.21f,
-                         (float)w * 0.76f, base * 0.12f, ar, ag, ab, 0.7f);
-    }
+    ui_header_draw(s, "Date & Time", "Clock status, time zone and manual set");
+    ui_glass_panel((float)w * 0.08f, (float)h * 0.21f,
+                   (float)w * 0.84f, (float)h * 0.69f,
+                   (float)h * UI_CARD_RADIUS_FRAC, false, 0.72f);
 
     if (g.editing) {
         char day[8], mon[8], year[16], hour[8], minute[8];
@@ -515,12 +514,13 @@ screen_time_draw(struct playos_shell *s)
         snprintf(line, sizeof(line), "Editing: %s", k_fields[g.field]);
         render_draw_text(line, (float)w * 0.12f, y + step * 2.0f, scale,
                          t->accent_r, t->accent_g, t->accent_b, 1.0f);
-        render_draw_text("Up/Down: change   Left/Right: field",
-                         (float)w * 0.12f, (float)h * 0.80f, base * 0.48f,
-                         t->dim_r, t->dim_g, t->dim_b, 1.0f);
-        render_draw_text("A: Apply   B: Cancel", (float)w * 0.12f,
-                         (float)h * 0.86f, base * 0.48f, t->dim_r, t->dim_g,
-                         t->dim_b, 1.0f);
+        {
+            struct ui_hint hints[4] = {
+                { "D-PAD", "Change" }, { "L/R", "Field" },
+                { "A", "Apply" }, { "B", "Cancel" }
+            };
+            ui_hint_bar_draw(s, hints, 4);
+        }
         return;
     }
 
@@ -533,9 +533,10 @@ screen_time_draw(struct playos_shell *s)
         if (end > tz_count())
             end = tz_count();
 
-        render_draw_text_bold("Time zone", (float)w * 0.12f, (float)h * 0.28f,
-                              base * 0.75f, t->text_r, t->text_g, t->text_b,
-                              1.0f);
+        render_draw_text_bold("Time zone", (float)w * 0.13f,
+                              (float)h * 0.26f,
+                              ui_font_scale((float)h, UI_FONT_HEADER_FRAC),
+                              t->text_r, t->text_g, t->text_b, 1.0f);
 
         for (int i = g.pick_top; i < end; i++) {
             char city[32], line[64];
@@ -558,9 +559,12 @@ screen_time_draw(struct playos_shell *s)
                              ry, scale, t->dim_r, t->dim_g, t->dim_b, 1.0f);
         }
 
-        render_draw_text("A: Select   B: Cancel", (float)w * 0.12f,
-                         (float)h * 0.86f, base * 0.48f, t->dim_r, t->dim_g,
-                         t->dim_b, 1.0f);
+        {
+            struct ui_hint hints[3] = {
+                { "A", "Select" }, { "B", "Cancel" }
+            };
+            ui_hint_bar_draw(s, hints, 2);
+        }
         return;
     }
 
@@ -588,6 +592,10 @@ screen_time_draw(struct playos_shell *s)
     render_draw_text("The zone changes the displayed time only; the system clock stays UTC.",
                      (float)w * 0.12f, (float)h * 0.78f, base * 0.46f,
                      t->dim_r, t->dim_g, t->dim_b, 0.9f);
-    render_draw_text("B: Back", (float)w * 0.12f, (float)h * 0.86f,
-                     base * 0.48f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
+    {
+        struct ui_hint hints[3] = {
+            { "A", "Select" }, { "B", "Back" }
+        };
+        ui_hint_bar_draw(s, hints, 2);
+    }
 }

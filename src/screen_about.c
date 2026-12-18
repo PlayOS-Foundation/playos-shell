@@ -11,6 +11,9 @@
 #include "shell.h"
 #include "media_bar.h"
 #include "media_bar_theme.h"
+#include "ui_tokens.h"
+#include "ui_chrome.h"
+#include "layout_math.h"
 
 #include "playos/playos_system.h"
 
@@ -107,13 +110,13 @@ screen_about_update(struct playos_shell *s)
 
 static void
 about_row(struct playos_shell *s, const char *label, const char *value,
-          float y, float scale)
+          float x, float value_x, float y, float scale, float max_w)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
-    render_draw_text(label, (float)s->output_width * 0.12f, y, scale,
-                     t->dim_r, t->dim_g, t->dim_b, 0.95f);
-    render_draw_text(value, (float)s->output_width * 0.40f, y, scale,
-                     t->text_r, t->text_g, t->text_b, 1.0f);
+    render_draw_text_clipped(label, x, y, scale, value_x - x - 16.0f,
+                             t->dim_r, t->dim_g, t->dim_b, 0.95f);
+    render_draw_text_clipped(value, value_x, y, scale, max_w,
+                             t->text_r, t->text_g, t->text_b, 1.0f);
 }
 
 void
@@ -122,42 +125,54 @@ screen_about_draw(struct playos_shell *s)
     const struct media_bar_theme *t = media_bar_theme_get();
     int w = s->output_width;
     int h = s->output_height;
-    float base = (float)h / 240.0f * s->dpi_scale;
-    float y = (float)h * 0.26f;
-    float step = base * 4.6f;
-    float scale = base * 0.55f;
+    float fw = (float)w;
+    float fh = (float)h;
+    float scale = ui_font_scale(fh, UI_FONT_BODY_FRAC);
     char storage[64];
+    ui_rect safe;
+    float panel_y, panel_h, row_x, value_x, max_w, row_y, step;
 
     if (w <= 0 || h <= 0)
         return;
 
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
     media_bar_background_draw(s);
+    ui_header_draw(s, "About", "Build and device information");
 
-    render_draw_text_bold("About", (float)w * 0.12f, (float)h * 0.16f,
-                          base * 0.85f, t->text_r, t->text_g, t->text_b,
-                          1.0f);
-    {
-        float ar, ag, ab;
-        media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &ar, &ag, &ab);
-        render_draw_rect((float)w * 0.12f, (float)h * 0.21f,
-                         (float)w * 0.76f, base * 0.12f, ar, ag, ab, 0.7f);
-    }
+    layout_safe_area(fw, fh, s->status_bar_mode, &safe);
+    panel_y = fh * 0.22f;
+    panel_h = fh * 0.60f;
+    ui_glass_panel(safe.x + fw * 0.04f, panel_y,
+                   safe.w - fw * 0.08f, panel_h,
+                   fh * UI_CARD_RADIUS_FRAC, false, 0.82f);
 
-    about_row(s, "Version", g.version, y, scale);
-    about_row(s, "Spec commit", g.spec, y + step, scale);
-    about_row(s, "Shell commit", g.shell, y + step * 2.0f, scale);
-    about_row(s, "Device", g.model, y + step * 3.0f, scale);
-    about_row(s, "OS", g.os, y + step * 4.0f, scale);
-    about_row(s, "Kernel", g.kernel, y + step * 5.0f, scale);
+    row_x = safe.x + fw * 0.09f;
+    value_x = safe.x + safe.w * 0.34f;
+    max_w = safe.x + safe.w - value_x - fw * 0.07f;
+    row_y = panel_y + fh * 0.07f;
+    step = fh * 0.066f;
+
+    about_row(s, "Version", g.version, row_x, value_x, row_y, scale, max_w);
+    about_row(s, "Spec commit", g.spec, row_x, value_x, row_y + step,
+              scale, max_w);
+    about_row(s, "Shell commit", g.shell, row_x, value_x, row_y + step * 2.0f,
+              scale, max_w);
+    about_row(s, "Device", g.model, row_x, value_x, row_y + step * 3.0f,
+              scale, max_w);
+    about_row(s, "OS", g.os, row_x, value_x, row_y + step * 4.0f, scale, max_w);
+    about_row(s, "Kernel", g.kernel, row_x, value_x, row_y + step * 5.0f,
+              scale, max_w);
 
     if (g.total_mb > 0)
         snprintf(storage, sizeof(storage), "%llu MB free of %llu MB",
                  g.free_mb, g.total_mb);
     else
         snprintf(storage, sizeof(storage), "unknown");
-    about_row(s, "Data storage", storage, y + step * 6.0f, scale);
+    about_row(s, "Data storage", storage, row_x, value_x, row_y + step * 6.0f,
+              scale, max_w);
 
-    render_draw_text("B: Back", (float)w * 0.12f, (float)h * 0.86f,
-                     base * 0.48f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
+    {
+        struct ui_hint hints[1] = { { "B", "Back" } };
+        ui_hint_bar_draw(s, hints, 1);
+    }
 }

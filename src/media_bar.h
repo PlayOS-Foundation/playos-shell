@@ -34,6 +34,7 @@ struct media_bar_state {
     int    stick_x;           /* analog-stick edge tracking */
     int    stick_y;
     bool   touch_down;        /* previous touch state */
+    float  touch_last_x;      /* last horizontal drag position (S60) */
     float  touch_last_y;      /* last drag position */
     double touch_debounce;    /* ignore duplicate taps */
     bool   initialized;
@@ -50,5 +51,7 @@ int media_bar_category_count(void);
 
 /* Defined in media_bar_background.c. */
 void media_bar_background_draw(struct playos_shell *s);
+/* Static gradient only (no waves/glows) for the no-GL Recovery/Installer path. */
+void shell_background_static_draw(struct playos_shell *s);
 
 #endif /* PLAYOS_MEDIA_BAR_H */

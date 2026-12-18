@@ -11,6 +11,9 @@
 #include "shell.h"
 #include "media_bar.h"
 #include "media_bar_theme.h"
+#include "ui_tokens.h"
+#include "ui_chrome.h"
+#include "layout_math.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -50,6 +53,21 @@ int
 media_bar_category_count(void)
 {
     return MEDIA_BAR_CATEGORY_COUNT;
+}
+
+static float
+rail_pitch(float h)
+{
+    return MEDIA_BAR_CATEGORY_COUNT > 1
+               ? h * UI_RAIL_SPAN_FRAC / (float)(MEDIA_BAR_CATEGORY_COUNT - 1)
+               : 0.0f;
+}
+
+static float
+content_pitch(float w, int category)
+{
+    return w * (category == MEDIA_BAR_GAMES ? UI_GAME_CARD_W_FRAC
+                                            : UI_CATEGORY_CARD_W_FRAC);
 }
 
 static float
@@ -371,7 +389,7 @@ void
 media_bar_enter(struct playos_shell *s, int category)
 {
     struct media_bar_state *mb = &s->media_bar;
-    float w = (float)s->output_width;
+    float h = (float)s->output_height;
 
     if (category >= 0 && category < MEDIA_BAR_CATEGORY_COUNT)
         mb->category = category;
@@ -380,9 +398,9 @@ media_bar_enter(struct playos_shell *s, int category)
         mb->category = (category >= 0 && category < MEDIA_BAR_CATEGORY_COUNT)
                            ? category : MEDIA_BAR_GAMES;
         mb->item = 0;
-        mb->category_offset = (float)mb->category
-                              * w * MB_CATEGORY_PITCH_FRAC;
+        mb->category_offset = (float)mb->category * rail_pitch(h);
         mb->item_offset = 0.0f;
+        mb->touch_last_x = 0.0f;
         mb->anim_until = 0.0;
         mb->repeat_next = 0.0;
         mb->repeat_dir = 0;
@@ -477,45 +495,49 @@ handle_touch(struct playos_shell *s, float w, float h)
 
     float tx = pts[0].x * w;
     float ty = pts[0].y * h;
-    float focus_y = h * MB_ITEM_FOCUS_FRAC;
-    float pitch = h * MB_ITEM_PITCH_FRAC;
+    float pitch = content_pitch(w, mb->category);
+    float focus_x = layout_content_focus_x(w);
+    ui_rect content;
+    layout_content_bounds(w, h, s->status_bar_mode, &content);
 
     if (!mb->touch_down) {
         mb->touch_down = true;
+        mb->touch_last_x = tx;
         mb->touch_last_y = ty;
 
-        if (ty > h * 0.24f && ty < h * 0.60f) {
-            float active_x = w * MB_ACTIVE_X_FRAC;
-            float cpitch = w * MB_CATEGORY_PITCH_FRAC;
-            int best = mb->category;
-            float bestd = 1.0e9f;
-            for (int i = 0; i < MEDIA_BAR_CATEGORY_COUNT; i++) {
-                float cx = active_x + (float)i * cpitch - mb->category_offset;
-                float d = fabsf(tx - cx);
-                if (d < bestd) { bestd = d; best = i; }
-            }
-            set_category(s, best);
-        } else if (ty > h * 0.55f && ty < h * 0.95f) {
+        int cat = layout_rail_hit_category(w, h, tx, ty,
+                                           MEDIA_BAR_CATEGORY_COUNT,
+                                           s->status_bar_mode);
+        if (cat >= 0) {
+            set_category(s, cat);
+            return;
+        }
+
+        if (tx >= w * UI_CONTENT_LEFT_FRAC &&
+            tx <= w * UI_CONTENT_RIGHT_FRAC &&
+            ty >= content.y && ty <= content.y + content.h &&
+            pitch > 0.0f) {
             int count = item_count(s, mb->category);
-            int idx = (int)lroundf((ty - focus_y + mb->item_offset) / pitch);
-            if (idx < 0) idx = 0;
-            if (idx >= count) idx = count > 0 ? count - 1 : 0;
+            int idx = layout_item_from_x(w, tx, mb->item_offset, pitch, count);
             if (count > 0) {
+                bool header = false;
                 if (mb->category == MEDIA_BAR_GAMES &&
                     idx < s->library.count &&
-                    s->library.rows[idx].game < 0) {
-                    /* header tap: no-op */
-                } else {
+                    s->library.rows[idx].game < 0)
+                    header = true;
+                if (!header) {
                     mb->item = idx;
                     mb->anim_until = s->elapsed_time + MB_ANIM_ITEM_S;
                     activate(s);
                 }
             }
         }
-    } else if (fabsf(ty - mb->touch_last_y) > pitch * 0.60f) {
-        move_item(s, ty > mb->touch_last_y ? 1 : -1);
-        mb->touch_last_y = ty;
+    } else if (pitch > 0.0f &&
+               fabsf(tx - mb->touch_last_x) > pitch * 0.60f) {
+        move_item(s, tx > mb->touch_last_x ? 1 : -1);
+        mb->touch_last_x = tx;
     }
+    (void)focus_x;
 }
 
 void
@@ -551,8 +573,8 @@ media_bar_update(struct playos_shell *s)
             return;
     }
 
-    cat_target = (float)mb->category * w * MB_CATEGORY_PITCH_FRAC;
-    item_target = (float)mb->item * h * MB_ITEM_PITCH_FRAC;
+    cat_target = (float)mb->category * rail_pitch(h);
+    item_target = (float)mb->item * content_pitch(w, mb->category);
     if (s->reduce_motion) {
         mb->category_offset = cat_target;
         mb->item_offset = item_target;
@@ -563,17 +585,17 @@ media_bar_update(struct playos_shell *s)
     }
 
     handle_repeat(s, -1,
-                  shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT),
-                  shell_input_button_held(s, PLAYOS_BUTTON_DPAD_LEFT));
-    handle_repeat(s, 1,
-                  shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT),
-                  shell_input_button_held(s, PLAYOS_BUTTON_DPAD_RIGHT));
-    handle_vertical_repeat(s, -1,
                   shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP),
                   shell_input_button_held(s, PLAYOS_BUTTON_DPAD_UP));
-    handle_vertical_repeat(s, 1,
+    handle_repeat(s, 1,
                   shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN),
                   shell_input_button_held(s, PLAYOS_BUTTON_DPAD_DOWN));
+    handle_vertical_repeat(s, -1,
+                  shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT),
+                  shell_input_button_held(s, PLAYOS_BUTTON_DPAD_LEFT));
+    handle_vertical_repeat(s, 1,
+                  shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT),
+                  shell_input_button_held(s, PLAYOS_BUTTON_DPAD_RIGHT));
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_L1))
         move_category(s, -1);
@@ -585,13 +607,13 @@ media_bar_update(struct playos_shell *s)
     sx = (ax > MB_STICK_THRESHOLD) ? 1 : (ax < -MB_STICK_THRESHOLD) ? -1 : 0;
     sy = (ay > MB_STICK_THRESHOLD) ? 1 : (ay < -MB_STICK_THRESHOLD) ? -1 : 0;
 
-    if (sx != 0 && sx != mb->stick_x)
-        move_category(s, sx);
-    mb->stick_x = sx;
-
     if (sy != 0 && sy != mb->stick_y)
-        move_item(s, sy);
+        move_category(s, sy);
     mb->stick_y = sy;
+
+    if (sx != 0 && sx != mb->stick_x)
+        move_item(s, sx);
+    mb->stick_x = sx;
 
     handle_touch(s, w, h);
 
@@ -631,8 +653,9 @@ draw_game_icon(struct playos_shell *s, int index,
     if (screen_library_draw_icon(s, index, x, y, size, alpha))
         return;
 
-    render_draw_rect(x, y, size, size,
-                     ar * 0.18f, ag * 0.22f, ab * 0.32f, alpha * 0.8f);
+    render_draw_rect_rounded(x, y, size, size, size * 0.12f,
+                             ar * 0.18f, ag * 0.22f, ab * 0.32f,
+                             alpha * 0.8f);
 
     initial[0] = (s->game_names[index][0] != '\0')
                      ? s->game_names[index][0] : '?';
@@ -641,36 +664,17 @@ draw_game_icon(struct playos_shell *s, int index,
                      size / 62.0f, t->text_r, t->text_g, t->text_b, alpha);
 }
 
-/* Shared focus curve (Sprint 32). Reduce motion keeps the size/alpha steps
- * but removes the scale delta, so rows stay legible without movement. */
 static float
-focus_scale(const struct playos_shell *s, int dist)
+focus_curve_f(const struct playos_shell *s, float dist)
 {
-    if (dist == 0 || s->reduce_motion)
-        return 1.0f;
-    return (dist == 1 || dist == -1) ? 0.82f : 0.68f;
-}
-
-static float
-focus_alpha(int dist)
-{
-    if (dist == 0)
-        return 1.0f;
-    return (dist == 1 || dist == -1) ? 0.58f : 0.28f;
-}
-
-/* Two nested translucent rectangles: a soft halo plus the row wash. */
-static void
-focus_glow(const struct playos_shell *s, float x, float y,
-           float w, float h, float alpha)
-{
-    float ar, ag, ab;
-    float pad = s->output_height * 0.004f;
-
-    media_bar_accent_rgb(s->media_bar.category, &ar, &ag, &ab);
-    render_draw_rect(x - pad, y - pad, w + pad * 2.0f, h + pad * 2.0f,
-                     ar, ag, ab, alpha * 0.45f);
-    render_draw_rect(x, y, w, h, ar, ag, ab, alpha);
+    float f = 1.0f - dist;
+    if (f < 0.0f)
+        f = 0.0f;
+    if (f > 1.0f)
+        f = 1.0f;
+    if (s->reduce_motion)
+        return f >= 0.5f ? 1.0f : f;
+    return f;
 }
 
 static void
@@ -678,108 +682,269 @@ draw_rail(struct playos_shell *s, float w, float h)
 {
     struct media_bar_state *mb = &s->media_bar;
     const struct media_bar_theme *t = media_bar_theme_get();
-    float active_x = w * MB_ACTIVE_X_FRAC;
-    float baseline = h * MB_CATEGORY_BASELINE_FRAC;
-    float pitch = w * MB_CATEGORY_PITCH_FRAC;
-    float base = h / 240.0f * s->dpi_scale;
+    float pitch = rail_pitch(h);
+    float focus_pos = pitch > 0.0f ? mb->category_offset / pitch : 0.0f;
+    float cx = layout_rail_category_x(w);
+    float base_scale = h / 240.0f * s->dpi_scale;
+
+    /* Active category accent bar slides with the eased offset. */
+    {
+        float ar, ag, ab;
+        media_bar_accent_rgb(mb->category, &ar, &ag, &ab);
+        float bar_x = w * 0.026f;
+        float bar_w = w * 0.0045f;
+        float bar_h = h * 0.072f;
+        float bar_y = h * UI_RAIL_FIRST_CY_FRAC + mb->category_offset - bar_h * 0.5f;
+        render_draw_rect_rounded(bar_x, bar_y, bar_w, bar_h, bar_w * 0.5f,
+                                 ar, ag, ab, 0.95f);
+        if (!s->reduce_motion)
+            ui_focus_halo(bar_x, bar_y, bar_w, bar_h, bar_w * 0.5f, 0.45f);
+    }
 
     for (int i = 0; i < MEDIA_BAR_CATEGORY_COUNT; i++) {
-        float x = active_x + (float)i * pitch - mb->category_offset;
-        int dist = i - mb->category;
-        bool active = (dist == 0);
-        float scale = focus_scale(s, dist);
-        float alpha = focus_alpha(dist);
-        float size = h * (active ? MB_CATEGORY_ICON_FRAC
-                                 : MB_CATEGORY_ICON_DIM_FRAC) * scale;
-        float label_scale = base * (active ? 0.42f : 0.32f);
+        float cy = layout_rail_category_y(h, i, MEDIA_BAR_CATEGORY_COUNT);
+        float f = focus_curve_f(s, fabsf((float)i - focus_pos));
+        bool active = (i == mb->category);
+        float size = h * ui_lerpf(UI_RAIL_ICON_DIM_FRAC,
+                                  UI_RAIL_ICON_ACTIVE_FRAC,
+                                  s->reduce_motion ? (active ? 1.0f : 0.0f) : f);
+        float alpha = ui_lerpf(0.45f, 1.0f, s->reduce_motion
+                                               ? (active ? 1.0f : 0.0f) : f);
+        float label_scale = ui_font_scale(h, UI_FONT_META_FRAC);
         const char *label = k_labels[i];
-        float label_w = render_text_width(label, label_scale);
-        float icon_x = x - size * 0.5f;
-        float icon_y = baseline - size * 0.5f;
 
-        if (x < -pitch || x > w + pitch)
-            continue;
+        media_bar_category_icon(i, cx - size * 0.5f, cy - size * 0.5f,
+                                size, alpha);
 
-        media_bar_category_icon(i, icon_x, icon_y, size, alpha);
-        render_draw_text(label, x - label_w * 0.5f,
-                         baseline + h * MB_CATEGORY_ICON_FRAC * 0.52f,
-                         label_scale, t->text_r, t->text_g, t->text_b,
-                         active ? 1.0f : 0.55f);
+        if (active) {
+            float ar, ag, ab;
+            media_bar_accent_rgb(i, &ar, &ag, &ab);
+            float lw = render_text_width(label, label_scale);
+            render_draw_text_bold_clipped(label, cx - lw * 0.5f,
+                                          cy + size * 0.5f + h * 0.010f,
+                                          label_scale, w * 0.18f,
+                                          ui_lerpf(t->text_r, ar, 0.15f),
+                                          ui_lerpf(t->text_g, ag, 0.15f),
+                                          ui_lerpf(t->text_b, ab, 0.15f),
+                                          1.0f);
+        } else {
+            float lw = render_text_width(label, label_scale);
+            render_draw_text_clipped(label, cx - lw * 0.5f,
+                                     cy + size * 0.5f + h * 0.010f,
+                                     label_scale, w * 0.18f,
+                                     t->dim_r, t->dim_g, t->dim_b,
+                                     alpha * 0.85f);
+        }
     }
+    (void)base_scale;
 }
 
 static void
-draw_game_row(struct playos_shell *s, int row, int game,
-              float w, float h,
-              float focus_y, float pitch, float label_x, float base,
-              int active)
+draw_empty_content(struct playos_shell *s, const char *title,
+                   const char *detail)
+{
+    int w = s->output_width;
+    int h = s->output_height;
+    const struct media_bar_theme *t = media_bar_theme_get();
+    ui_rect content;
+    layout_content_bounds((float)w, (float)h, s->status_bar_mode, &content);
+
+    float pw = content.w * 0.62f;
+    float ph = (float)h * 0.24f;
+    float px = content.x + (content.w - pw) * 0.5f;
+    float py = content.y + (content.h - ph) * 0.5f;
+    ui_glass_panel(px, py, pw, ph, (float)h * UI_CARD_RADIUS_FRAC,
+                   false, 0.85f);
+
+    float ts = ui_font_scale((float)h, UI_FONT_HEADER_FRAC);
+    float ds = ui_font_scale((float)h, UI_FONT_BODY_FRAC);
+    float tw = render_text_width_bold(title, ts);
+    float dw = render_text_width(detail, ds);
+    render_draw_text_bold_clipped(title, px + (pw - tw) * 0.5f,
+                                  py + ph * 0.32f, ts, pw * 0.86f,
+                                  t->text_r, t->text_g, t->text_b, 0.96f);
+    render_draw_text_clipped(detail, px + (pw - dw) * 0.5f,
+                             py + ph * 0.55f, ds, pw * 0.86f,
+                             t->dim_r, t->dim_g, t->dim_b, 0.85f);
+}
+
+static void
+draw_category_heading(struct playos_shell *s, float w, float h)
 {
     const struct media_bar_theme *t = media_bar_theme_get();
-    float y = focus_y + (float)row * pitch - s->media_bar.item_offset;
-    int dist = row - s->media_bar.item;
-    float scale = focus_scale(s, dist);
-    float alpha = focus_alpha(dist);
-    float size = h * (active ? MB_ITEM_ICON_FRAC
-                             : MB_ITEM_ICON_DIM_FRAC) * scale;
-    float label_scale = base * (active ? 0.58f : 0.46f);
-    float icon_x = w * MB_ACTIVE_X_FRAC - size * 0.5f;
-    float icon_y = y - size * 0.5f;
-    float label_y = y - label_scale * 5.0f;
-    const char *name = s->game_names[game];
-    const char *version = s->game_versions[game];
+    ui_rect content;
+    layout_content_bounds(w, h, s->status_bar_mode, &content);
+    float title_scale = ui_font_scale(h, UI_FONT_HEADER_FRAC);
+    float title_px = (float)render_font_size(title_scale);
+    float ar, ag, ab;
 
-    if (icon_y < -pitch || icon_y > h + pitch)
-        return;
-
-    draw_game_icon(s, game, icon_x, icon_y, size, alpha);
-
-    if (active) {
-        float tw = render_text_width(name, label_scale);
-        float max_w = w - label_x - base * 2.0f;
-        if (tw > max_w)
-            tw = max_w;
-        focus_glow(s, label_x - label_scale * 1.5f,
-                   label_y - label_scale * 1.2f,
-                   tw + label_scale * 3.0f,
-                   label_scale * 9.0f, 0.16f);
-    }
-
-    render_begin_scissor((int)label_x, 0, (int)(w - label_x), (int)h);
-    render_draw_text(name, label_x, label_y, label_scale,
-                     t->text_r, t->text_g, t->text_b, alpha);
-    if (version[0] != '\0') {
-        render_draw_text(version, label_x,
-                         label_y + label_scale * 11.0f,
-                         label_scale * 0.62f,
-                         t->dim_r, t->dim_g, t->dim_b, alpha * 0.9f);
-    }
-    render_end_scissor();
+    media_bar_accent_rgb(s->media_bar.category, &ar, &ag, &ab);
+    render_draw_text_bold_clipped(
+        media_bar_category_label(s->media_bar.category),
+        content.x, content.y, title_scale, content.w * 0.6f,
+        t->text_r, t->text_g, t->text_b, 0.98f);
+    render_draw_rect_rounded(content.x, content.y + title_px * 1.18f,
+                             content.w * 0.08f, h * 0.004f,
+                             h * 0.002f, ar, ag, ab, 0.90f);
+    (void)title_px;
 }
 
 static void
-draw_games_column(struct playos_shell *s, float w, float h)
+draw_search_chip(struct playos_shell *s, float w, float h)
+{
+    if (s->media_bar.category != MEDIA_BAR_GAMES)
+        return;
+    if (!s->library.filter[0] && !s->library_search_inflight)
+        return;
+    const struct media_bar_theme *t = media_bar_theme_get();
+    ui_rect content;
+    layout_content_bounds(w, h, s->status_bar_mode, &content);
+    char chip[80];
+    snprintf(chip, sizeof(chip), "Search: \"%s\"",
+             s->library.filter[0] ? s->library.filter : "...");
+    float scale = ui_font_scale(h, UI_FONT_META_FRAC);
+    float y = content.y + (float)render_font_size(
+                       ui_font_scale(h, UI_FONT_HEADER_FRAC)) * 1.35f;
+    render_draw_text_clipped(chip, content.x, y, scale, content.w * 0.5f,
+                             t->text_r, t->text_g, t->text_b, 0.85f);
+}
+
+static void
+draw_game_card(struct playos_shell *s, int row, int game,
+               float w, float h, float pitch, bool active)
+{
+    const struct media_bar_theme *t = media_bar_theme_get();
+    struct media_bar_state *mb = &s->media_bar;
+    float cx = layout_item_center_x(w, row, mb->item_offset, pitch);
+    float cy = layout_content_focus_y(h);
+    float focus_x = layout_content_focus_x(w);
+    float dist = fabsf(cx - focus_x) / (pitch > 0.0f ? pitch : 1.0f);
+    float f = focus_curve_f(s, dist);
+    float scale = s->reduce_motion ? 1.0f
+                                   : ui_lerpf(0.90f, 1.04f, f);
+    float cw = w * UI_GAME_CARD_W_FRAC * scale;
+    float ch = h * UI_GAME_CARD_H_FRAC * scale;
+    float alpha = ui_lerpf(0.46f, 1.0f, f);
+
+    if (cx + cw * 0.5f < w * UI_CONTENT_LEFT_FRAC - pitch * 0.5f ||
+        cx - cw * 0.5f > w * UI_CONTENT_RIGHT_FRAC + pitch * 0.5f)
+        return;
+
+    float px = cx - cw * 0.5f;
+    float py = cy - ch * 0.5f;
+    ui_glass_panel(px, py, cw, ch, h * UI_CARD_RADIUS_FRAC, active, alpha);
+
+    float pad = ch * 0.08f;
+    float icon = ch * 0.46f;
+    float ix = px + (cw - icon) * 0.5f;
+    float iy = py + pad;
+    draw_game_icon(s, game, ix, iy, icon, alpha);
+
+    float name_scale = ui_font_scale(h, UI_FONT_BODY_FRAC);
+    float meta_scale = ui_font_scale(h, UI_FONT_META_FRAC);
+    float name_y = iy + icon + pad * 0.55f;
+    render_draw_text_bold_clipped(s->game_names[game], px + pad, name_y,
+                                  name_scale, cw - pad * 2.0f,
+                                  t->text_r, t->text_g, t->text_b, alpha);
+    const char *ver = s->game_versions[game];
+    if (ver[0]) {
+        char vline[96];
+        snprintf(vline, sizeof(vline), "v%s", ver);
+        render_draw_text_clipped(vline, px + pad,
+                                 name_y + (float)render_font_size(name_scale) * 1.15f,
+                                 meta_scale, cw - pad * 2.0f,
+                                 t->dim_r, t->dim_g, t->dim_b,
+                                 alpha * 0.9f);
+    }
+}
+
+static void
+draw_category_card(struct playos_shell *s, int idx, int count,
+                   float w, float h, float pitch, bool active)
+{
+    const struct media_bar_theme *t = media_bar_theme_get();
+    struct media_bar_state *mb = &s->media_bar;
+    float cx = layout_item_center_x(w, idx, mb->item_offset, pitch);
+    float cy = layout_content_focus_y(h);
+    float focus_x = layout_content_focus_x(w);
+    float dist = fabsf(cx - focus_x) / (pitch > 0.0f ? pitch : 1.0f);
+    float f = focus_curve_f(s, dist);
+    float scale = s->reduce_motion ? 1.0f : ui_lerpf(0.90f, 1.04f, f);
+    float cw = w * UI_CATEGORY_CARD_W_FRAC * scale;
+    float ch = h * UI_CATEGORY_CARD_H_FRAC * scale;
+    float alpha = ui_lerpf(0.46f, 1.0f, f);
+    char label[160] = {0};
+    char value[128] = {0};
+    float ar, ag, ab;
+
+    if (idx < 0 || idx >= count)
+        return;
+    if (cx + cw * 0.5f < w * UI_CONTENT_LEFT_FRAC - pitch * 0.5f ||
+        cx - cw * 0.5f > w * UI_CONTENT_RIGHT_FRAC + pitch * 0.5f)
+        return;
+
+    item_text(s, mb->category, idx, label, sizeof(label),
+              value, sizeof(value));
+    media_bar_accent_rgb(mb->category, &ar, &ag, &ab);
+
+    float px = cx - cw * 0.5f;
+    float py = cy - ch * 0.5f;
+    ui_glass_panel(px, py, cw, ch, h * UI_CARD_RADIUS_FRAC, active, alpha);
+
+    float pad = ch * 0.11f;
+    float isz = ch * 0.42f;
+    media_bar_category_icon(mb->category, px + cw - isz - pad,
+                            py + ch * 0.5f - isz * 0.5f, isz,
+                            alpha * 0.28f);
+
+    render_draw_rect_rounded(px + pad, py + pad, cw * 0.06f, h * 0.005f,
+                             h * 0.0025f, ar, ag, ab, alpha * 0.9f);
+
+    float label_scale = ui_font_scale(h, UI_FONT_FOCUS_FRAC);
+    float value_scale = ui_font_scale(h, UI_FONT_META_FRAC);
+    float label_y = py + ch * 0.42f;
+    render_draw_text_bold_clipped(label, px + pad, label_y, label_scale,
+                                  cw - pad * 2.0f,
+                                  t->text_r, t->text_g, t->text_b, alpha);
+    if (value[0]) {
+        render_draw_text_clipped(value, px + pad,
+                                 label_y + (float)render_font_size(label_scale) * 1.25f,
+                                 value_scale, cw - pad * 2.0f,
+                                 t->dim_r, t->dim_g, t->dim_b,
+                                 alpha * 0.92f);
+    }
+    /* index hint bottom-right */
+    char num[32];
+    snprintf(num, sizeof(num), "%d/%d", idx + 1, count);
+    float ns = ui_font_scale(h, UI_FONT_META_FRAC) * 0.85f;
+    float nw = render_text_width(num, ns);
+    render_draw_text(num, px + cw - pad - nw,
+                     py + ch - pad - (float)render_font_size(ns),
+                     ns, t->dim_r, t->dim_g, t->dim_b, alpha * 0.7f);
+}
+
+static void
+draw_games_shelf(struct playos_shell *s, float w, float h)
 {
     struct media_bar_state *mb = &s->media_bar;
-    float focus_y = h * MB_ITEM_FOCUS_FRAC;
-    float pitch = h * MB_ITEM_PITCH_FRAC;
-    float label_x = w * MB_ITEM_LABEL_X_FRAC;
-    float base = h / 240.0f * s->dpi_scale;
+    const struct media_bar_theme *t = media_bar_theme_get();
+    float pitch = content_pitch(w, MEDIA_BAR_GAMES);
+    float focus_x = layout_content_focus_x(w);
+    float cy = layout_content_focus_y(h);
+    float card_h = h * UI_GAME_CARD_H_FRAC;
+    float header_scale = ui_font_scale(h, UI_FONT_META_FRAC);
 
     if (s->game_count <= 0) {
-        shell_draw_empty_state(s, "No games installed",
-                               "Install a game from USB or push one with the SDK.",
-                               "B: Back");
+        draw_empty_content(s, "No games installed",
+                           "Install a game from USB or push one with the SDK.");
         return;
     }
     if (s->library.count <= 0) {
-        shell_draw_empty_state(s, "No games match",
-                               "Nothing matches the current search.",
-                               "B: Clear search");
+        draw_empty_content(s, "No games match",
+                           "Nothing matches the current search.");
         return;
     }
 
-    /* Draw the neighbours first, then the focused row, so the large active
-     * icon is never painted over by an adjacent row. */
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < s->library.count; i++) {
             const struct library_row *row = &s->library.rows[i];
@@ -788,70 +953,48 @@ draw_games_column(struct playos_shell *s, float w, float h)
                 continue;
 
             if (row->game < 0) {
-                const struct media_bar_theme *t = media_bar_theme_get();
-                float hs = base * 0.44f;
-                float y = focus_y + (float)i * pitch - mb->item_offset;
-                render_draw_text(library_group_label(row->group),
-                                 label_x, y, hs,
-                                 t->dim_r, t->dim_g, t->dim_b, 0.55f);
+                float cx = layout_item_center_x(w, i, mb->item_offset, pitch);
+                if (cx < w * UI_CONTENT_LEFT_FRAC - pitch * 0.5f ||
+                    cx > w * UI_CONTENT_RIGHT_FRAC + pitch * 0.5f)
+                    continue;
+                const char *glabel = library_group_label(row->group);
+                float gw = render_text_width(glabel, header_scale);
+                render_draw_text_bold_clipped(
+                    glabel, cx - gw * 0.5f,
+                    cy - card_h * 0.5f - h * 0.055f,
+                    header_scale, pitch * 1.2f,
+                    t->dim_r, t->dim_g, t->dim_b, 0.72f);
+                render_draw_rect(cx - pitch * 0.45f,
+                                 cy - card_h * 0.5f - h * 0.022f,
+                                 pitch * 0.9f, 1.0f,
+                                 t->dim_r, t->dim_g, t->dim_b, 0.24f);
                 continue;
             }
-
-            draw_game_row(s, i, row->game, w, h, focus_y, pitch, label_x,
-                          base, active);
+            draw_game_card(s, i, row->game, w, h, pitch, active);
         }
     }
+    (void)focus_x;
 }
 
 static void
-draw_category_column(struct playos_shell *s, float w, float h)
+draw_category_shelf(struct playos_shell *s, float w, float h)
 {
     struct media_bar_state *mb = &s->media_bar;
-    const struct media_bar_theme *t = media_bar_theme_get();
-    float focus_y = h * MB_ITEM_FOCUS_FRAC;
-    float pitch = h * MB_ITEM_PITCH_FRAC;
-    float label_x = w * MB_ITEM_LABEL_X_FRAC;
-    float base = h / 240.0f * s->dpi_scale;
     int count = item_count(s, mb->category);
+    float pitch = content_pitch(w, mb->category);
+
+    if (count <= 0) {
+        draw_empty_content(s, "Nothing here",
+                           "This category has no actions right now.");
+        return;
+    }
 
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < count; i++) {
             bool active = (i == mb->item);
-            char label[160], value[128];
-            float y = focus_y + (float)i * pitch - mb->item_offset;
-            int dist = i - mb->item;
-            float alpha = focus_alpha(dist);
-            float label_scale = base * (active ? 0.58f : 0.46f);
-            float value_scale = base * (active ? 0.42f : 0.34f);
-            float label_y = y - label_scale * 5.0f;
-
             if ((pass == 0) == active)
                 continue;
-            if (y < -pitch || y > h + pitch)
-                continue;
-
-            item_text(s, mb->category, i, label, sizeof(label),
-                      value, sizeof(value));
-
-            if (active) {
-                focus_glow(s, label_x - label_scale * 1.5f,
-                           label_y - label_scale * 1.2f,
-                           w - label_x - base * 2.0f,
-                           label_scale * 9.0f, 0.16f);
-            }
-
-            render_begin_scissor((int)label_x, 0,
-                                 (int)(w - label_x), (int)h);
-            render_draw_text(label, label_x, label_y, label_scale,
-                             t->text_r, t->text_g, t->text_b, alpha);
-            if (value[0]) {
-                float vw = render_text_width(value, value_scale);
-                render_draw_text(value, w * 0.90f - vw,
-                                 label_y + label_scale * 1.0f,
-                                 value_scale, t->dim_r, t->dim_g, t->dim_b,
-                                 alpha);
-            }
-            render_end_scissor();
+            draw_category_card(s, i, count, w, h, pitch, active);
         }
     }
 }
@@ -859,10 +1002,12 @@ draw_category_column(struct playos_shell *s, float w, float h)
 static void
 draw_network_status(struct playos_shell *s, float w, float h)
 {
-    float base = h / 240.0f * s->dpi_scale;
-    float scale = base * 0.46f;
+    float scale = ui_font_scale(h, UI_FONT_META_FRAC);
     char line[128];
-    float r = 0.62f, g = 0.68f, b = 0.78f;
+    float r = 0.68f, g = 0.75f, b = 0.86f;
+    const struct media_bar_theme *t = media_bar_theme_get();
+    ui_rect content;
+    layout_content_bounds(w, h, s->status_bar_mode, &content);
 
     if (net_message_age() < 4.0 && net_message()[0]) {
         snprintf(line, sizeof(line), "%.90s", net_message());
@@ -885,29 +1030,52 @@ draw_network_status(struct playos_shell *s, float w, float h)
         snprintf(line, sizeof(line), "%s", net_state());
     }
 
-    render_draw_text(line, (w - render_text_width(line, scale)) * 0.5f,
-                     h * 0.855f, scale, r, g, b, 0.95f);
+    render_draw_text_clipped(line, content.x + content.w * 0.42f,
+                             content.y, scale, content.w * 0.58f,
+                             r * 0.7f + t->dim_r * 0.3f,
+                             g * 0.7f + t->dim_g * 0.3f,
+                             b * 0.7f + t->dim_b * 0.3f, 0.95f);
 }
 
 static void
-draw_category_hint(struct playos_shell *s, float w, float h)
+draw_category_hints(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
-    const char *hint;
-    float base = h / 240.0f * s->dpi_scale;
-    float scale = base * 0.52f;
-    float tw;
+    struct ui_hint hints[4];
+    int n = 0;
 
     switch (s->media_bar.category) {
-    case MEDIA_BAR_SETTINGS: hint = "A: OPEN PANEL    B: BACK"; break;
-    case MEDIA_BAR_NETWORK:  hint = "A: CONNECT / ACTION    B: BACK"; break;
-    case MEDIA_BAR_SYSTEM:   hint = "A: RUN ACTION    B: BACK"; break;
-    default:                 hint = "D-PAD: NAVIGATE    A: SELECT"; break;
+    case MEDIA_BAR_GAMES:
+        hints[n++] = (struct ui_hint){ "A", "Open" };
+        hints[n++] = (struct ui_hint){ "SELECT", "Search" };
+        hints[n++] = (struct ui_hint){ "L1/R1", "Category" };
+        hints[n++] = (struct ui_hint){ "B", "Back" };
+        break;
+    case MEDIA_BAR_SETTINGS:
+        hints[n++] = (struct ui_hint){ "A", "Open Panel" };
+        hints[n++] = (struct ui_hint){ "L1/R1", "Category" };
+        hints[n++] = (struct ui_hint){ "B", "Back" };
+        break;
+    case MEDIA_BAR_NETWORK:
+        hints[n++] = (struct ui_hint){ "A", "Connect / Action" };
+        hints[n++] = (struct ui_hint){ "L1/R1", "Category" };
+        hints[n++] = (struct ui_hint){ "B", "Back" };
+        break;
+    case MEDIA_BAR_SYSTEM:
+        hints[n++] = (struct ui_hint){ "A", "Run Action" };
+        hints[n++] = (struct ui_hint){ "L1/R1", "Category" };
+        hints[n++] = (struct ui_hint){ "B", "Back" };
+        break;
+    case MEDIA_BAR_POWER:
+        hints[n++] = (struct ui_hint){ "A", "Select" };
+        hints[n++] = (struct ui_hint){ "L1/R1", "Category" };
+        hints[n++] = (struct ui_hint){ "B", "Back" };
+        break;
+    default:
+        hints[n++] = (struct ui_hint){ "A", "Select" };
+        hints[n++] = (struct ui_hint){ "B", "Back" };
+        break;
     }
-
-    tw = render_text_width(hint, scale);
-    render_draw_text(hint, (w - tw) * 0.5f, h * 0.90f,
-                     scale, t->dim_r, t->dim_g, t->dim_b, 0.9f);
+    ui_hint_bar_draw(s, hints, n);
 }
 
 void
@@ -916,7 +1084,6 @@ media_bar_draw(struct playos_shell *s)
     const struct media_bar_theme *t = media_bar_theme_get();
     int w = s->output_width;
     int h = s->output_height;
-    float base;
 
     if (w <= 0 || h <= 0)
         return;
@@ -924,32 +1091,19 @@ media_bar_draw(struct playos_shell *s)
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
     media_bar_background_draw(s);
 
-    base = h / 240.0f * s->dpi_scale;
-
     draw_rail(s, (float)w, (float)h);
+    draw_category_heading(s, (float)w, (float)h);
+    draw_search_chip(s, (float)w, (float)h);
 
     if (s->media_bar.category == MEDIA_BAR_GAMES)
-        draw_games_column(s, (float)w, (float)h);
+        draw_games_shelf(s, (float)w, (float)h);
     else
-        draw_category_column(s, (float)w, (float)h);
+        draw_category_shelf(s, (float)w, (float)h);
 
     if (s->media_bar.category == MEDIA_BAR_NETWORK)
         draw_network_status(s, (float)w, (float)h);
 
-    if (s->media_bar.category == MEDIA_BAR_GAMES &&
-        (s->library.filter[0] || s->library_search_inflight)) {
-        char chip[64];
-        snprintf(chip, sizeof(chip), "Search: \"%s\"",
-                 s->library.filter[0] ? s->library.filter : "...");
-        {
-            float ar, ag, ab;
-            media_bar_accent_rgb(MEDIA_BAR_GAMES, &ar, &ag, &ab);
-            render_draw_text(chip, w * MB_ITEM_LABEL_X_FRAC, h * 0.52f,
-                             base * 0.46f, ar, ag, ab, 0.95f);
-        }
-    }
-
-    draw_category_hint(s, (float)w, (float)h);
+    draw_category_hints(s);
 
     if (s->power_confirm || s->update_restart_confirm ||
         shell_update_modal_visible(&s->update_flow))

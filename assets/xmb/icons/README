@@ -1,0 +1,15 @@
+# PlayOS icon set (S60)
+
+16 original monochrome white-on-transparent icons used by the shell registry
+(`icon_registry.c` / `shell_icons.c`). Each icon ships as an editable SVG
+source (64x64 viewBox) and a 256x256 PNG export tinted at draw time by the
+active theme/accent.
+
+Names: games, settings, network, system, power, profile, guest, add-user,
+sleep, restart, shutdown, search, sort, launch, favorite, screenshot.
+
+Origin: original PlayOS artwork (see LICENSE). Regenerate PNGs from SVG with:
+`rsvg-convert -w 256 -h 256 <name>.svg -o <name>.png`.
+
+If a PNG is missing at runtime, `shell_icons.c` draws a procedural fallback
+glyph — never a blank box.

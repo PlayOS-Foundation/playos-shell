@@ -22,6 +22,7 @@
 #define PLAYOS_SCREEN_CHANGE_FULL_RATE_S 0.7 /* ... and after a screen change */
 #define PLAYOS_IDLE_FRAME_INTERVAL     0.12  /* idle ceiling: ~8 fps */
 #include "playos/playos_power.h"
+#include "playos/playos_display.h"
 
 /* Forward declaration: bound by the Raylib PlayOS backend (rcore_playos.c)
  * and consumed by main.c for the trusted-shell registration handshake. */
@@ -136,6 +137,12 @@ struct playos_shell {
     int    output_width;
     int    output_height;
     float  dpi_scale;
+
+    /* ── S60 visual state ── */
+    double bg_anim_time;        /* driven only while busy; frozen idle */
+    double bg_anim_last;        /* previous elapsed_time sample */
+    bool   display_info_valid;  /* display refresh cache valid */
+    int    display_refresh_hz;  /* cached refresh rate, 0 = unknown */
 
     /* ── Timing ── */
     struct timespec start_time;
@@ -476,6 +483,8 @@ void shell_status_bar_setting_save(const struct playos_shell *s);
 const char *shell_status_bar_mode_label(int mode);
 
 /* S33 playtime helpers (defined in main.c). */
+int  shell_clock_text(char *time_out, size_t time_sz,
+                      char *stamp_out, size_t stamp_sz);
 void shell_playtime_get(const char *id, long *total_seconds, long *last_epoch);
 void shell_playtime_format_played(long seconds, char *out, size_t out_sz);
 void shell_playtime_format_last(long last_epoch, char *out, size_t out_sz);
@@ -511,6 +520,15 @@ void render_draw_circle(float cx, float cy, float radius,
                         float r, float g, float b, float a);
 void render_draw_circle_lines(float cx, float cy, float radius,
                               float r, float g, float b, float a);
+void render_draw_line(float x1, float y1, float x2, float y2, float thick,
+                      float r, float g, float b, float a);
+void render_draw_rect_lines(float x, float y, float w, float h, float thick,
+                            float r, float g, float b, float a);
+void render_draw_rect_rounded(float x, float y, float w, float h, float radius,
+                              float r, float g, float b, float a);
+void render_draw_rect_rounded_lines(float x, float y, float w, float h,
+                                    float radius, float thick,
+                                    float r, float g, float b, float a);
 void render_begin_scissor(int x, int y, int w, int h);
 void render_end_scissor(void);
 int  render_font_size(float scale);
@@ -518,6 +536,12 @@ void render_draw_text(const char *text, float x, float y,
                       float scale, float r, float g, float b, float a);
 void render_draw_text_bold(const char *text, float x, float y,
                            float scale, float r, float g, float b, float a);
+void render_draw_text_clipped(const char *text, float x, float y, float scale,
+                              float max_w,
+                              float r, float g, float b, float a);
+void render_draw_text_bold_clipped(const char *text, float x, float y,
+                                   float scale, float max_w,
+                                   float r, float g, float b, float a);
 void render_draw_text_gradient(const char *text, float x, float y, float scale,
                                float bottom_r, float bottom_g, float bottom_b,
                                float top_r, float top_g, float top_b);

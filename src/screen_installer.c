@@ -17,6 +17,9 @@
 #include "shell.h"
 #include "media_bar.h"
 #include "media_bar_theme.h"
+#include "ui_tokens.h"
+#include "ui_chrome.h"
+#include "layout_math.h"
 #include "playos-runtime/trusted_control.h"
 #include "playos/playos_input.h"
 #include "playos/playos_logging.h"
@@ -399,7 +402,9 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
 
     render_draw_text_bold(title,
                           (w - render_text_width_bold(title, title_scale)) * 0.5f,
-                          60.0f, title_scale, t->text_r, t->text_g,
+                          layout_top_inset(h, s->status_bar_mode)
+                              + h * UI_CONTENT_PAD_FRAC,
+                          title_scale, t->text_r, t->text_g,
                           t->text_b, 1.0f);
 
     float bar_w = w * 0.6f;
@@ -421,10 +426,10 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
         render_draw_text(s->install_error,
                          (w - render_text_width(s->install_error, ms)) * 0.5f,
                          h * 0.45f, ms, 1.0f, 0.6f, 0.6f, 1.0f);
-        const char *hint = "A/B: Back to the disk picker";
-        float hs = 3.0f;
-        render_draw_text(hint, (w - render_text_width(hint, hs)) * 0.5f,
-                         h - hs * 45.0f, hs, 0.7f, 0.7f, 0.7f, 1.0f);
+        {
+            struct ui_hint hints[1] = { { "A/B", "Back to the disk picker" } };
+            ui_hint_bar_draw(s, hints, 1);
+        }
         return;
     }
 
@@ -442,10 +447,12 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
         render_draw_text(msg, (w - render_text_width(msg, ms)) * 0.5f, h * 0.48f,
                          ms, 0.9f, 0.9f, 0.9f, 1.0f);
 
-        const char *hint = "A: Reboot now    B: Stay in the live session";
-        float hs = 3.0f;
-        render_draw_text(hint, (w - render_text_width(hint, hs)) * 0.5f,
-                         h - hs * 45.0f, hs, 0.9f, 0.9f, 0.9f, 1.0f);
+        {
+            struct ui_hint hints[2] = {
+                { "A", "Reboot now" }, { "B", "Stay in the live session" }
+            };
+            ui_hint_bar_draw(s, hints, 2);
+        }
         return;
     }
 
@@ -468,10 +475,12 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
         render_draw_text(s->install_step_name,
                          (w - render_text_width(s->install_step_name, ls)) * 0.5f,
                          bar_y + bar_h + 28.0f, ls, 1.0f, 1.0f, 1.0f, 1.0f);
-        const char *hint = "Do not remove the USB stick";
-        float hs = 2.8f;
-        render_draw_text(hint, (w - render_text_width(hint, hs)) * 0.5f,
-                         h - hs * 45.0f, hs, 0.7f, 0.7f, 0.7f, 1.0f);
+        {
+            struct ui_hint hints[1] = {
+                { "INFO", "Do not remove the USB stick" }
+            };
+            ui_hint_bar_draw(s, hints, 1);
+        }
     }
 }
 
@@ -483,7 +492,7 @@ screen_installer_draw(struct playos_shell *s)
      * visible underneath and the two overlapped (seen on hardware). */
     const struct media_bar_theme *t = media_bar_theme_get();
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
-    media_bar_background_draw(s);
+    shell_background_static_draw(s);
 
     float w = (float)s->output_width;
     float h = (float)s->output_height;
@@ -494,9 +503,11 @@ screen_installer_draw(struct playos_shell *s)
         return;
     }
 
+    float safe_top = layout_top_inset(h, s->status_bar_mode)
+                     + h * UI_CONTENT_PAD_FRAC;
     float title_scale = 9.0f;
     float title_w = render_text_width("Install PlayOS", title_scale);
-    render_draw_text("Install PlayOS", (w - title_w) * 0.5f, 60.0f,
+    render_draw_text("Install PlayOS", (w - title_w) * 0.5f, safe_top,
                      title_scale, 1.0f, 1.0f, 1.0f, 1.0f);
 
     if (s->installer_count <= 0) {
@@ -505,13 +516,10 @@ screen_installer_draw(struct playos_shell *s)
         float mw = render_text_width(msg, ms);
         render_draw_text(msg, (w - mw) * 0.5f, h * 0.45f, ms,
                          1.0f, 0.6f, 0.6f, 1.0f);
-
-        const char *hint = "B: Back";
-        float hs = 2.5f;
-        float hw = render_text_width(hint, hs);
-        render_draw_text(hint, (w - hw) * 0.5f,
-                         h - hs * 45.0f, hs,
-                         0.55f, 0.55f, 0.55f, 1.0f);
+        {
+            struct ui_hint hints[1] = { { "B", "Back" } };
+            ui_hint_bar_draw(s, hints, 1);
+        }
         return;
     }
 
@@ -520,6 +528,8 @@ screen_installer_draw(struct playos_shell *s)
         char line[256];
         float ls = 5.0f;
         float x;
+        ui_glass_panel(w * 0.08f, h * 0.20f, w * 0.84f, h * 0.58f,
+                       h * UI_CARD_RADIUS_FRAC, true, 1.0f);
 
         snprintf(line, sizeof(line), "Install to %s?", path);
         x = (w - render_text_width(line, ls)) * 0.5f;
@@ -567,11 +577,8 @@ screen_installer_draw(struct playos_shell *s)
                              0.9f, 0.9f, 0.9f, 1.0f);
         }
         {
-            const char *hint = "B: Cancel";
-            float hs = 2.5f;
-            x = (w - render_text_width(hint, hs)) * 0.5f;
-            render_draw_text(hint, x, h - hs * 45.0f, hs,
-                             0.55f, 0.55f, 0.55f, 1.0f);
+            struct ui_hint hints[1] = { { "B", "Cancel" } };
+            ui_hint_bar_draw(s, hints, 1);
         }
         return;
     }
@@ -614,10 +621,9 @@ screen_installer_draw(struct playos_shell *s)
     }
 
     {
-        const char *hint = "D-pad: Select   A: Continue   B: Back";
-        float hs = 2.5f;
-        float x = (w - render_text_width(hint, hs)) * 0.5f;
-        render_draw_text(hint, x, h - hs * 45.0f, hs,
-                             0.55f, 0.55f, 0.55f, 1.0f);
+        struct ui_hint hints[3] = {
+            { "D-PAD", "Select" }, { "A", "Continue" }, { "B", "Back" }
+        };
+        ui_hint_bar_draw(s, hints, 3);
     }
 }

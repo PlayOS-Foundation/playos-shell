@@ -67,13 +67,16 @@ main(void)
     media_bar_accent_rgb(MEDIA_BAR_GAMES, &r, &g, &b);
     CHECK(r > 0.50f, "contrast accent lifted");
 
-    /* Font size snapping. */
-    CHECK(render_font_size(7.65f) == 48, "title 53.5 -> 48");
+    /* Font size snapping (S60 Inter metrics: {16,20,24,28,32,40,48,64,96}). */
+    CHECK(render_font_size(7.65f) == 48, "title 53.55 -> 48");
     CHECK(render_font_size(4.50f) == 32, "body 31.5 -> 32");
-    CHECK(render_font_size(3.78f) == 24, "hint 26.5 -> 24");
-    CHECK(render_font_size(5.90f) == 48, "status 41.3 -> 48");
-    CHECK(render_font_spacing(96) == 6.0f, "spacing 96/16");
-    CHECK(render_font_spacing(16) == 1.0f, "spacing floor");
+    CHECK(render_font_size(3.78f) == 28, "hint 26.46 -> 28");
+    CHECK(render_font_size(5.90f) == 40, "status 41.3 -> 40");
+    CHECK(render_font_size(2.85f) == 20, "meta 19.95 -> 20");
+    CHECK(render_font_size(9.10f) == 64, "display 63.7 -> 64");
+    CHECK(near(render_font_spacing(96), 2.88f), "spacing 96*0.03");
+    CHECK(near(render_font_spacing(16), 0.5f), "spacing floor");
+    CHECK(near(render_font_spacing(40), 1.2f), "spacing 40*0.03");
 
     if (failures == 0)
         printf("test_theme: all checks passed\n");
