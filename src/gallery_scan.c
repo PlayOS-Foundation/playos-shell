@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define GALLERY_SCAN_MAX 4096
 
@@ -73,58 +74,170 @@ newest_first(const void *a, const void *b)
     return strcmp(y->name, x->name);
 }
 
-int
-gallery_scan(const char *dir, struct gallery_entry *out, int max,
-             int *truncated)
+static int
+collect_dir(const char *dir, const char *album,
+            struct gallery_entry *all, int *n)
 {
-    DIR *d;
+    DIR *d = opendir(dir);
     struct dirent *e;
-    struct gallery_entry *all;
-    int n = 0, valid = 0;
 
-    if (truncated)
-        *truncated = 0;
-    if (!dir || !out || max <= 0)
-        return -1;
-
-    d = opendir(dir);
     if (!d)
         return -1;
-
-    all = malloc(sizeof(*all) * GALLERY_SCAN_MAX);
-    if (!all) {
-        closedir(d);
-        return -1;
-    }
-
-    while ((e = readdir(d)) != NULL && n < GALLERY_SCAN_MAX) {
+    while ((e = readdir(d)) != NULL && *n < GALLERY_SCAN_MAX) {
         long epoch, msec;
-
         if (e->d_name[0] == '.')
             continue;
         if (gallery_parse_name(e->d_name, &epoch, &msec) != 0)
             continue;
-
-        snprintf(all[n].name, sizeof(all[n].name), "%s", e->d_name);
-        all[n].epoch = epoch;
-        all[n].msec = msec;
-        n++;
+        snprintf(all[*n].name, sizeof(all[*n].name), "%s", e->d_name);
+        snprintf(all[*n].album, sizeof(all[*n].album), "%s",
+                 album ? album : "");
+        all[*n].epoch = epoch;
+        all[*n].msec = msec;
+        (*n)++;
     }
     closedir(d);
+    return 0;
+}
+
+int
+gallery_scan_album(const char *root, const char *album,
+                   struct gallery_entry *out, int max, int *truncated)
+{
+    struct gallery_entry *all;
+    char dir[512];
+    int n = 0, valid;
+
+    if (truncated)
+        *truncated = 0;
+    if (!root || !out || max <= 0)
+        return -1;
+    if (album && album[0]) {
+        if (!gallery_album_name_valid(album))
+            return -1;
+        snprintf(dir, sizeof(dir), "%s/%s", root, album);
+    } else {
+        snprintf(dir, sizeof(dir), "%s", root);
+    }
+
+    all = malloc(sizeof(*all) * GALLERY_SCAN_MAX);
+    if (!all)
+        return -1;
+    if (collect_dir(dir, album && album[0] ? album : "", all, &n) != 0) {
+        free(all);
+        return -1;
+    }
 
     valid = n;
     if (valid > 1)
         qsort(all, (size_t)valid, sizeof(*all), newest_first);
-
     if (valid > max) {
         valid = max;
         if (truncated)
             *truncated = 1;
     }
-
     memcpy(out, all, sizeof(*out) * (size_t)valid);
     free(all);
     return valid;
+}
+
+int
+gallery_scan(const char *root, struct gallery_entry *out, int max,
+             int *truncated)
+{
+    struct gallery_entry *all;
+    char albums[256][GALLERY_ALBUM_NAME_MAX];
+    int n = 0, valid, na;
+
+    if (truncated)
+        *truncated = 0;
+    if (!root || !out || max <= 0)
+        return -1;
+
+    all = malloc(sizeof(*all) * GALLERY_SCAN_MAX);
+    if (!all)
+        return -1;
+    if (collect_dir(root, "", all, &n) != 0) {
+        free(all);
+        return -1;
+    }
+    na = gallery_list_albums(root, albums, 256);
+    for (int i = 0; i < na && n < GALLERY_SCAN_MAX; i++) {
+        char dir[512];
+        snprintf(dir, sizeof(dir), "%s/%s", root, albums[i]);
+        (void)collect_dir(dir, albums[i], all, &n);
+    }
+
+    valid = n;
+    if (valid > 1)
+        qsort(all, (size_t)valid, sizeof(*all), newest_first);
+    if (valid > max) {
+        valid = max;
+        if (truncated)
+            *truncated = 1;
+    }
+    memcpy(out, all, sizeof(*out) * (size_t)valid);
+    free(all);
+    return valid;
+}
+
+int
+gallery_album_name_valid(const char *name)
+{
+    size_t len;
+
+    if (!name)
+        return 0;
+    len = strlen(name);
+    if (len < 1 || len > GALLERY_ALBUM_MAX_LEN)
+        return 0;
+    if (name[0] == '.' || name[0] == ' ' || name[len - 1] == ' ')
+        return 0;
+    if (strcmp(name, "All Screenshots") == 0)
+        return 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if (c < 0x20 || c == 0x7f || c == '/' || c == '\\')
+            return 0;
+    }
+    return 1;
+}
+
+static int
+album_name_cmp(const void *a, const void *b)
+{
+    return strcmp((const char *)a, (const char *)b);
+}
+
+int
+gallery_list_albums(const char *root,
+                    char albums[][GALLERY_ALBUM_NAME_MAX], int max)
+{
+    DIR *d;
+    struct dirent *e;
+    int n = 0;
+
+    if (!root || !albums || max <= 0)
+        return 0;
+    d = opendir(root);
+    if (!d)
+        return 0;
+    while ((e = readdir(d)) != NULL && n < max) {
+        char path[512];
+        struct stat st;
+        if (!gallery_album_name_valid(e->d_name))
+            continue;
+        snprintf(path, sizeof(path), "%s/%s", root, e->d_name);
+        if (lstat(path, &st) != 0 || !S_ISDIR(st.st_mode) ||
+            S_ISLNK(st.st_mode))
+            continue;
+        snprintf(albums[n], GALLERY_ALBUM_NAME_MAX, "%s", e->d_name);
+        n++;
+    }
+    closedir(d);
+    if (n > 1)
+        qsort(albums, (size_t)n, GALLERY_ALBUM_NAME_MAX, album_name_cmp);
+    return n;
 }
 
 int

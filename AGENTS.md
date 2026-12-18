@@ -95,6 +95,10 @@ CMakeLists.txt
   real fields only (no auto-login/last-active/linked data).
 - Host tests (10 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
   gallery update_flow shader_compat layout_math hud_model icons`.
+- Screenshot albums (S61): album directories under the active profile's `screenshots/`
+  folder; `gallery_scan.c` scans All (recursive) or one album and validates names;
+  `screen_gallery.c` uses X for the Albums menu (A select, Y rename OSK, START delete album),
+  START for Move to Album (including New Album via OSK), Y delete screenshot, B back.
 
 ## Rendering (Sprint 5.5 — Raylib 6.0)
 

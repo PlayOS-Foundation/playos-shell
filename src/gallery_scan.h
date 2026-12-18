@@ -8,9 +8,12 @@
 #define PLAYOS_GALLERY_SCAN_H
 
 #define GALLERY_NAME_MAX 64
+#define GALLERY_ALBUM_NAME_MAX 64
+#define GALLERY_ALBUM_MAX_LEN 32
 
 struct gallery_entry {
     char name[GALLERY_NAME_MAX];
+    char album[GALLERY_ALBUM_NAME_MAX];  /* "" = unfiled in root */
     long epoch;
     long msec;
 };
@@ -23,6 +26,20 @@ int gallery_parse_name(const char *name, long *epoch, long *msec);
  * Returns the number of entries written (0..max), or -1 on a directory error. */
 int gallery_scan(const char *dir, struct gallery_entry *out, int max,
                  int *truncated);
+
+/* 1 when `name` is a safe album directory name (1..32 bytes, no control
+ * characters or path separators, no leading dot, not the reserved
+ * "All Screenshots" pseudo-scope). */
+int gallery_album_name_valid(const char *name);
+
+/* Scans one album directory under root (album == NULL/"" scans root only).
+ * Newest first; -1 when the directory cannot be opened. */
+int gallery_scan_album(const char *root, const char *album,
+                       struct gallery_entry *out, int max, int *truncated);
+
+/* Lists valid album directories directly under root, sorted alphabetically. */
+int gallery_list_albums(const char *root,
+                        char albums[][GALLERY_ALBUM_NAME_MAX], int max);
 
 int gallery_clamp(int cursor, int count);
 int gallery_page_for(int cursor);
