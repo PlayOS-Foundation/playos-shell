@@ -68,6 +68,34 @@ CMakeLists.txt
 - **60 fps target**: all screen renders must complete within 16ms. No blocking I/O on the render thread.
 - **Media Bar routing**: `SCREEN_HOME` owns the rail and all five category columns. Settings is the only category that opens a screen (`SCREEN_SETTINGS`, five tabs); Network and System act in place. Recovery is a boot mode (`PLAYOS_RECOVERY=1`) and Installer is launched from System — both are rail-less. B returns to HOME with the category preserved. Do not add screen states for categories.
 
+## Visual system (Sprint 60)
+
+- The UI font is **Inter Regular/SemiBold** (OFL, committed under `assets/fonts/` with
+  `LICENSE-Inter.txt`); `render_font_init()` falls back to Silkscreen then raylib default.
+  `ui_metrics.c` quantizes to `{16,20,24,28,32,40,48,64,96}` with spacing
+  `max(0.5, size*0.03)` (S60).
+- Layout/typography tokens live in `src/ui_tokens.h`; pure helpers in `src/layout_math.c`
+  (vertical rail at 4–23% W, horizontal content focus at 60% W/50% H, top HUD 6% H, bottom
+  hint bar 6.5% H). `ui_chrome.c` owns glass panels/focus halos/chips/headers and the shared
+  `ui_hint_bar_draw`/`ui_hint_row_draw` coloured-badge bars.
+- `media_bar_background.c` draws the themed gradient + flowing ribbons + soft glows; the
+  phase (`s->bg_anim_time`) advances only while the shell is busy and freezes at idle and
+  under `reduce_motion`. High-contrast/OLED render the gradient only;
+  `shell_background_static_draw()` is the no-waves path for Recovery/Installer.
+- `hud_model.c` is the pure top-HUD model (Off/Compact/Full, real fields only, drop order,
+  cached `playos_display_get_info()` refresh, thermal chip only when elevated, no wattage);
+  `shell_hud.c` renders it. The top strip is drawn by main on every shell screen.
+- Icons: `assets/xmb/icons/` holds 16 original white-alpha SVGs + 256px PNGs + LICENSE/README;
+  `icon_registry.c` is the pure registry, `shell_icons.c` loads installed then repo path and
+  falls back to procedural glyphs (never blank). `media_bar_category_icon()` resolves through
+  this registry. `CMakeLists.txt` installs `*.svg`, `LICENSE*`, `README`.
+- Media Bar input: D-pad/stick Up/Down = category, Left/Right = item (L1/R1 category, SELECT
+  search, A activate, B back). Games rows are flattened horizontally with non-selectable
+  group headers. Login picker card order is Create New User → existing users → Guest, with
+  real fields only (no auto-login/last-active/linked data).
+- Host tests (10 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
+  gallery update_flow shader_compat layout_math hud_model icons`.
+
 ## Rendering (Sprint 5.5 — Raylib 6.0)
 
 Rendering is done by **vendored Raylib 6.0** through a custom PlayOS platform backend, `external/raylib/src/platforms/rcore_playos.c` (registered as `PLATFORM_PLAYOS`). The shell no longer manages EGL surfaces/contexts directly.
