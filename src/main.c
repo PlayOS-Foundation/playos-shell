@@ -1225,10 +1225,12 @@ shell_debug_screen_override(struct playos_shell *s)
 
     if (strcmp(wanted, "network") == 0 ||
         strcmp(wanted, "system") == 0) {
-        s->media_bar.category = (strcmp(wanted, "network") == 0)
-                                ? MEDIA_BAR_NETWORK : MEDIA_BAR_SYSTEM;
-        s->media_bar.item = 0;
+        /* Enter HOME first: screen_home_enter() calls media_bar_enter(-1),
+         * which resets an uninitialised Media Bar to the Games column.
+         * Selecting the category afterwards keeps the debug screen. */
         shell_switch_screen(s, SCREEN_HOME);
+        media_bar_enter(s, (strcmp(wanted, "network") == 0)
+                            ? MEDIA_BAR_NETWORK : MEDIA_BAR_SYSTEM);
     } else if (strcmp(wanted, "recovery") == 0) {
         s->recovery_mode = 1;
         shell_switch_screen(s, SCREEN_RECOVERY);
