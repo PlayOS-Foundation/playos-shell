@@ -108,6 +108,11 @@ set_category(struct playos_shell *s, int category)
 
     mb->category = category;
     mb->item = 0;
+    if (category == MEDIA_BAR_GAMES) {
+        int first = library_view_first_game_row(&s->library);
+        if (first >= 0)
+            mb->item = first;
+    }
     mb->anim_until = s->elapsed_time + MB_ANIM_CATEGORY_S;
 }
 
