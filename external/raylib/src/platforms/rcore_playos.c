@@ -1007,14 +1007,35 @@ int InitPlatform(void)
         EGL_BLUE_SIZE,       8,
         EGL_ALPHA_SIZE,      8,
         EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+        EGL_SAMPLE_BUFFERS,  1,
+        EGL_SAMPLES,         4,
         EGL_NONE
     };
     EGLint num_configs;
     if (!eglChooseConfig(platform.egl_display, config_attrs, &platform.egl_config, 1, &num_configs) ||
         (num_configs == 0))
     {
-        TRACELOG(LOG_FATAL, "PLATFORM: PLAYOS: no suitable EGL config");
-        return -1;
+        EGLint fallback_attrs[] = {
+            EGL_SURFACE_TYPE,    EGL_WINDOW_BIT,
+            EGL_RED_SIZE,        8,
+            EGL_GREEN_SIZE,      8,
+            EGL_BLUE_SIZE,       8,
+            EGL_ALPHA_SIZE,      8,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+            EGL_NONE
+        };
+        TRACELOG(LOG_WARNING, "PLATFORM: PLAYOS: 4x MSAA EGL config unavailable; using single-sample");
+        if (!eglChooseConfig(platform.egl_display, fallback_attrs, &platform.egl_config, 1, &num_configs) ||
+            (num_configs == 0))
+        {
+            TRACELOG(LOG_FATAL, "PLATFORM: PLAYOS: no suitable EGL config");
+            return -1;
+        }
+    }
+    {
+        EGLint samples = 0;
+        if (eglGetConfigAttrib(platform.egl_display, platform.egl_config, EGL_SAMPLES, &samples))
+            TRACELOG(LOG_INFO, "PLATFORM: PLAYOS: EGL config samples=%d", samples);
     }
 
     EGLint ctx_attrs[] = {
@@ -1037,14 +1058,35 @@ int InitPlatform(void)
         EGL_BLUE_SIZE,       8,
         EGL_ALPHA_SIZE,      8,
         EGL_RENDERABLE_TYPE, (rlGetVersion() == RL_OPENGL_ES_30) ? EGL_OPENGL_ES3_BIT : EGL_OPENGL_ES2_BIT,
+        EGL_SAMPLE_BUFFERS,  1,
+        EGL_SAMPLES,         4,
         EGL_NONE
     };
     EGLint num_configs;
     if (!eglChooseConfig(platform.egl_display, config_attrs, &platform.egl_config, 1, &num_configs) ||
         (num_configs == 0))
     {
-        TRACELOG(LOG_FATAL, "PLATFORM: PLAYOS: no suitable EGL config");
-        return -1;
+        EGLint fallback_attrs[] = {
+            EGL_SURFACE_TYPE,    EGL_WINDOW_BIT,
+            EGL_RED_SIZE,        8,
+            EGL_GREEN_SIZE,      8,
+            EGL_BLUE_SIZE,       8,
+            EGL_ALPHA_SIZE,      8,
+            EGL_RENDERABLE_TYPE, (rlGetVersion() == RL_OPENGL_ES_30) ? EGL_OPENGL_ES3_BIT : EGL_OPENGL_ES2_BIT,
+            EGL_NONE
+        };
+        TRACELOG(LOG_WARNING, "PLATFORM: PLAYOS: 4x MSAA EGL config unavailable; using single-sample");
+        if (!eglChooseConfig(platform.egl_display, fallback_attrs, &platform.egl_config, 1, &num_configs) ||
+            (num_configs == 0))
+        {
+            TRACELOG(LOG_FATAL, "PLATFORM: PLAYOS: no suitable EGL config");
+            return -1;
+        }
+    }
+    {
+        EGLint samples = 0;
+        if (eglGetConfigAttrib(platform.egl_display, platform.egl_config, EGL_SAMPLES, &samples))
+            TRACELOG(LOG_INFO, "PLATFORM: PLAYOS: EGL config samples=%d", samples);
     }
 
     EGLint ctx_attrs[] = {

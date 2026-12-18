@@ -961,20 +961,34 @@ static int shell_input_process_event(struct playos_shell *s,
          * Mutually exclusive: LEFT clears RIGHT, UP clears DOWN. */
         else if (g_db_remap.dpad_hat_x >= 0 &&
                  ev->code == g_db_remap.dpad_hat_x) {
+            playos_button_mask_t before = s->controller.buttons
+                & (PLAYOS_BUTTON_DPAD_LEFT | PLAYOS_BUTTON_DPAD_RIGHT);
+            playos_button_mask_t after;
+
             s->controller.buttons &= ~(PLAYOS_BUTTON_DPAD_LEFT |
                                        PLAYOS_BUTTON_DPAD_RIGHT);
             if (ev->value < 0)
                 s->controller.buttons |= PLAYOS_BUTTON_DPAD_LEFT;
             else if (ev->value > 0)
                 s->controller.buttons |= PLAYOS_BUTTON_DPAD_RIGHT;
+            after = s->controller.buttons
+                & (PLAYOS_BUTTON_DPAD_LEFT | PLAYOS_BUTTON_DPAD_RIGHT);
+            s->buttons_pressed |= after & ~before;
         } else if (g_db_remap.dpad_hat_x >= 0 &&
                    ev->code == g_db_remap.dpad_hat_x + 1) {
+            playos_button_mask_t before = s->controller.buttons
+                & (PLAYOS_BUTTON_DPAD_UP | PLAYOS_BUTTON_DPAD_DOWN);
+            playos_button_mask_t after;
+
             s->controller.buttons &= ~(PLAYOS_BUTTON_DPAD_UP |
                                        PLAYOS_BUTTON_DPAD_DOWN);
             if (ev->value < 0)
                 s->controller.buttons |= PLAYOS_BUTTON_DPAD_UP;
             else if (ev->value > 0)
                 s->controller.buttons |= PLAYOS_BUTTON_DPAD_DOWN;
+            after = s->controller.buttons
+                & (PLAYOS_BUTTON_DPAD_UP | PLAYOS_BUTTON_DPAD_DOWN);
+            s->buttons_pressed |= after & ~before;
         }
         break;
 

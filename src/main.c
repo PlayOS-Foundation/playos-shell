@@ -1060,8 +1060,8 @@ shell_debug_screen_override(struct playos_shell *s)
          * which resets an uninitialised Media Bar to the Games column.
          * Selecting the category afterwards keeps the debug screen. */
         shell_switch_screen(s, SCREEN_HOME);
-        media_bar_enter(s, (strcmp(wanted, "network") == 0)
-                            ? MEDIA_BAR_NETWORK : MEDIA_BAR_SYSTEM);
+        screen_home_enter_legacy(s, (strcmp(wanted, "network") == 0)
+                                    ? MEDIA_BAR_NETWORK : MEDIA_BAR_SYSTEM);
     } else if (strcmp(wanted, "recovery") == 0) {
         s->recovery_mode = 1;
         shell_switch_screen(s, SCREEN_RECOVERY);
@@ -1603,6 +1603,7 @@ main(int argc, char *argv[])
                 s->installer_confirm ||
                 s->installer_hold_start > 0.0 ||
                 media_bar_busy(s) ||
+                screen_home_busy(s) ||
                 screen_users_busy(s) ||
                 /* Diagnostics that must update live (stick/trigger readouts) */
                 (s->current_screen == SCREEN_SETTINGS &&
@@ -1642,7 +1643,10 @@ main(int argc, char *argv[])
                 case SCREEN_USERS:       screen_users_draw(s);       break;
                 }
                 net_link_tick();
-                if (s->status_bar_mode != SHELL_STATUS_BAR_OFF)
+                if (s->status_bar_mode != SHELL_STATUS_BAR_OFF &&
+                    s->current_screen != SCREEN_USERS &&
+                    !(s->current_screen == SCREEN_HOME &&
+                      screen_home_hud_owns(s)))
                     shell_status_bar_draw(s);
 
                 /* Captures are taken in the input section (they must also

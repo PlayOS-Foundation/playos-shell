@@ -1,6 +1,6 @@
 # AGENTS.md — playos-shell
 
-> **Implementation status:** 🟢 Media Bar complete (Sprints 28–29). Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). `screen_home.c` owns the category rail and the Games, Settings, Network, System and Power columns; `media_bar.*` provides the model, focus, geometry and item actions; `media_bar_theme.c/.h` owns the blue/dark palettes with `/data/config/theme` persistence. `SCREEN_SETTINGS` is the five-tab panel (Display, Audio, Power, Input, Appearance); `screen_system.c` owns update/install/screenshot/about/time actions and `screen_power_activate()` owns sleep/restart/power-off; the internet update flow (check → download → stage → apply) is a pure reducer in `update_flow.c` with host tests (S23.4); `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input for all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure), plus touch on the Media Bar. Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
+> **Implementation status:** 🟢 Media Bar complete (Sprints 28–29). Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). `screen_home.c` owns the OpenXMB Home (PS5) game carousel/hero/quick-card scene and keeps the classic Media Bar reachable as a legacy Network view; `media_bar.*` provides the model, focus, geometry and item actions; `media_bar_theme.c/.h` owns the blue/dark palettes with `/data/config/theme` persistence. `SCREEN_SETTINGS` is the five-tab panel (Display, Audio, Power, Input, Appearance); `screen_system.c` owns update/install/screenshot/about/time actions and `screen_power_activate()` owns sleep/restart/power-off; the internet update flow (check → download → stage → apply) is a pure reducer in `update_flow.c` with host tests (S23.4); `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input for all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure), plus touch on the Media Bar. Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
 
 This repository implements the **PlayOS shell** — a controller-first, fullscreen Raylib 6.0 application that runs permanently as a Wayland client (EGL/GLES2 driven by the vendored Raylib PlayOS backend). It is the UI the user sees at boot and between games: the home screen, game library, settings, and system overlay trigger.
 
@@ -70,8 +70,13 @@ CMakeLists.txt
 
 ## Visual system (Sprint 60)
 
-- The UI font is **Inter Regular/SemiBold** (OFL, committed under `assets/fonts/` with
-  `LICENSE-Inter.txt`); `render_font_init()` falls back to Silkscreen then raylib default.
+- The UI font is **Inter Regular/SemiBold** for classic screens; the OpenXMB Login/Home
+  screens also load **Space Grotesk / Ubuntu / Space Mono** (OFL/UFL, committed under
+  `assets/fonts/` with their licence files) through `render_draw_text_face()`.
+  `render_font_init()` falls back to Silkscreen then raylib default.
+- OpenXMB screens use the fixed HTML palette/design tokens in `src/login_design.h`; the
+  home screen suppresses the global top HUD while its own top bar is active and delegates
+  to the classic Media Bar only in legacy Network mode.
   `ui_metrics.c` quantizes to `{16,20,24,28,32,40,48,64,96}` with spacing
   `max(0.5, size*0.03)` (S60).
 - Layout/typography tokens live in `src/ui_tokens.h`; pure helpers in `src/layout_math.c`

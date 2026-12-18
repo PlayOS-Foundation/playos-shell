@@ -331,6 +331,9 @@ void shell_switch_screen(struct playos_shell *s, enum playos_screen screen);
 void screen_home_enter(struct playos_shell *s);
 void screen_home_update(struct playos_shell *s);
 void screen_home_draw(struct playos_shell *s);
+void screen_home_enter_legacy(struct playos_shell *s, int category);
+bool screen_home_busy(const struct playos_shell *s);
+bool screen_home_hud_owns(const struct playos_shell *s);
 
 void screen_library_load(struct playos_shell *s, bool force);
 long screen_library_game_size(const char *id);
@@ -550,6 +553,21 @@ void render_end_frame(struct playos_shell *s);
 void render_screen_dims(int *w, int *h);
 float render_text_width(const char *text, float scale);
 float render_text_width_bold(const char *text, float scale);
+
+enum render_font_face {
+    RENDER_FONT_BODY = 0,        /* Ubuntu Regular (login UI) */
+    RENDER_FONT_BODY_MEDIUM,     /* Ubuntu Medium */
+    RENDER_FONT_DISPLAY,         /* Space Grotesk Bold */
+    RENDER_FONT_DISPLAY_SEMIBOLD,/* Space Grotesk SemiBold */
+    RENDER_FONT_MONO             /* Space Mono */
+};
+
+void render_draw_text_face(int face, const char *text, float x, float y,
+                           float scale, float r, float g, float b, float a);
+void render_draw_text_face_clipped(int face, const char *text, float x,
+                                   float y, float scale, float max_w,
+                                   float r, float g, float b, float a);
+float render_text_width_face(int face, const char *text, float scale);
 void render_font_init(void);
 
 #endif /* PLAYOS_SHELL_H */

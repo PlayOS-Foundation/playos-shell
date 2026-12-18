@@ -24,6 +24,11 @@
  * to Raylib's built-in default font, so text can never disappear. */
 static Font s_ui_font = { 0 };
 static Font s_ui_font_bold = { 0 };
+static Font s_login_body = { 0 };
+static Font s_login_body_medium = { 0 };
+static Font s_login_display = { 0 };
+static Font s_login_display_semibold = { 0 };
+static Font s_login_mono = { 0 };
 
 
 
@@ -119,7 +124,7 @@ render_draw_rect_rounded(float x, float y, float w, float h, float radius,
     float roundness = min_dim > 0.0f ? (2.0f * radius) / min_dim : 0.0f;
     if (roundness > 1.0f)
         roundness = 1.0f;
-    DrawRectangleRounded((Rectangle){ x, y, w, h }, roundness, 8,
+    DrawRectangleRounded((Rectangle){ x, y, w, h }, roundness, 16,
                          color_from_rgba(r, g, b, a));
 }
 
@@ -132,7 +137,7 @@ render_draw_rect_rounded_lines(float x, float y, float w, float h,
     float roundness = min_dim > 0.0f ? (2.0f * radius) / min_dim : 0.0f;
     if (roundness > 1.0f)
         roundness = 1.0f;
-    DrawRectangleRoundedLinesEx((Rectangle){ x, y, w, h }, roundness, 8,
+    DrawRectangleRoundedLinesEx((Rectangle){ x, y, w, h }, roundness, 16,
                                 thick, color_from_rgba(r, g, b, a));
 }
 
@@ -236,6 +241,59 @@ render_draw_text_bold_clipped(const char *text, float x, float y, float scale,
                : (s_ui_font.texture.id ? s_ui_font : GetFontDefault());
     draw_text_clipped_with(font, text, x, y, scale, max_w,
                            color_from_rgba(r, g, b, a));
+}
+
+static Font
+font_for_face(int face)
+{
+    Font f = { 0 };
+    switch (face) {
+    case RENDER_FONT_BODY:          f = s_login_body; break;
+    case RENDER_FONT_BODY_MEDIUM:   f = s_login_body_medium; break;
+    case RENDER_FONT_DISPLAY:       f = s_login_display; break;
+    case RENDER_FONT_DISPLAY_SEMIBOLD: f = s_login_display_semibold; break;
+    case RENDER_FONT_MONO:          f = s_login_mono; break;
+    default: break;
+    }
+    if (f.texture.id != 0)
+        return f;
+    if (face == RENDER_FONT_DISPLAY || face == RENDER_FONT_DISPLAY_SEMIBOLD) {
+        if (s_ui_font_bold.texture.id != 0)
+            return s_ui_font_bold;
+    }
+    if (s_ui_font.texture.id != 0)
+        return s_ui_font;
+    return GetFontDefault();
+}
+
+void
+render_draw_text_face(int face, const char *text, float x, float y,
+                      float scale, float r, float g, float b, float a)
+{
+    if (!text)
+        return;
+    draw_text_with(font_for_face(face), text, x, y, scale,
+                   color_from_rgba(r, g, b, a));
+}
+
+void
+render_draw_text_face_clipped(int face, const char *text, float x, float y,
+                              float scale, float max_w,
+                              float r, float g, float b, float a)
+{
+    draw_text_clipped_with(font_for_face(face), text, x, y, scale, max_w,
+                           color_from_rgba(r, g, b, a));
+}
+
+float
+render_text_width_face(int face, const char *text, float scale)
+{
+    if (!text)
+        return 0.0f;
+    int sz = render_font_size(scale);
+    Vector2 size = MeasureTextEx(font_for_face(face), text, (float)sz,
+                                 render_font_spacing(sz));
+    return size.x;
 }
 
 /* ── Gradient text ────────────────────────────────────────────────────────
@@ -365,6 +423,29 @@ render_text_width_bold(const char *text, float scale)
     return size.x;
 }
 
+static Font
+load_first_font(const char *const *paths, size_t count)
+{
+    static int codepoints[96];
+    static int codepoints_init = 0;
+
+    if (!codepoints_init) {
+        for (int i = 0; i < 95; i++)
+            codepoints[i] = 32 + i;
+        codepoints[95] = 0x2022; /* bullet • */
+        codepoints_init = 1;
+    }
+    for (size_t i = 0; i < count; i++) {
+        if (FileExists(paths[i])) {
+            Font f = LoadFontEx(paths[i], 96, codepoints, 96);
+            if (f.texture.id != 0)
+                PLAYOS_LOG_I("shell", "loaded font: %s", paths[i]);
+            return f;
+        }
+    }
+    return (Font){ 0 };
+}
+
 void
 render_font_init(void)
 {
@@ -387,25 +468,44 @@ render_font_init(void)
         "assets/Silkscreen-Bold.ttf",
         "Silkscreen-Bold.ttf",
     };
+    static const char *login_body[] = {
+        "/usr/share/playos-shell/assets/fonts/Ubuntu-Regular.ttf",
+        "assets/fonts/Ubuntu-Regular.ttf",
+    };
+    static const char *login_body_medium[] = {
+        "/usr/share/playos-shell/assets/fonts/Ubuntu-Medium.ttf",
+        "assets/fonts/Ubuntu-Medium.ttf",
+    };
+    static const char *login_display[] = {
+        "/usr/share/playos-shell/assets/fonts/SpaceGrotesk-Bold.ttf",
+        "assets/fonts/SpaceGrotesk-Bold.ttf",
+    };
+    static const char *login_display_semibold[] = {
+        "/usr/share/playos-shell/assets/fonts/SpaceGrotesk-SemiBold.ttf",
+        "assets/fonts/SpaceGrotesk-SemiBold.ttf",
+    };
+    static const char *login_mono[] = {
+        "/usr/share/playos-shell/assets/fonts/SpaceMono-Regular.ttf",
+        "assets/fonts/SpaceMono-Regular.ttf",
+    };
 
-    for (size_t i = 0; i < sizeof(regular) / sizeof(regular[0]); i++) {
-        if (FileExists(regular[i])) {
-            s_ui_font = LoadFontEx(regular[i], 96, NULL, 95);
-            PLAYOS_LOG_I("shell", "loaded UI font: %s", regular[i]);
-            break;
-        }
-    }
-
+    s_ui_font = load_first_font(regular, sizeof(regular) / sizeof(regular[0]));
     if (s_ui_font.texture.id == 0) {
         PLAYOS_LOG_W("shell", "UI font not found - using raylib default");
         return;
     }
+    s_ui_font_bold = load_first_font(bold, sizeof(bold) / sizeof(bold[0]));
 
-    for (size_t i = 0; i < sizeof(bold) / sizeof(bold[0]); i++) {
-        if (FileExists(bold[i])) {
-            s_ui_font_bold = LoadFontEx(bold[i], 96, NULL, 95);
-            PLAYOS_LOG_I("shell", "loaded UI bold font: %s", bold[i]);
-            break;
-        }
-    }
+    s_login_body = load_first_font(login_body,
+                                   sizeof(login_body) / sizeof(login_body[0]));
+    s_login_body_medium = load_first_font(
+        login_body_medium,
+        sizeof(login_body_medium) / sizeof(login_body_medium[0]));
+    s_login_display = load_first_font(
+        login_display, sizeof(login_display) / sizeof(login_display[0]));
+    s_login_display_semibold = load_first_font(
+        login_display_semibold,
+        sizeof(login_display_semibold) / sizeof(login_display_semibold[0]));
+    s_login_mono = load_first_font(login_mono,
+                                   sizeof(login_mono) / sizeof(login_mono[0]));
 }
