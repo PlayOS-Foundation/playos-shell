@@ -38,14 +38,14 @@ main(void)
           "compact hud same height");
     CHECK(near(layout_hud_height(h, 2), h * UI_TOP_SAFE_OFF_FRAC, 0.01f),
           "off safe inset 2%");
-    CHECK(near(layout_hint_height(h), h * UI_BOTTOM_HINT_FRAC, 0.01f),
-          "hint bar 6.5%");
+    CHECK(near(layout_hint_height(h), 0.0f, 0.01f),
+          "bottom hint band removed");
 
     ui_rect safe;
     layout_safe_area(w, h, 0, &safe);
     CHECK(near(safe.x, w * UI_SIDE_MARGIN_FRAC, 0.01f), "safe left margin");
     CHECK(safe.y > layout_hud_height(h, 0), "safe starts below HUD");
-    CHECK(safe.y + safe.h < h - layout_hint_height(h), "safe ends above hints");
+    CHECK(safe.y + safe.h <= h, "safe area stays within screen");
 
     /* Rail geometry: 5 categories spread from 20% to 71.2%. */
     CHECK(near(layout_rail_category_y(h, 0, 5), h * 0.20f, 0.5f),

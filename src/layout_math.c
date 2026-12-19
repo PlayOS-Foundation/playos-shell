@@ -26,7 +26,8 @@ layout_top_inset(float h, int status_mode)
 float
 layout_hint_height(float h)
 {
-    return h * UI_BOTTOM_HINT_FRAC;
+    (void)h;
+    return 0.0f;
 }
 
 float

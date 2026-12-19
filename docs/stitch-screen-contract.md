@@ -57,7 +57,7 @@ reference canvas `u = H / 720`. Never paste CSS pixels or Tailwind classes; tran
 | radii 12/16/24 | `12 * u`, `16 * u`, `24 * u` (`XMB_CARD_RADIUS` for cards) |
 | glass panel | `render_draw_rect_rounded` + `render_draw_rect_rounded_lines` on `XMB_SURF_LOW`, or `ui_glass_panel` only in classic panels |
 | top bar / nav / telemetry | `xmb_draw_topbar(s, u, selected_nav)` (no brand capsule) |
-| footer hints | `xmb_draw_hint_row` / `xmb_draw_home_footer` / `xmb_draw_footer_item` |
+| footer hints | retired/no-op (`xmb_draw_hint_row`, `xmb_draw_home_footer`, `ui_hint_bar_draw`); layouts use the bottom space |
 | icons | `shell_icons_draw_icon` + `icon_registry` (SVG cache via `shell_svg`) |
 | Stitch SVGs / logo | `assets/xmb/...` + `shell_svg_rasterize` (straight-alpha cached texture) |
 
@@ -134,10 +134,7 @@ screen_NAME_draw(struct playos_shell *s)
     xmb_draw_home_backdrop(s, u);
     xmb_draw_topbar(s, u, -1);
     /* ... content using XMB_* tokens, xmb_font_scale and render_draw_* ... */
-    {
-        static const struct xmb_hint_item hints[1] = { { "B", "Back", 0, 1 } };
-        xmb_draw_hint_row(s, u, hints, 1);
-    }
+    /* no bottom hint row: screens use the reclaimed vertical space */
 }
 ```
 

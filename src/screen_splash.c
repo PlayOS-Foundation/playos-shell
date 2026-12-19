@@ -173,39 +173,6 @@ splash_draw_waves(struct playos_shell *s, float u, float alpha)
     }
 }
 
-static void
-splash_draw_hint(struct playos_shell *s, float u, float alpha)
-{
-    const char *label = "Continue to Sign In";
-    float w = (float)s->output_width;
-    float h = (float)s->output_height;
-    float lscale = xmb_font_scale(11.0f, u);
-    float lpx = (float)render_font_size(lscale);
-    float tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, label, lscale);
-    float circle = 20.0f * u;
-    float pill_h = 26.0f * u;
-    float pad_x = 14.0f * u;
-    float gap = 8.0f * u;
-    float safe_x = XMB_SAFE_X * u;
-    float safe_y = XMB_SAFE_Y * u;
-    float pill_w = pad_x * 2.0f + circle + gap + tw;
-    float x = w - safe_x - pill_w;
-    float y = h - safe_y - pill_h;
-    float bcx = x + pad_x + circle * 0.5f;
-    float bcy = y + pill_h * 0.5f;
-    float ascale = xmb_font_scale(10.0f, u);
-    float apx = (float)render_font_size(ascale);
-    float aw = render_text_width_face(RENDER_FONT_MONO, "A", ascale);
-
-    render_draw_text_face(RENDER_FONT_MONO, "A",
-                          bcx - aw * 0.5f, bcy - apx * 0.5f, ascale,
-                          XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, alpha);
-    render_draw_text_face(RENDER_FONT_BODY_MEDIUM, label,
-                          x + pad_x + circle + gap, bcy - lpx * 0.5f,
-                          lscale, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
-                          XMB_ON_SURF_VAR_B, alpha);
-}
-
 void
 screen_splash_draw(struct playos_shell *s)
 {
@@ -269,5 +236,4 @@ screen_splash_draw(struct playos_shell *s)
                               XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, alpha);
     }
 
-    splash_draw_hint(s, u, alpha);
 }

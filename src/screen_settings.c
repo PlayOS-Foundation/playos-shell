@@ -889,7 +889,7 @@ settings_draw_hub(struct playos_shell *s, float u)
     float title_scale = xmb_font_scale(34.0f, u);
     float title_px = (float)render_font_size(title_scale);
     float grid_top = header_y + title_px + 28.0f * u;
-    float footer_top = h - safe_y - XMB_HINT_CIRCLE * u - 12.0f * u;
+    float footer_top = h - safe_y - 12.0f * u;
     float gap = 16.0f * u;
     float preview_h = 62.0f * u;
     float preview_gap = 14.0f * u;
@@ -1112,10 +1112,6 @@ draw_power_tab(struct playos_shell *s)
     draw_display_row(s, "Performance", prof, l.x, y, l.body, true);
     y += l.body_px * 1.55f;
 
-    render_draw_text_face(RENDER_FONT_BODY,
-                          "Left/Right or A: change performance",
-                          l.x, y, l.meta, XMB_ON_SURF_VAR_R,
-                          XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.90f);
     if (s->power_info.thermal_state >= PLAYOS_THERMAL_HOT)
         render_draw_text_face(RENDER_FONT_BODY,
                               "Thermal limit: performance may be refused",
@@ -1354,7 +1350,7 @@ screen_settings_draw(struct playos_shell *s)
 
     settings_draw_header(s, u,
                          k_area_titles[settings_hub_from_tab(s->settings_tab)],
-                         "Press B to return to Settings");
+                         k_area_details[settings_hub_from_tab(s->settings_tab)]);
     settings_draw_area_panel(s);
 
     switch (s->settings_tab) {

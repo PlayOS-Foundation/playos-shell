@@ -112,20 +112,21 @@ CMakeLists.txt
   `ui_metrics.c` quantizes to `{16,20,24,28,32,40,48,64,96}` with spacing
   `max(0.5, size*0.03)` (S60).
 - Shared OpenXMB chrome lives in `src/xmb_ui.c/.h`: glow texture/ellipse, wave ribbons +
-  particles, deep-navy backdrop and footer item rendering. Screen-specific presets stay in
-  `screen_home.c` (12 waves + particles, two glow layers, footer gap 28u) and
-  `screen_users.c` (10 waves, one glow layer, footer gap 32u); `users_draw_hint_row` remains
-  local modal chrome. Pure footer geometry (injected text widths) lives in
+  particles and deep-navy backdrop. Screen-specific presets stay in `screen_home.c` (12 waves
+  + particles, two glow layers) and `screen_users.c` (10 waves, one glow layer). Bottom hint
+  bars/footers were retired: `xmb_draw_home_footer`, `xmb_draw_hint_row`,
+  `xmb_draw_footer_item` (drawing), `ui_hint_bar_draw` and `ui_hint_row_draw` are no-ops and
+  layouts use the reclaimed bottom space. Pure footer geometry remains in
   `src/xmb_layout.c/.h` and is covered by `tests/test_xmb_layout.c`. Shared Home-family
-  chrome lives in `xmb_ui.c/.h`: `xmb_draw_topbar` (selected_nav parameter), `xmb_draw_home_backdrop`,
-  `xmb_draw_home_footer` (Home/Library) and `xmb_draw_hint_row` (Network/System), used by the
-  OpenXMB screens; each hides the classic status bar via its `*_hud_owns()` hook.
+  chrome lives in `xmb_ui.c/.h`: `xmb_draw_topbar` (selected_nav parameter),
+  `xmb_draw_home_backdrop`, used by the OpenXMB screens; each hides the classic status bar
+  via its `*_hud_owns()` hook.
 - Classic fractional layout/typography roles live in `src/shell_tokens.h`; pure helpers in
   `src/layout_math.c` (vertical rail at 4–23% W, horizontal content focus at 60% W/50% H, top
-  HUD 6% H, bottom hint bar 6.5% H). Classic screens use `ui_font_scale(h, UI_FONT_*_FRAC)`
-  roles rather than `h/240*dpi_scale`. `ui_chrome.c` owns glass panels/focus halos/chips/
-  headers and one primitive-only hint renderer (`ui_hint_bar_draw`/`ui_hint_row_draw`) with
-  theme-coloured outline circle/pill badges (no coloured fills; safe for Recovery/Installer).
+  HUD 6% H; `layout_hint_height()` is 0 because bottom hint bars were retired). Classic
+  screens use `ui_font_scale(h, UI_FONT_*_FRAC)` roles rather than `h/240*dpi_scale`.
+  `ui_chrome.c` owns glass panels/focus halos/chips/headers; `ui_hint_bar_draw` and
+  `ui_hint_row_draw` are no-ops kept for source compatibility.
 - `shell_background.c` draws the classic themed gradient + flowing ribbons + soft glows
   (`shell_background_draw()`); the phase (`s->bg_anim_time`) advances only while the shell is
   busy and freezes at idle and under `reduce_motion`. High-contrast/OLED render the gradient

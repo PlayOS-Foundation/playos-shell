@@ -57,14 +57,14 @@ network_visible_rows(const struct playos_shell *s, float u)
     float h = (float)s->output_height;
     float content_y = XMB_SAFE_Y * u + NET_SPOT_Y_OFF * u;
     float panel_y = content_y + (NET_WIFI_HEAD_H + 8.0f) * u;
-    float footer_top = h - XMB_SAFE_Y * u - XMB_HINT_CIRCLE * u - 12.0f * u;
+    float footer_top = h - XMB_SAFE_Y * u - 12.0f * u;
     float avail = footer_top - panel_y - 24.0f * u;
     int rows = avail > 0.0f ? (int)(avail / (NET_WIFI_PITCH * u)) : 1;
 
     if (rows < 1)
         rows = 1;
-    if (rows > 7)
-        rows = 7;
+    if (rows > 8)
+        rows = 8;
     return rows;
 }
 
@@ -284,7 +284,7 @@ network_current_ap(struct playos_shell *s, struct net_ap_view *out)
 static float
 network_footer_top(const struct playos_shell *s, float u, float safe_y)
 {
-    return (float)s->output_height - safe_y - XMB_HINT_CIRCLE * u - 12.0f * u;
+    return (float)s->output_height - safe_y - 12.0f * u;
 }
 
 static void
@@ -372,7 +372,7 @@ draw_list_row(struct playos_shell *s, float u, float x, float y, float w,
             snprintf(pill, sizeof(pill), "X");
         } else if (net_forget_pending(s)) {
             snprintf(title, sizeof(title), "Forget?");
-            snprintf(meta, sizeof(meta), "Press A again to confirm");
+            snprintf(meta, sizeof(meta), "Confirmation required");
             snprintf(pill, sizeof(pill), "A");
         } else {
             snprintf(title, sizeof(title), "Forget %.40s", net_ssid(s));
@@ -547,12 +547,6 @@ draw_wifi_left_panel(struct playos_shell *s, float u, float x, float y,
         if (row_y > grid_y + grid_h + 6.0f * u) {
             draw_wifi_pill(x + pad, row_y, 26.0f * u, pill, pscale, u,
                            connected, connected);
-            render_draw_text_face(RENDER_FONT_MONO,
-                                  "A connect  •  Y scan  •  X disconnect",
-                                  x + pad + 110.0f * u,
-                                  row_y + 7.0f * u, xmb_font_scale(10.0f, u),
-                                  XMB_OUTLINE_R, XMB_OUTLINE_G,
-                                  XMB_OUTLINE_B, 0.90f);
         }
     }
 
@@ -630,9 +624,7 @@ draw_passphrase_card(struct playos_shell *s, float u, float x, float y,
                           x + pad, y + 102.0f * u, label_scale,
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                           XMB_ON_SURF_VAR_B, 0.95f);
-    render_draw_text_face(RENDER_FONT_MONO, "Done commits   B cancels",
-                          x + pad, y + 126.0f * u, mono_scale,
-                          XMB_OUTLINE_R, XMB_OUTLINE_G, XMB_OUTLINE_B, 0.90f);
+    (void)mono_scale;
 }
 
 struct net_spotlight {

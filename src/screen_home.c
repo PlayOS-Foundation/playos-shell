@@ -829,9 +829,8 @@ screen_home_draw(struct playos_shell *s)
         float safe_x = XMB_SAFE_X * u;
         float safe_y = XMB_SAFE_Y * u;
         float header_h = 38.0f * u;
-        float footer_h = XMB_HINT_CIRCLE * u;
         float header_bottom = safe_y + header_h;
-        float footer_top = h - safe_y - footer_h;
+        float footer_top = h - safe_y;
         float main_cy = (header_bottom + footer_top) * 0.5f;
         float meta_scale = xmb_font_scale(15.0f, u);
         float title_scale = xmb_font_scale(42.0f, u);
@@ -927,5 +926,4 @@ screen_home_draw(struct playos_shell *s)
         }
     }
 
-    xmb_draw_home_footer(s, u, "Select", "Options", "Switch Game");
 }

@@ -957,11 +957,11 @@ screen_gallery_draw(struct playos_shell *s)
     if (s->gallery.count <= 0) {
         if (s->gallery.scope[0]) {
             shell_draw_empty_state(s, "No screenshots in this album",
-                                   "Press START and choose this album to move captures here.",
+                                   "Move captures here from another album.",
                                    "");
         } else {
             shell_draw_empty_state(s, "No screenshots yet",
-                                   "Press the Command button to capture.", "");
+                                   "Captured screenshots will appear here.", "");
         }
     } else {
         draw_grid(s);

@@ -541,7 +541,7 @@ net_forget(struct playos_shell *s, const char *ssid)
         n->forget_deadline = now_s() + 10.0;
         n->message_error = 0;
         snprintf(n->message, sizeof(n->message),
-                 "Press A again to forget %.32s", ssid);
+                 "Confirm forget: %.32s", ssid);
         PLAYOS_LOG_I("shell", "net: forget armed for '%.40s'", ssid);
         return;
     }

@@ -366,101 +366,19 @@ void
 xmb_draw_hint_row(struct playos_shell *s, float u,
                   const struct xmb_hint_item *items, int count)
 {
-    float w, h, safe_x, cy, gap, total, x;
-
-    if (!s || !items || count <= 0)
-        return;
-    w = (float)s->output_width;
-    h = (float)s->output_height;
-    safe_x = XMB_SAFE_X * u;
-    cy = h - XMB_SAFE_Y * u - XMB_HINT_CIRCLE * 0.5f * u;
-    gap = 28.0f * u;
-    total = 0.0f;
-    for (int i = 0; i < count; i++) {
-        total += xmb_footer_measure_item(u, items[i].badge,
-                                         items[i].label, items[i].pill);
-        if (i + 1 < count)
-            total += gap;
-    }
-    x = (w - total) * 0.5f;
-    if (x < safe_x)
-        x = safe_x;
-    for (int i = 0; i < count; i++) {
-        struct xmb_footer_item_cfg fc;
-        memset(&fc, 0, sizeof(fc));
-        fc.pill = items[i].pill;
-        fc.primary = items[i].primary;
-        fc.ring_style = 0;
-        fc.adaptive_segments = 0;
-        if (items[i].primary) {
-            fc.label_r = XMB_ON_SURF_R;
-            fc.label_g = XMB_ON_SURF_G;
-            fc.label_b = XMB_ON_SURF_B;
-        } else {
-            fc.label_r = XMB_ON_SURF_VAR_R;
-            fc.label_g = XMB_ON_SURF_VAR_G;
-            fc.label_b = XMB_ON_SURF_VAR_B;
-        }
-        xmb_draw_footer_item(x, cy, u, items[i].badge, items[i].label,
-                             &fc);
-        x += xmb_footer_measure_item(u, items[i].badge, items[i].label,
-                                     items[i].pill) + gap;
-    }
+    (void)s;
+    (void)u;
+    (void)items;
+    (void)count;
 }
 
 void
 xmb_draw_home_footer(struct playos_shell *s, float u, const char *a_label,
                       const char *y_label, const char *lr_label)
 {
-    float w = (float)s->output_width;
-    float h = (float)s->output_height;
-    float safe_x = XMB_SAFE_X * u;
-    float cy = h - XMB_SAFE_Y * u - XMB_HINT_CIRCLE * 0.5f * u;
-    float gap = 28.0f * u;
-    float total = xmb_footer_measure_item(u, "A", a_label, 0) + gap
-                + xmb_footer_measure_item(u, "B", "Back", 0) + gap
-                + xmb_footer_measure_item(u, "Y", y_label, 0) + gap
-                + xmb_footer_measure_item(u, "L1/R1", lr_label, 1);
-    float x = (w - total) * 0.5f;
-    const char *model = playos_system_device_model();
-    const char *caption = (model && (strstr(model, "ROG") ||
-                                     strstr(model, "Ally")))
-                        ? "PLAYOS / ROG ALLY" : "PLAYOS";
-    struct xmb_footer_item_cfg fc = {
-        .pill = 0,
-        .primary = 0,
-        .ring_style = 0,
-        .adaptive_segments = 0,
-        .label_r = XMB_ON_SURF_R,
-        .label_g = XMB_ON_SURF_G,
-        .label_b = XMB_ON_SURF_B,
-    };
-
-    if (x < safe_x)
-        x = safe_x;
-    xmb_draw_footer_item(safe_x, cy, u, "X", "Search", &fc);
-    fc.primary = 1;
-    xmb_draw_footer_item(x, cy, u, "A", a_label, &fc);
-    fc.primary = 0;
-    x += xmb_footer_measure_item(u, "A", a_label, 0) + gap;
-    fc.label_r = XMB_ON_SURF_VAR_R;
-    fc.label_g = XMB_ON_SURF_VAR_G;
-    fc.label_b = XMB_ON_SURF_VAR_B;
-    xmb_draw_footer_item(x, cy, u, "B", "Back", &fc);
-    x += xmb_footer_measure_item(u, "B", "Back", 0) + gap;
-    xmb_draw_footer_item(x, cy, u, "Y", y_label, &fc);
-    x += xmb_footer_measure_item(u, "Y", y_label, 0) + gap;
-    fc.pill = 1;
-    xmb_draw_footer_item(x, cy, u, "L1/R1", lr_label, &fc);
-    {
-        float cs = xmb_font_scale(13.0f, u);
-        float cpx = (float)render_font_size(cs);
-        float cw = render_text_width_face(RENDER_FONT_MONO, caption, cs);
-        float cx = w - safe_x - cw;
-        if (cx > safe_x)
-            render_draw_text_face(RENDER_FONT_MONO, caption, cx,
-                                  cy - cpx * 0.50f, cs,
-                                  XMB_OUTLINE_R, XMB_OUTLINE_G,
-                                  XMB_OUTLINE_B, 0.95f);
-    }
+    (void)s;
+    (void)u;
+    (void)a_label;
+    (void)y_label;
+    (void)lr_label;
 }

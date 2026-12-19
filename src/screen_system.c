@@ -413,17 +413,15 @@ screen_power_activate(struct playos_shell *s, int item)
 
 static void
 update_modal_text(const struct shell_update_flow *f, char *title, size_t tsz,
-                  char *body, size_t bsz, char *footer, size_t fsz)
+                  char *body, size_t bsz)
 {
     title[0] = '\0';
     body[0] = '\0';
-    footer[0] = '\0';
 
     switch (f->phase) {
     case SHELL_UPDATE_CHECKING:
         snprintf(title, tsz, "Checking for updates");
         snprintf(body, bsz, "Contacting the update server...");
-        snprintf(footer, fsz, "B: Hide");
         break;
     case SHELL_UPDATE_AVAILABLE:
         snprintf(title, tsz, "Update available");
@@ -432,13 +430,11 @@ update_modal_text(const struct shell_update_flow *f, char *title, size_t tsz,
                      f->version, (double)f->size / (1024.0 * 1024.0));
         else
             snprintf(body, bsz, "Version %s", f->version);
-        snprintf(footer, fsz, "A: Download    B: Cancel");
         break;
     case SHELL_UPDATE_DOWNLOADING:
         snprintf(title, tsz, "Downloading update");
         snprintf(body, bsz, "%s  %d%%",
                  f->step[0] ? f->step : "download", f->percent);
-        snprintf(footer, fsz, "B: Hide");
         break;
     case SHELL_UPDATE_STAGED:
         snprintf(title, tsz, "Update ready");
@@ -446,17 +442,14 @@ update_modal_text(const struct shell_update_flow *f, char *title, size_t tsz,
             snprintf(body, bsz, "Version %s is downloaded", f->version);
         else
             snprintf(body, bsz, "The update bundle is downloaded");
-        snprintf(footer, fsz, "A: Apply    B: Close");
         break;
     case SHELL_UPDATE_APPLYING:
         snprintf(title, tsz, "Applying update");
         snprintf(body, bsz, "Writing the inactive slot...");
-        snprintf(footer, fsz, "Please wait");
         break;
     case SHELL_UPDATE_ERROR:
         snprintf(title, tsz, "Update failed");
         snprintf(body, bsz, "%s", f->error[0] ? f->error : "Update failed");
-        snprintf(footer, fsz, "A: Retry    B: Close");
         break;
     default:
         break;
@@ -487,10 +480,8 @@ screen_system_draw_modal(struct playos_shell *s)
     int h = s->output_height;
     float fh = (float)h;
     const char *title;
-    const char *body = "A: Confirm    B: Cancel";
     char update_title[64] = {0};
     char update_body[160] = {0};
-    char update_footer[96] = {0};
     bool update_modal = shell_update_modal_visible(&s->update_flow);
 
     if (!s->power_confirm && !s->update_restart_confirm && !update_modal)
@@ -498,13 +489,10 @@ screen_system_draw_modal(struct playos_shell *s)
 
     if (s->update_restart_confirm) {
         title = "Restart to apply update?";
-        body = "A: Confirm    B: Cancel";
     } else if (update_modal) {
         update_modal_text(&s->update_flow, update_title, sizeof(update_title),
-                          update_body, sizeof(update_body),
-                          update_footer, sizeof(update_footer));
+                          update_body, sizeof(update_body));
         title = update_title;
-        body = update_footer;
     } else if (s->settings_power_cursor == 1) {
         title = "Restart PlayOS?";
     } else {
@@ -519,7 +507,6 @@ screen_system_draw_modal(struct playos_shell *s)
     float pad = fh * UI_SIDE_MARGIN_FRAC;
     float title_scale = ui_font_scale(fh, UI_FONT_DISPLAY_FRAC);
     float body_scale = ui_font_scale(fh, UI_FONT_BODY_FRAC);
-    float footer_scale = ui_font_scale(fh, UI_FONT_META_FRAC);
 
     ui_glass_panel(bx, by, bw, bh, fh * UI_CARD_RADIUS_FRAC * 1.8f,
                    true, 1.0f);
@@ -538,8 +525,4 @@ screen_system_draw_modal(struct playos_shell *s)
                               s->update_flow.percent, t);
         }
     }
-
-    render_draw_text(body, bx + pad,
-                     by + bh - pad - (float)render_font_size(footer_scale),
-                     footer_scale, t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }

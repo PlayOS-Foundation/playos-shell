@@ -705,104 +705,6 @@ users_text_center(const char *text, float cx, float y, float scale,
         render_draw_text(text, cx - tw * 0.5f, y, scale, r, g, b, a);
 }
 
-typedef struct {
-    const char *badge;
-    const char *label;
-} users_hint;
-
-static void
-users_draw_hint_row(struct playos_shell *s, const users_hint *hints, int n,
-                    float y, bool right)
-{
-    const struct shell_theme *t = shell_theme_get();
-    float w = (float)s->output_width;
-    float h = (float)s->output_height;
-    float scale = ui_font_scale(h, UI_FONT_META_FRAC);
-    float bscale = scale * 0.78f;
-    float d = h * 0.033f;
-    float gap_in = h * 0.009f;
-    float gap_out = h * 0.022f;
-    float pad_x = h * 0.016f;
-    float pad_y = h * 0.011f;
-    float pill_h = d + pad_y * 2.0f;
-    float lfont = (float)render_font_size(scale);
-    float widths[8];
-    float total = 0.0f;
-    float max_bw = 0.0f;
-    float x, content_y;
-
-    if (n > 8)
-        n = 8;
-    for (int i = 0; i < n; i++) {
-        float bw;
-        if (strcmp(hints[i].badge, "START") == 0)
-            continue;
-        bw = render_text_width_bold(hints[i].badge, bscale);
-        if (bw > max_bw)
-            max_bw = bw;
-    }
-    if (max_bw > d * 0.78f)
-        bscale *= (d * 0.78f) / max_bw;
-    float bfont = (float)render_font_size(bscale);
-    for (int i = 0; i < n; i++) {
-        widths[i] = d + gap_in + render_text_width(hints[i].label, scale);
-        total += widths[i] + (i ? gap_out : 0.0f);
-    }
-    if (right) {
-        total += pad_x * 2.0f;
-        x = w - w * UI_SIDE_MARGIN_FRAC - total;
-        if (x < w * UI_SIDE_MARGIN_FRAC)
-            x = w * UI_SIDE_MARGIN_FRAC;
-        render_draw_rect_rounded(x, y, total, pill_h, pill_h * 0.5f,
-                                 t->bg_r * 0.45f, t->bg_g * 0.45f,
-                                 t->bg_b * 0.45f, 0.60f);
-        render_draw_rect_rounded_lines(x, y, total, pill_h, pill_h * 0.5f,
-                                       1.2f, t->text_r, t->text_g,
-                                       t->text_b, 0.24f);
-        x += pad_x;
-        content_y = y + pad_y;
-    } else {
-        x = (w - total) * 0.5f;
-        if (x < w * UI_SIDE_MARGIN_FRAC)
-            x = w * UI_SIDE_MARGIN_FRAC;
-        content_y = y;
-    }
-    for (int i = 0; i < n; i++) {
-        float cx = x + d * 0.5f;
-        float cy = content_y + d * 0.5f;
-        users_ring(cx, cy, d * 0.5f, 1.4f,
-                   t->text_r, t->text_g, t->text_b, 0.78f);
-        if (strcmp(hints[i].badge, "START") == 0) {
-            float lw = d * 0.40f;
-            float lh = 1.6f;
-            float step = d * 0.17f;
-            for (int k = -1; k <= 1; k++)
-                render_draw_rect(cx - lw * 0.5f,
-                                 cy + (float)k * step - lh * 0.5f,
-                                 lw, lh, t->text_r, t->text_g, t->text_b,
-                                 0.95f);
-        } else {
-            float tw = render_text_width_bold(hints[i].badge, bscale);
-            render_draw_text_bold(hints[i].badge, cx - tw * 0.5f,
-                                  cy - bfont * 0.5f, bscale,
-                                  t->text_r, t->text_g, t->text_b, 0.95f);
-        }
-        x += d + gap_in;
-        render_draw_text_clipped(hints[i].label, x,
-                                 content_y + (d - lfont) * 0.50f,
-                                 scale, w * 0.30f,
-                                 t->text_r, t->text_g, t->text_b, 0.90f);
-        x += render_text_width(hints[i].label, scale) + gap_out;
-    }
-}
-
-static void
-users_draw_hints(struct playos_shell *s, float y,
-                 const users_hint *hints, int n)
-{
-    users_draw_hint_row(s, hints, n, y, false);
-}
-
 static void
 users_tile_text(const struct playos_shell *s, int idx, const char **label,
                 const char **color, int *kind)
@@ -1120,10 +1022,6 @@ users_draw_power(struct playos_shell *s)
         users_text_center("Any open games will close.",
                           bx + bw * 0.5f, by + bh * 0.50f, base * 0.34f,
                           t->dim_r, t->dim_g, t->dim_b, 0.9f, false);
-        {
-            users_hint hints[2] = { { "A", "Confirm" }, { "B", "Cancel" } };
-            users_draw_hints(s, by + bh * 0.72f, hints, 2);
-        }
         return;
     }
 
@@ -1152,10 +1050,6 @@ users_draw_power(struct playos_shell *s)
                          ry + (row_h - rf) * 0.32f, row_scale,
                          sel ? 1.0f : 0.68f, sel ? 1.0f : 0.72f,
                          sel ? 1.0f : 0.82f, sel ? 1.0f : 0.88f);
-    }
-    {
-        users_hint hints[2] = { { "A", "Select" }, { "B", "Back" } };
-        users_draw_hints(s, by + bh * 0.88f, hints, 2);
     }
 }
 
@@ -1211,10 +1105,6 @@ users_draw_manage(struct playos_shell *s)
                          sel ? 1.0f : 0.82f, sel ? 1.0f : 0.88f);
     }
 
-    {
-        users_hint hints[2] = { { "A", "Select" }, { "B", "Back" } };
-        users_draw_hints(s, by + bh * 0.88f, hints, 2);
-    }
 }
 
 static void
@@ -1272,10 +1162,6 @@ users_draw_color(struct playos_shell *s)
     users_text_center(cname, bx + bw * 0.5f, by + bh * 0.67f,
                       base * 0.38f, 0.86f, 0.90f, 0.96f, 0.92f, true);
 
-    {
-        users_hint hints[3] = { { "L/R", "Colour" }, { "A", "Confirm" }, { "B", "Cancel" } };
-        users_draw_hints(s, by + bh * 0.84f, hints, 3);
-    }
     (void)t;
 }
 
@@ -1326,10 +1212,6 @@ users_draw_delete(struct playos_shell *s)
                       bx + bw * 0.5f, by + bh * 0.72f, base * 0.32f,
                       t->dim_r, t->dim_g, t->dim_b, 0.85f, false);
 
-    {
-        users_hint hints[2] = { { "A", "Confirm" }, { "B", "Cancel" } };
-        users_draw_hints(s, by + bh * 0.86f, hints, 2);
-    }
 }
 
 bool
@@ -1343,62 +1225,13 @@ screen_users_busy(const struct playos_shell *s)
     return s->users.message[0] && s && s->elapsed_time < s->users.message_until;
 }
 
-static void
-users_draw_footer(struct playos_shell *s, float u)
-{
-    float w = (float)s->output_width;
-    float h = (float)s->output_height;
-    float safe_x = XMB_SAFE_X * u;
-    float cy = h - XMB_SAFE_Y * u - XMB_HINT_CIRCLE * 0.5f * u;
-    float gap = 32.0f * u;
-    const char *a_label = s->users.cursor == s->users.count + 1
-                        ? "Create" : "Sign In";
-    float total = xmb_footer_measure_item(u, "A", a_label, 0) + gap
-                + xmb_footer_measure_item(u, "L1/R1", "Switch User", 1);
-    float x = (w - total) * 0.5f;
-    struct xmb_footer_item_cfg fc = {
-        .pill = 0,
-        .primary = 0,
-        .ring_style = 1,
-        .adaptive_segments = 1,
-        .label_r = XMB_ON_SURF_R,
-        .label_g = XMB_ON_SURF_G,
-        .label_b = XMB_ON_SURF_B,
-    };
-
-    if (x < safe_x)
-        x = safe_x;
-    xmb_draw_footer_item(safe_x, cy, u, "X", "Power", &fc);
-    fc.primary = 1;
-    xmb_draw_footer_item(x, cy, u, "A", a_label, &fc);
-    fc.primary = 0;
-    x += xmb_footer_measure_item(u, "A", a_label, 0) + gap;
-    fc.label_r = XMB_ON_SURF_VAR_R;
-    fc.label_g = XMB_ON_SURF_VAR_G;
-    fc.label_b = XMB_ON_SURF_VAR_B;
-    fc.pill = 1;
-    xmb_draw_footer_item(x, cy, u, "L1/R1", "Switch User", &fc);
-    {
-        const char *right = "AUTOMATIC LOGIN OFF";
-        float rs = xmb_font_scale(13.0f, u);
-        float rpx = (float)render_font_size(rs);
-        float rw = render_text_width_face(RENDER_FONT_MONO, right, rs);
-        float rx = w - safe_x - rw;
-        if (rx > safe_x)
-            render_draw_text_face(RENDER_FONT_MONO, right, rx,
-                                  cy - rpx * 0.50f, rs,
-                                  XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
-                                  XMB_ON_SURF_VAR_B, 0.90f);
-    }
-}
-
 void
 screen_users_draw(struct playos_shell *s)
 {
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     int total = s->users.count + 2;
-    float u, safe_y, header_h, footer_h, header_bottom, footer_top;
+    float u, safe_y, header_h, header_bottom, footer_top;
     float main_cy, pitch, fade_zone;
 
     if (w <= 0 || h <= 0)
@@ -1410,9 +1243,8 @@ screen_users_draw(struct playos_shell *s)
 
     safe_y = XMB_SAFE_Y * u;
     header_h = 38.0f * u;
-    footer_h = XMB_HINT_CIRCLE * u;
     header_bottom = safe_y + header_h;
-    footer_top = h - safe_y - footer_h;
+    footer_top = h - safe_y;
     main_cy = (header_bottom + footer_top) * 0.5f;
 
     xmb_draw_glow(w * 0.5f, main_cy - 18.0f * u, 250.0f * u,
@@ -1474,7 +1306,6 @@ screen_users_draw(struct playos_shell *s)
                                      0.95f, 0.97f, 1.0f, 1.0f);
         }
         shell_hud_draw_login(s);
-        users_draw_footer(s, u);
     }
 
     if (s->users.osk_open) {
