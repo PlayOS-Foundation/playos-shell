@@ -375,41 +375,6 @@ login_battery_width(float icon_size)
     return icon_size * 0.90f;
 }
 
-static float
-login_tracked_width(const char *text, float scale, float tracking)
-{
-    float total = 0.0f;
-    char ch[2] = {0, 0};
-
-    if (!text)
-        return 0.0f;
-    for (const char *p = text; *p; p++) {
-        ch[0] = *p;
-        total += render_text_width_face(RENDER_FONT_MONO, ch, scale) + tracking;
-    }
-    if (total > tracking)
-        total -= tracking;
-    return total;
-}
-
-static void
-login_draw_tracked(const char *text, float x, float y, float scale,
-                   float tracking, float r, float g, float b, float a)
-{
-    char ch[2] = {0, 0};
-
-    if (!text)
-        return;
-    for (const char *p = text; *p; p++) {
-        float cw;
-        ch[0] = *p;
-        render_draw_text_face(RENDER_FONT_MONO, ch, x, y, scale,
-                              r, g, b, a);
-        cw = render_text_width_face(RENDER_FONT_MONO, ch, scale);
-        x += cw + tracking;
-    }
-}
-
 static void
 login_battery_icon(float x, float y, float icon_size, int pct)
 {
@@ -435,39 +400,6 @@ login_battery_icon(float x, float y, float icon_size, int pct)
                                      XMB_ON_SURF_R, XMB_ON_SURF_G,
                                      XMB_ON_SURF_B, 0.88f);
     }
-}
-
-float
-shell_hud_draw_brand(struct playos_shell *s, float bx, float y, float u)
-{
-    float pad_x = 16.0f * u;
-    float icon_sz = 22.0f * u;
-    float pill_h = 38.0f * u;
-    float bscale = xmb_font_scale(14.0f, u);
-    float bpx = (float)render_font_size(bscale);
-    float tracking = 1.4f * u;
-    float tw = login_tracked_width("PLAYOS", bscale, tracking);
-    float bw = pad_x * 2.0f + icon_sz + 8.0f * u + tw;
-
-    (void)s;
-    render_draw_rect_rounded(bx, y, bw, pill_h, pill_h * 0.5f,
-                             XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                             XMB_GLASS_PILL_B, 0.60f);
-    render_draw_rect_rounded_lines(bx, y, bw, pill_h, pill_h * 0.5f,
-                                   1.0f * u,
-                                   XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
-                                   XMB_OUTLINE_VAR_B, 0.60f);
-    shell_icons_draw_icon(NULL, SHELL_ICON_GAMES,
-                          bx + pad_x,
-                          y + (pill_h - icon_sz) * 0.5f, icon_sz,
-                          XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
-                          0.96f);
-    login_draw_tracked("PLAYOS",
-                       bx + pad_x + icon_sz + 8.0f * u,
-                       y + (pill_h - bpx) * 0.5f,
-                       bscale, tracking,
-                       XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 0.96f);
-    return bw;
 }
 
 float
@@ -634,6 +566,5 @@ shell_hud_draw_login(struct playos_shell *s)
     if (fw <= 0.0f || fh <= 0.0f)
         return;
     u = fh / 720.0f;
-    (void)shell_hud_draw_brand(s, 48.0f * u, 32.0f * u, u);
     (void)shell_hud_draw_telemetry(s, fw - 48.0f * u, 32.0f * u, u);
 }

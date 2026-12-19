@@ -324,8 +324,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
     float safe_x = XMB_SAFE_X * u;
     float safe_y = XMB_SAFE_Y * u;
     float pill_h = 38.0f * u;
-    float brand_w = shell_hud_draw_brand(s, safe_x, safe_y, u);
-    float x = safe_x + brand_w + 24.0f * u;
+    float x = safe_x;
     static const char *const nav[3] = { "Games", "Media", "Network" };
     float nav_scale = xmb_font_scale(17.0f, u);
     float nav_px = (float)render_font_size(nav_scale);
