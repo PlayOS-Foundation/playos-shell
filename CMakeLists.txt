@@ -118,6 +118,46 @@ set(OPENGL_VERSION "ES 3.0" CACHE STRING "raylib OpenGL version" FORCE)
 
 add_subdirectory(external/raylib)
 
+# ── Vendored SVG rasterizer (Sprint 76) ────────────────────────────────
+# PlutoVG/PlutoSVG are MIT-licensed pure C sources, vendored flat (no
+# submodules). PlutoVG upstream builds as C11; the shell itself stays C99.
+add_library(plutovg STATIC
+    external/plutovg/source/plutovg-blend.c
+    external/plutovg/source/plutovg-canvas.c
+    external/plutovg/source/plutovg-font.c
+    external/plutovg/source/plutovg-matrix.c
+    external/plutovg/source/plutovg-paint.c
+    external/plutovg/source/plutovg-path.c
+    external/plutovg/source/plutovg-rasterize.c
+    external/plutovg/source/plutovg-surface.c
+    external/plutovg/source/plutovg-ft-math.c
+    external/plutovg/source/plutovg-ft-raster.c
+    external/plutovg/source/plutovg-ft-stroker.c)
+set_target_properties(plutovg PROPERTIES
+    C_STANDARD 11
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS OFF)
+target_include_directories(plutovg
+    PUBLIC external/plutovg/include
+    PRIVATE external/plutovg/source)
+target_compile_definitions(plutovg
+    PRIVATE PLUTOVG_BUILD PLUTOVG_DISABLE_IMAGE_WRITE
+            PLUTOVG_DISABLE_FONT_FACE_CACHE_LOAD
+    PUBLIC PLUTOVG_BUILD_STATIC)
+target_link_libraries(plutovg PRIVATE m)
+
+add_library(plutosvg STATIC
+    external/plutosvg/source/plutosvg.c)
+set_target_properties(plutosvg PROPERTIES
+    C_STANDARD 99
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS OFF)
+target_include_directories(plutosvg PUBLIC external/plutosvg/source)
+target_compile_definitions(plutosvg
+    PRIVATE PLUTOSVG_BUILD
+    PUBLIC PLUTOSVG_BUILD_STATIC)
+target_link_libraries(plutosvg PUBLIC plutovg PRIVATE m)
+
 # rcore_playos.c is compiled into raylib and owns the Wayland/EGL
 # protocol usage, so the generated protocol bindings belong to raylib.
 target_include_directories(raylib PRIVATE ${GEN_DIR})
@@ -170,6 +210,7 @@ set(SHELL_SOURCES
     src/screen_users.c
     src/render_util.c
     src/sdf_math.c
+    src/shell_svg.c
     src/xmb_layout.c
     src/xmb_ui.c
     src/layout_math.c
@@ -218,7 +259,7 @@ target_link_libraries(playos-shell PRIVATE
     ${PLAYOS_LIB}
     m
 )
-target_link_libraries(playos-shell PRIVATE ${RAYLIB_LIB})
+target_link_libraries(playos-shell PRIVATE ${RAYLIB_LIB} plutosvg)
 
 # Conditionally enable trusted IPC
 if(PLAYOS_SHELL_HAS_TRUSTED_IPC)
@@ -243,6 +284,15 @@ install(DIRECTORY assets/ DESTINATION share/playos-shell/assets
         FILES_MATCHING PATTERN "*.bmp" PATTERN "*.ttf" PATTERN "*.png"
                        PATTERN "*.svg" PATTERN "LICENSE" PATTERN "LICENSE-*.txt"
                        PATTERN "README")
+install(FILES external/plutovg/LICENSE
+              DESTINATION share/playos-shell/assets/licenses
+              RENAME LICENSE-plutovg.txt)
+install(FILES external/plutovg/source/FTL.TXT
+              DESTINATION share/playos-shell/assets/licenses
+              RENAME LICENSE-plutovg-freetype.txt)
+install(FILES external/plutosvg/LICENSE
+              DESTINATION share/playos-shell/assets/licenses
+              RENAME LICENSE-plutosvg.txt)
 
 option(BUILD_TESTS "Build host tests" OFF)
 if(BUILD_TESTS)
@@ -391,6 +441,17 @@ if(BUILD_TESTS)
     target_link_libraries(test_sdf_math PRIVATE m)
     add_test(NAME sdf_math COMMAND test_sdf_math)
 
+    add_executable(test_svg
+        tests/test_svg.c
+        src/shell_svg.c)
+    target_include_directories(test_svg PRIVATE src)
+    target_compile_definitions(test_svg PRIVATE
+        PLAYOS_SVG_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+        PLAYOS_ICON_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/icons")
+    target_compile_options(test_svg PRIVATE -Wall -Wextra)
+    target_link_libraries(test_svg PRIVATE plutosvg)
+    add_test(NAME svg COMMAND test_svg)
+
     add_executable(test_perf_stats
         tests/test_perf_stats.c
         src/perf_stats.c)
@@ -404,7 +465,7 @@ if(BUILD_TESTS)
     # every assert() into a no-op and made the whole suite vacuous (S49).
     foreach(t test_library_view test_theme test_timezone test_settings test_gallery
               test_update_flow test_shader_compat test_layout_math test_xmb_layout
-              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_perf_stats)
+              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_svg test_perf_stats)
         target_compile_options(${t} PRIVATE -UNDEBUG)
     endforeach()
 endif()

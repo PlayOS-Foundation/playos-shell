@@ -11,5 +11,8 @@ sleep, restart, shutdown, search, sort, launch, favorite, screenshot.
 Origin: original PlayOS artwork (see LICENSE). Regenerate PNGs from SVG with:
 `rsvg-convert -w 256 -h 256 <name>.svg -o <name>.png`.
 
+The shell rasterizes the SVG sources directly at runtime via vendored PlutoVG/PlutoSVG
+(256x256 straight-alpha texture cache); the PNGs remain as fallback assets.
+
 If a PNG is missing at runtime, `shell_icons.c` draws a procedural fallback
 glyph — never a blank box.

@@ -99,9 +99,9 @@ icon_registry_valid(void)
     return 1;
 }
 
-void
-icon_registry_paths(int id, char *installed, size_t icap,
-                    char *repo, size_t rcap)
+static void
+icon_registry_paths_ext(int id, const char *ext, char *installed,
+                        size_t icap, char *repo, size_t rcap)
 {
     const struct shell_icon_desc *d = icon_registry_get(id);
     if (installed && icap)
@@ -112,7 +112,22 @@ icon_registry_paths(int id, char *installed, size_t icap,
         return;
     if (installed && icap)
         snprintf(installed, icap,
-                 "/usr/share/playos-shell/assets/xmb/icons/%s.png", d->name);
+                 "/usr/share/playos-shell/assets/xmb/icons/%s.%s",
+                 d->name, ext);
     if (repo && rcap)
-        snprintf(repo, rcap, "assets/xmb/icons/%s.png", d->name);
+        snprintf(repo, rcap, "assets/xmb/icons/%s.%s", d->name, ext);
+}
+
+void
+icon_registry_paths(int id, char *installed, size_t icap,
+                    char *repo, size_t rcap)
+{
+    icon_registry_paths_ext(id, "png", installed, icap, repo, rcap);
+}
+
+void
+icon_registry_svg_paths(int id, char *installed, size_t icap,
+                        char *repo, size_t rcap)
+{
+    icon_registry_paths_ext(id, "svg", installed, icap, repo, rcap);
 }

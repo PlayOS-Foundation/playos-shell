@@ -48,5 +48,7 @@ int icon_registry_valid(void);
 int icon_registry_category_for_icon(int slot);
 void icon_registry_paths(int id, char *installed, size_t icap,
                          char *repo, size_t rcap);
+void icon_registry_svg_paths(int id, char *installed, size_t icap,
+                             char *repo, size_t rcap);
 
 #endif /* PLAYOS_ICON_REGISTRY_H */

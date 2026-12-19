@@ -95,6 +95,16 @@ main(void)
         CHECK(pw == 256 && ph == 256, "png is 256x256");
         snprintf(path, sizeof(path), "%s/%s.svg", PLAYOS_ICON_ASSET_DIR, expected[i]);
         CHECK(file_nonempty(path), "svg source exists");
+
+        char svg_installed[256], svg_repo[256];
+        icon_registry_svg_paths(i, svg_installed, sizeof(svg_installed),
+                                svg_repo, sizeof(svg_repo));
+        CHECK(strstr(svg_installed, "/usr/share/playos-shell/assets/xmb/icons/") != NULL,
+              "installed svg path prefix");
+        CHECK(strstr(svg_installed, ".svg") != NULL, "installed svg suffix");
+        CHECK(strstr(svg_repo, "assets/xmb/icons/") != NULL,
+              "repo svg path prefix");
+        CHECK(strstr(svg_repo, expected[i]) != NULL, "repo svg path name");
     }
 
     /* Category <-> icon mapping for the 5 theme slots. */

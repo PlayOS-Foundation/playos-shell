@@ -60,10 +60,14 @@ src/
 ├── json_util.c/.h      ← shared tolerant JSON field/object/array reader (S70)
 ├── screen_recovery.c   ← rail-less recovery scene
 ├── screen_installer.c  ← rail-less install flow
-└── render_util.c       ← Thin Raylib wrappers (BeginDrawing/EndDrawing, DrawRectangleRec, DrawTextEx)
+├── shell_svg.c/.h      ← pure-C SVG→straight-alpha RGBA rasterizer (PlutoVG/PlutoSVG, S76)
+├── sdf_math.c/.h       ← pure-C SDF formulas mirroring the render_util SDF shader (S75)
+└── render_util.c       ← Raylib wrappers + analytic SDF shader primitives (S75)
 
 external/raylib/
-└── src/platforms/rcore_playos.c  ← Raylib 6.0 PlayOS backend (Wayland/EGL/GLES2, frame pacing)
+└── src/platforms/rcore_playos.c  ← Raylib 6.0 PlayOS backend (Wayland/EGL/GLES3, frame pacing)
+external/plutovg/ + external/plutosvg/
+└── vendored MIT C SVG rasterizer sources (flat, pinned in each README.md; S76)
 
 include/
 └── shell.h             ← Screen enum, navigation stack, global state struct
@@ -125,19 +129,21 @@ CMakeLists.txt
   cached `playos_display_get_info()` refresh, thermal chip only when elevated, no wattage);
   `shell_hud.c` renders it. The top strip is drawn by main on every shell screen.
 - Icons: `assets/xmb/icons/` holds 16 original white-alpha SVGs + 256px PNGs + LICENSE/README;
-  `icon_registry.c` is the pure registry, `shell_icons.c` loads installed then repo path and
-  falls back to procedural glyphs (never blank). `shell_icons_draw_category_icon()` resolves
-  through this registry; `assets/media_bar/icons/` remains only as its last-resort PNG fallback.
-  `CMakeLists.txt` installs `*.svg`, `LICENSE*`, `README`.
+  `icon_registry.c` is the pure registry (`icon_registry_paths` = PNG, `_svg_paths` = SVG),
+  `shell_icons.c` tries installed then repo SVG via `shell_svg.c` (PlutoVG/PlutoSVG,
+  straight-alpha 256px texture), then PNG, then procedural glyphs (never blank).
+  `shell_icons_draw_category_icon()` resolves through this registry;
+  `assets/media_bar/icons/` remains only as its last-resort PNG fallback.
+  `CMakeLists.txt` installs `*.svg`, `LICENSE*`, `README` and vendored license files.
 - OpenXMB input: Home D-pad left/right = tiles, up = top nav (Games/Media/Network/Settings),
   down = quick cards, A select, X/SELECT search, Y Options opens System, B user picker.
   Library: L1/R1 filter tabs, D-pad grid, A select, B Home. Network: D-pad list, A activate,
   Y rescan, X disconnect, B Home. System/Power: 2-column grid (D-pad), A activate, B Home;
   modals own input while active. Login picker card order is Create New User → existing users →
   Guest; each profile card shows the persisted `last_active_at` line.
-- Host tests (16 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
+- Host tests (18 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
   gallery update_flow shader_compat layout_math xmb_layout library_model home_model
-  json_util shell_state hud_model icons perf_stats`.
+  json_util shell_state hud_model icons sdf_math svg perf_stats`.
 - **State ownership (S70/S71):** screen/input controller state lives in plain-C structs in
   `include/shell_screen_state.h` embedded in `struct playos_shell` (`home`, `library_view`,
   `system_view`, `network`, `users`, `gallery`, `about`, `time`, `input`) with reset hooks in
@@ -163,7 +169,7 @@ The backend owns:
 - `wl_egl_window` + EGL/GLES2 context (made current before raylib's `rlgl` init)
 - Frame pacing and buffer swap
 
-`render_util.c` is a thin wrapper over raylib draw calls (`BeginDrawing`/`ClearBackground`, `DrawRectangleRec`, `DrawTextEx`/`MeasureTextEx` with `GetFontDefault()`). The retired 5×7 bitmap font and raw GLSL shaders are gone.
+`render_util.c` wraps raylib draw calls (`BeginDrawing`/`ClearBackground`, `DrawTextEx`/`MeasureTextEx`, line/rect primitives) and owns the cached analytic SDF shader used for rounded rectangles/capsules, circles, rings/sectors and arcs (S75). SDF shader failure is detected by comparing against `rlGetShaderIdDefault()` and falls back to Raylib primitives. Text, wave ribbons (`render_draw_line`) and procedural icon fallbacks remain on Raylib paths; there is no raw-GL screen renderer.
 
 OpenXMB screens draw over `xmb_ui.c`'s shared backdrop/waves (`xmb_draw_home_backdrop`) using
 design-unit fractions (`u = H/720`), Space Grotesk/Ubuntu/Space Mono faces and the `XMB_*`

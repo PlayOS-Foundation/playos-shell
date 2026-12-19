@@ -13,11 +13,14 @@
 #include "shell_theme.h"
 #include "icon_registry.h"
 #include "shell_icons.h"
+#include "shell_svg.h"
 #include "raylib.h"
+#include "playos/playos_logging.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 static Texture2D s_textures[SHELL_ICON_COUNT];
 static bool      s_attempted[SHELL_ICON_COUNT];
@@ -25,6 +28,28 @@ static bool      s_attempted[SHELL_ICON_COUNT];
 static const char *const k_legacy_category[5] = {
     "gamepad-2", "settings", "wifi", "sliders", "power",
 };
+
+static Texture2D
+load_svg_texture(const char *path)
+{
+    struct shell_svg_image img = { 0 };
+    Image image = { 0 };
+    Texture2D tex;
+
+    if (!path || !path[0] || access(path, F_OK) != 0)
+        return (Texture2D){ 0 };
+    if (shell_svg_rasterize(path, 256, 256, &img) != 0)
+        return (Texture2D){ 0 };
+
+    image.data = img.rgba;
+    image.width = img.width;
+    image.height = img.height;
+    image.mipmaps = 1;
+    image.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    tex = LoadTextureFromImage(image);
+    shell_svg_image_free(&img);
+    return tex;
+}
 
 static Texture2D
 load_icon_texture(int id)
@@ -36,15 +61,30 @@ load_icon_texture(int id)
     s_attempted[id] = true;
 
     char installed[512], repo[512];
-    icon_registry_paths(id, installed, sizeof(installed),
-                        repo, sizeof(repo));
+    char svg_installed[512], svg_repo[512];
+    Texture2D tex = { 0 };
+    const struct shell_icon_desc *d = icon_registry_get(id);
 
-    Texture2D tex = LoadTexture(installed);
+    icon_registry_svg_paths(id, svg_installed, sizeof(svg_installed),
+                            svg_repo, sizeof(svg_repo));
+    tex = load_svg_texture(svg_installed);
     if (tex.id == 0)
-        tex = LoadTexture(repo);
+        tex = load_svg_texture(svg_repo);
+    if (tex.id == 0 && (access(svg_installed, F_OK) == 0 ||
+                        access(svg_repo, F_OK) == 0)) {
+        PLAYOS_LOG_W("shell", "icon %s: SVG raster failed — using fallback",
+                     d ? d->name : "?");
+    }
 
     if (tex.id == 0) {
-        const struct shell_icon_desc *d = icon_registry_get(id);
+        icon_registry_paths(id, installed, sizeof(installed),
+                            repo, sizeof(repo));
+        tex = LoadTexture(installed);
+        if (tex.id == 0)
+            tex = LoadTexture(repo);
+    }
+
+    if (tex.id == 0) {
         if (d && d->category >= 0 && d->category < 5) {
             char path[512];
             snprintf(path, sizeof(path),
