@@ -392,14 +392,15 @@ void
 screen_users_enter(struct playos_shell *s)
 {
     shell_users_state_reset(&s->users);
-    s->users.cursor = 0;
+    s->users.cursor = s->users.count > 0 ? 1 : 0;
     s->users.mode = UM_PICKER;
     s->users.color_cursor = 0;
     (void)users_load(s);
 
+    s->users.cursor = s->users.count > 0 ? 1 : 0;
     for (int i = 0; i < s->users.count; i++) {
         if (strcmp(s->users.users[i].id, s->users.active) == 0) {
-            s->users.cursor = i + 1;   /* display order: 0 is Create New User */
+            s->users.cursor = i + 1;   /* order: Guest, users, Add User */
             break;
         }
     }
@@ -452,13 +453,13 @@ static void
 users_activate_tile(struct playos_shell *s, int idx)
 {
     if (idx <= 0) {
-        users_open_osk(s, OSK_ADD);
+        users_sign_in(s, "guest", "Guest", "slate");
     } else if (idx <= s->users.count) {
         int u = idx - 1;
         users_sign_in(s, s->users.users[u].id, s->users.users[u].name,
                       s->users.users[u].color);
     } else {
-        users_sign_in(s, "guest", "Guest", "slate");
+        users_open_osk(s, OSK_ADD);
     }
 }
 
@@ -807,17 +808,17 @@ users_tile_text(const struct playos_shell *s, int idx, const char **label,
                 const char **color, int *kind)
 {
     if (idx <= 0) {
-        *label = "Create New User";
-        *color = "teal";
-        *kind = 2;
+        *label = "Guest";
+        *color = "slate";
+        *kind = 1;
     } else if (idx <= s->users.count) {
         *label = s->users.users[idx - 1].name;
         *color = s->users.users[idx - 1].color;
         *kind = 0;
     } else {
-        *label = "Guest";
-        *color = "slate";
-        *kind = 1;
+        *label = "Add User";
+        *color = "teal";
+        *kind = 2;
     }
 }
 
@@ -923,242 +924,168 @@ users_smoothstep01(float t)
 }
 
 static void
-users_draw_card(struct playos_shell *s, int idx, float cx, float row_cy,
-                float u, float focus, float depth, float opacity)
+users_draw_strip_node(struct playos_shell *s, int idx, float cx,
+                      float main_cy, float u, float opacity)
 {
     const char *label;
     const char *color_unused;
     int kind;
-    float f = users_clampf(focus, 0.0f, 1.0f);
-    bool is_focus = (idx == s->users.cursor);
-    float base_w, base_h, cs, su, cw, ch, left, top, radius;
-    float base_op, card_a, fill_r, fill_g, fill_b, fill_a;
-    float border_r, border_g, border_b, border_a, border_thick;
-    float pad, inner_w, content_h, title_design, sub_design;
-    float title_scale, sub_scale, title_px, sub_px, gap_xs, block_h;
-    float av_design, av_d, av_r, av_cx, av_cy;
-    float ur, ug, ub, ua, aur, aug, aub, aua;
-    float base_br, base_bg, base_bb, base_ba, br, bg_c, bb, ba, bthick;
+    float ad = fabsf((float)idx - s->users.pos);
+    float focus = users_clampf(1.0f - ad, 0.0f, 1.0f);
+    float av_design, av_d, av_r, av_cy, node_op;
+    float fill_r, fill_g, fill_b, fill_a;
+    float tr, tg, tb;
+    float br, bg_c, bb, ba, bthick;
     float icr, icg, icb, ica;
-    const char *title;
-    char subtitle[96];
+    float label_design, label_scale, label_px, name_y, name_w;
+    float lr, lg, lb;
+    float meta_a, pill_y;
 
     users_tile_text(s, idx, &label, &color_unused, &kind);
     (void)color_unused;
 
-    base_w = (XMB_CARD_W + (XMB_CARD_SEL_W - XMB_CARD_W) * f) * u * depth;
-    base_h = (XMB_CARD_H + (XMB_CARD_SEL_H - XMB_CARD_H) * f) * u * depth;
-    cs = 1.0f + 0.05f * f;
-    su = u * cs * depth;
-    cw = base_w * cs;
-    ch = base_h * cs;
-    left = cx - cw * 0.5f;
-    top = row_cy - ch * 0.5f;
-    radius = XMB_CARD_RADIUS * su;
+    if (ad <= 1.0f) {
+        av_design = ui_lerpf(78.0f, 116.0f, 1.0f - ad);
+        node_op = ui_lerpf(0.65f, 1.0f, 1.0f - ad);
+    } else {
+        float t = users_clampf(ad - 1.0f, 0.0f, 1.0f);
 
-    base_op = (kind == 2) ? 0.75f : 0.80f;
-    card_a = ui_lerpf(base_op, 1.0f, f) * opacity;
-
-    ur = (kind == 2) ? XMB_SURF_LOW_R : XMB_SURF_CONT_R;
-    ug = (kind == 2) ? XMB_SURF_LOW_G : XMB_SURF_CONT_G;
-    ub = (kind == 2) ? XMB_SURF_LOW_B : XMB_SURF_CONT_B;
-    ua = (kind == 2) ? 0.65f : 0.70f;
-    fill_r = ui_lerpf(ur, XMB_SURF_HIGH_R, f);
-    fill_g = ui_lerpf(ug, XMB_SURF_HIGH_G, f);
-    fill_b = ui_lerpf(ub, XMB_SURF_HIGH_B, f);
-    fill_a = ui_lerpf(ua, 0.85f, f) * card_a;
-
-    border_r = ui_lerpf(XMB_OUTLINE_VAR_R, XMB_FOCUS_R, f);
-    border_g = ui_lerpf(XMB_OUTLINE_VAR_G, XMB_FOCUS_G, f);
-    border_b = ui_lerpf(XMB_OUTLINE_VAR_B, XMB_FOCUS_B, f);
-    border_a = ui_lerpf(0.80f * card_a, 1.0f, f);
-    border_thick = (1.0f + f) * su;
-
-    if (f > 0.01f && opacity > 0.01f) {
-        xmb_draw_glow(cx, row_cy, (cw > ch ? cw : ch) * 0.82f,
-                        XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
-                        0.26f * f * opacity);
-        for (int k = 1; k <= 6; k++) {
-            float grow = 4.0f * su * f * (float)k;
-            render_draw_rect_rounded(left - grow, top - grow,
-                                     cw + 2.0f * grow,
-                                     ch + 2.0f * grow,
-                                     radius + grow,
-                                     XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
-                                     XMB_GLOW_CYAN_B, 0.022f * f * opacity);
-        }
+        av_design = ui_lerpf(78.0f, 64.0f, t);
+        node_op = ui_lerpf(0.65f, 0.35f, t);
     }
-    render_draw_rect_rounded(left, top, cw, ch, radius,
-                             fill_r, fill_g, fill_b, fill_a);
-    render_draw_rect_rounded_lines(left, top, cw, ch, radius,
-                                   border_thick, border_r, border_g,
-                                   border_b, border_a);
+    node_op *= opacity;
+    if (node_op <= 0.01f)
+        return;
 
-    pad = XMB_ROW_PAD_X * su;
-    inner_w = cw - 2.0f * pad;
-    content_h = ch - 2.0f * pad;
-    title_design = 18.0f + 10.0f * f;
-    sub_design = 15.0f - 2.0f * f;
-    title_scale = xmb_font_scale(title_design, su);
-    sub_scale = xmb_font_scale(sub_design, su);
-    title_px = (float)render_font_size(title_scale);
-    sub_px = (float)render_font_size(sub_scale);
-    gap_xs = 4.0f * su;
-    block_h = title_px + gap_xs + sub_px;
+    av_d = av_design * u;
+    av_r = av_d * 0.5f;
+    av_cy = main_cy - 30.0f * u;
+
+    if (focus > 0.01f) {
+        xmb_draw_glow(cx, av_cy, av_r * 1.75f,
+                      XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
+                      0.22f * focus * node_op);
+        xmb_draw_glow(cx, av_cy, av_r * 2.40f,
+                      XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
+                      0.10f * focus * node_op);
+        users_ring(cx, av_cy, av_r + 10.0f * u * focus,
+                   1.2f * u, XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                   XMB_GLOW_CYAN_B, 0.35f * focus * node_op);
+        users_ring(cx, av_cy, av_r + 4.0f * u * focus,
+                   1.0f * u, XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
+                   0.50f * focus * node_op);
+    }
+
+    tr = ui_lerpf(XMB_SURF_HIGH_R, XMB_GLOW_CYAN_R, 0.22f);
+    tg = ui_lerpf(XMB_SURF_HIGH_G, XMB_GLOW_CYAN_G, 0.22f);
+    tb = ui_lerpf(XMB_SURF_HIGH_B, XMB_GLOW_CYAN_B, 0.22f);
+    fill_r = ui_lerpf(kind == 1 ? XMB_SURF_CONT_R : XMB_SURF_HIGH_R,
+                      tr, focus);
+    fill_g = ui_lerpf(kind == 1 ? XMB_SURF_CONT_G : XMB_SURF_HIGH_G,
+                      tg, focus);
+    fill_b = ui_lerpf(kind == 1 ? XMB_SURF_CONT_B : XMB_SURF_HIGH_B,
+                      tb, focus);
+    fill_a = ui_lerpf((kind == 1 ? 0.55f : 0.72f) * node_op,
+                      0.95f * node_op, focus);
+    users_fill_circle(cx, av_cy, av_r, fill_r, fill_g, fill_b, fill_a);
+
+    br = ui_lerpf(XMB_OUTLINE_VAR_R, XMB_FOCUS_R, focus);
+    bg_c = ui_lerpf(XMB_OUTLINE_VAR_G, XMB_FOCUS_G, focus);
+    bb = ui_lerpf(XMB_OUTLINE_VAR_B, XMB_FOCUS_B, focus);
+    ba = ui_lerpf(0.80f * node_op, 1.0f * node_op, focus);
+    bthick = ui_lerpf(1.0f, 2.2f, focus) * u;
+    if (bthick < 1.0f)
+        bthick = 1.0f;
+    if (kind == 2 && focus < 0.5f)
+        users_draw_dashed_ring(cx, av_cy, av_r - bthick * 0.5f,
+                               bthick, br, bg_c, bb, ba);
+    else
+        users_ring(cx, av_cy, av_r - bthick * 0.5f, bthick,
+                   br, bg_c, bb, ba);
+
+    icr = ui_lerpf(XMB_ON_SURF_VAR_R, XMB_FOCUS_R, focus);
+    icg = ui_lerpf(XMB_ON_SURF_VAR_G, XMB_FOCUS_G, focus);
+    icb = ui_lerpf(XMB_ON_SURF_VAR_B, XMB_FOCUS_B, focus);
+    ica = node_op;
+    if (kind == 2) {
+        float size = ui_lerpf(22.0f, 30.0f, focus) * u;
+        float thick = ui_lerpf(2.0f, 2.6f, focus) * u;
+
+        users_draw_plus(cx, av_cy, size, thick, icr, icg, icb, ica);
+    } else if (kind == 1) {
+        float size = ui_lerpf(26.0f, 34.0f, focus) * u;
+
+        users_draw_person(cx, av_cy, size, icr, icg, icb, ica);
+    } else if (idx == s->users.cursor) {
+        float size = 34.0f * u;
+
+        shell_icons_draw_icon(s, SHELL_ICON_GAMES,
+                              cx - size * 0.5f,
+                              av_cy - size * 0.5f,
+                              size, XMB_FOCUS_R, XMB_FOCUS_G,
+                              XMB_FOCUS_B, node_op);
+    } else {
+        char initials[4];
+        float iscale = xmb_font_scale(av_design * 0.34f, u);
+        float ipx = (float)render_font_size(iscale);
+        float iw;
+
+        users_card_initials(label, initials, sizeof(initials));
+        iw = render_text_width_face(RENDER_FONT_DISPLAY, initials, iscale);
+        render_draw_text_face(RENDER_FONT_DISPLAY, initials,
+                              cx - iw * 0.5f,
+                              av_cy - ipx * 0.52f, iscale,
+                              XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
+                              node_op);
+    }
+
+    label_design = ui_lerpf(12.5f, 21.0f, focus);
+    label_scale = xmb_font_scale(label_design, u);
+    label_px = (float)render_font_size(label_scale);
+    name_y = av_cy + av_r + 12.0f * u;
+    lr = ui_lerpf(kind == 0 ? XMB_ON_SURF_R : XMB_ON_SURF_VAR_R,
+                  XMB_ON_SURF_R, focus);
+    lg = ui_lerpf(kind == 0 ? XMB_ON_SURF_G : XMB_ON_SURF_VAR_G,
+                  XMB_ON_SURF_G, focus);
+    lb = ui_lerpf(kind == 0 ? XMB_ON_SURF_B : XMB_ON_SURF_VAR_B,
+                  XMB_ON_SURF_B, focus);
+    name_w = render_text_width_face(RENDER_FONT_DISPLAY_SEMIBOLD, label,
+                                    label_scale);
+    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, label,
+                          cx - name_w * 0.5f, name_y, label_scale,
+                          lr, lg, lb, node_op);
+
+    meta_a = users_smoothstep01((focus - 0.45f) / 0.45f) * node_op;
+    if (meta_a <= 0.01f)
+        return;
     {
-        float block_top = top + ch - pad - block_h;
-        float text_x = left + pad;
-        float text_w = inner_w;
-        float tw;
+        char meta[96];
+        float mscale = xmb_font_scale(11.0f, u);
+        float mpx = (float)render_font_size(mscale);
+        float tw, pw, ph = 22.0f * u;
 
-        av_design = XMB_AVATAR_UNSEL
-                  + (XMB_AVATAR_SEL - XMB_AVATAR_UNSEL) * f;
-        av_d = av_design * su;
-        av_r = av_d * 0.5f;
-        av_cx = cx;
-        av_cy = top + pad + (content_h - block_h) * 0.5f;
-
-        /* Avatar bloom and circle. */
-        if (f > 0.01f && opacity > 0.01f) {
-                xmb_draw_glow(av_cx, av_cy, av_r + 22.0f * su,
-                            XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
-                            XMB_GLOW_CYAN_B, 0.55f * f * opacity);
-            xmb_draw_glow(av_cx, av_cy, av_r + 38.0f * su,
-                            XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
-                            XMB_GLOW_CYAN_B, 0.30f * f * opacity);
-        }
-        {
-            float base_ar, base_ag, base_ab, base_aa;
-            if (kind == 2) {
-                base_ar = XMB_SURF_CONT_R;
-                base_ag = XMB_SURF_CONT_G;
-                base_ab = XMB_SURF_CONT_B;
-                base_aa = 0.80f;
-            } else {
-                base_ar = XMB_SURF_HIGH_R;
-                base_ag = XMB_SURF_HIGH_G;
-                base_ab = XMB_SURF_HIGH_B;
-                base_aa = 0.90f;
-            }
-            float tr = ui_lerpf(XMB_SURF_HIGH_R, XMB_GLOW_CYAN_R, 0.20f);
-            float tg = ui_lerpf(XMB_SURF_HIGH_G, XMB_GLOW_CYAN_G, 0.20f);
-            float tb = ui_lerpf(XMB_SURF_HIGH_B, XMB_GLOW_CYAN_B, 0.20f);
-            aur = ui_lerpf(base_ar, tr, f);
-            aug = ui_lerpf(base_ag, tg, f);
-            aub = ui_lerpf(base_ab, tb, f);
-            aua = ui_lerpf(base_aa * card_a, 1.0f, f);
-            users_fill_circle(av_cx, av_cy, av_r, aur, aug, aub, aua);
-        }
-        if (kind == 2) {
-            base_br = XMB_OUTLINE_R;
-            base_bg = XMB_OUTLINE_G;
-            base_bb = XMB_OUTLINE_B;
-            base_ba = 1.0f;
-        } else {
-            base_br = XMB_OUTLINE_VAR_R;
-            base_bg = XMB_OUTLINE_VAR_G;
-            base_bb = XMB_OUTLINE_VAR_B;
-            base_ba = 0.80f;
-        }
-        br = ui_lerpf(base_br, XMB_FOCUS_R, f);
-        bg_c = ui_lerpf(base_bg, XMB_FOCUS_G, f);
-        bb = ui_lerpf(base_bb, XMB_FOCUS_B, f);
-        ba = ui_lerpf(base_ba * card_a, 1.0f, f);
-        bthick = (kind == 2 ? ui_lerpf(1.0f, 2.0f, f) : 2.0f) * su;
-        if (bthick < 1.0f)
-            bthick = 1.0f;
-        if (kind == 2 && f < 0.5f)
-            users_draw_dashed_ring(av_cx, av_cy, av_r - bthick * 0.5f,
-                                   bthick, br, bg_c, bb, ba);
+        if (kind == 0)
+            users_last_active_text(s->users.users[idx - 1].last_active_at,
+                                   meta, sizeof(meta));
+        else if (kind == 1)
+            snprintf(meta, sizeof(meta), "Quick Play");
         else
-            users_ring(av_cx, av_cy, av_r - bthick * 0.5f, bthick,
-                       br, bg_c, bb, ba);
-
-        /* Avatar glyph. */
-        icr = ui_lerpf(XMB_ON_SURF_R, XMB_FOCUS_R, f);
-        icg = ui_lerpf(XMB_ON_SURF_G, XMB_FOCUS_G, f);
-        icb = ui_lerpf(XMB_ON_SURF_B, XMB_FOCUS_B, f);
-        ica = card_a;
-        if (kind == 2) {
-            float size = (24.0f + 12.0f * f) * su;
-            users_draw_plus(av_cx, av_cy, size, 2.2f * su,
-                            icr, icg, icb, ica);
-        } else if (kind == 1) {
-            float size = (28.0f + 12.0f * f) * su;
-            users_draw_person(av_cx, av_cy, size, icr, icg, icb, ica);
-        } else if (is_focus) {
-            float size = 52.0f * su;
-            shell_icons_draw_icon(s, SHELL_ICON_GAMES,
-                                  av_cx - size * 0.5f,
-                                  av_cy - size * 0.5f,
-                                  size,
-                                  XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B,
-                                  1.0f);
-        } else {
-            char initials[4];
-            float iscale = xmb_font_scale(30.0f, su);
-            float ipx = (float)render_font_size(iscale);
-            float iw;
-            users_card_initials(label, initials, sizeof(initials));
-            iw = render_text_width_face(RENDER_FONT_DISPLAY, initials,
-                                        iscale);
-            render_draw_text_face(RENDER_FONT_DISPLAY, initials,
-                                  av_cx - iw * 0.5f,
-                                  av_cy - ipx * 0.52f,
-                                  iscale, icr, icg, icb, ica);
-        }
-
-        /* Card labels. */
-        if (kind == 2) {
-            title = "Add User";
-            snprintf(subtitle, sizeof(subtitle), "New Profile");
-        } else if (kind == 1) {
-            title = "Guest";
-            snprintf(subtitle, sizeof(subtitle), "Quick Play");
-        } else {
-            title = label;
-            if (is_focus)
-                users_last_active_text(s->users.users[idx - 1].last_active_at,
-                                       subtitle, sizeof(subtitle));
-            else
-                snprintf(subtitle, sizeof(subtitle), "Local Account");
-        }
-
-        {
-            int tface = is_focus ? RENDER_FONT_DISPLAY
-                                 : RENDER_FONT_DISPLAY_SEMIBOLD;
-            float sr = ui_lerpf(XMB_ON_SURF_VAR_R, XMB_PRIMARY_R, f);
-            float sg = ui_lerpf(XMB_ON_SURF_VAR_G, XMB_PRIMARY_G, f);
-            float sb = ui_lerpf(XMB_ON_SURF_VAR_B, XMB_PRIMARY_B, f);
-
-            tw = render_text_width_face(tface, title, title_scale);
-            if (tw > text_w) {
-                render_draw_text_face_clipped(tface, title, text_x,
-                                              block_top, title_scale,
-                                              text_w, XMB_ON_SURF_R,
-                                              XMB_ON_SURF_G, XMB_ON_SURF_B,
-                                              card_a);
-            } else {
-                render_draw_text_face(tface, title,
-                                      cx - tw * 0.5f, block_top,
-                                      title_scale, XMB_ON_SURF_R,
-                                      XMB_ON_SURF_G, XMB_ON_SURF_B, card_a);
-            }
-            tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, subtitle,
-                                        sub_scale);
-            if (tw > text_w) {
-                render_draw_text_face_clipped(RENDER_FONT_BODY_MEDIUM,
-                                              subtitle, text_x,
-                                              block_top + title_px + gap_xs,
-                                              sub_scale, text_w,
-                                              sr, sg, sb, card_a);
-            } else {
-                render_draw_text_face(RENDER_FONT_BODY_MEDIUM, subtitle,
-                                      cx - tw * 0.5f,
-                                      block_top + title_px + gap_xs,
-                                      sub_scale, sr, sg, sb, card_a);
-            }
-        }
+            snprintf(meta, sizeof(meta), "New Profile");
+        tw = render_text_width_face(RENDER_FONT_MONO, meta, mscale);
+        pw = tw + 22.0f * u;
+        pill_y = name_y + label_px + 8.0f * u;
+        users_draw_pill(cx - pw * 0.5f, pill_y, pw, ph,
+                        XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
+                        XMB_GLASS_PILL_B, 0.80f * meta_a);
+        render_draw_rect_rounded_lines(cx - pw * 0.5f, pill_y, pw, ph,
+                                       ph * 0.5f, 1.0f * u,
+                                       XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                       XMB_PRIMARY_B, 0.45f * meta_a);
+        render_draw_text_face(RENDER_FONT_MONO, meta,
+                              cx - tw * 0.5f,
+                              pill_y + (ph - mpx) * 0.5f, mscale,
+                              XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
+                              meta_a);
     }
 }
 
@@ -1432,7 +1359,8 @@ users_draw_footer(struct playos_shell *s, float u)
     float safe_x = XMB_SAFE_X * u;
     float cy = h - XMB_SAFE_Y * u - XMB_HINT_CIRCLE * 0.5f * u;
     float gap = 32.0f * u;
-    const char *a_label = s->users.cursor == 0 ? "Create" : "Sign In";
+    const char *a_label = s->users.cursor == s->users.count + 1
+                        ? "Create" : "Sign In";
     float total = xmb_footer_measure_item(u, "A", a_label, 0) + gap
                 + xmb_footer_measure_item(u, "Y", "Options", 0) + gap
                 + xmb_footer_measure_item(u, "L1/R1", "Switch User", 1);
@@ -1482,9 +1410,7 @@ screen_users_draw(struct playos_shell *s)
     float h = (float)s->output_height;
     int total = s->users.count + 2;
     float u, safe_y, header_h, footer_h, header_bottom, footer_top;
-    float main_cy, gap_xs, gap_stage, h1_scale, p_scale, h1_px, p_px;
-    float welcome_h, row_h, stage_h, stage_top, row_cy;
-    float pitch, fade_zone;
+    float main_cy, pitch, fade_zone;
 
     if (w <= 0 || h <= 0)
         return;
@@ -1500,36 +1426,12 @@ screen_users_draw(struct playos_shell *s)
     footer_top = h - safe_y - footer_h;
     main_cy = (header_bottom + footer_top) * 0.5f;
 
-    h1_scale = xmb_font_scale(34.0f, u);
-    p_scale = xmb_font_scale(18.0f, u);
-    h1_px = (float)render_font_size(h1_scale);
-    p_px = (float)render_font_size(p_scale);
-    gap_xs = 4.0f * u;
-    welcome_h = h1_px + gap_xs + p_px;
-    gap_stage = 32.0f * u;
-    row_h = XMB_CARD_SEL_H * u;
-    stage_h = welcome_h + gap_stage + row_h;
-    stage_top = main_cy - stage_h * 0.5f;
-    row_cy = stage_top + welcome_h + gap_stage + row_h * 0.5f;
+    xmb_draw_glow(w * 0.5f, main_cy - 18.0f * u, 250.0f * u,
+                  XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
+                  0.12f);
 
-    {
-        const char *h1 = "Welcome Back to PlayOS";
-        const char *sub = "Who's using this handheld?";
-        float tw = render_text_width_face(RENDER_FONT_DISPLAY, h1,
-                                          h1_scale);
-        render_draw_text_face(RENDER_FONT_DISPLAY, h1,
-                              (w - tw) * 0.5f, stage_top, h1_scale,
-                              XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
-        tw = render_text_width_face(RENDER_FONT_BODY, sub, p_scale);
-        render_draw_text_face(RENDER_FONT_BODY, sub,
-                              (w - tw) * 0.5f,
-                              stage_top + h1_px + gap_xs, p_scale,
-                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
-                              XMB_ON_SURF_VAR_B, 1.0f);
-    }
-
-    pitch = XMB_CARD_PITCH * u;
-    fade_zone = 0.22f * w;
+    pitch = 176.0f * u;
+    fade_zone = 0.20f * w;
     {
         int ids[16];
         int n = 0;
@@ -1541,7 +1443,7 @@ screen_users_draw(struct playos_shell *s)
                 continue;
             ids[n++] = idx;
         }
-        /* Draw farthest cards first so the centred card stays on top. */
+        /* Draw farthest nodes first so the centred profile stays on top. */
         for (int i = 0; i < n; i++) {
             for (int j = i + 1; j < n; j++) {
                 float da = fabsf((float)ids[i] - s->users.pos);
@@ -1556,21 +1458,14 @@ screen_users_draw(struct playos_shell *s)
         for (int i = 0; i < n; i++) {
             int idx = ids[i];
             float d = (float)idx - s->users.pos;
-            float ad = fabsf(d);
-            float focus = users_clampf(1.0f - ad, 0.0f, 1.0f);
-            float depth = ad > 1.0f
-                        ? users_clampf(1.0f - 0.14f * (ad - 1.0f),
-                                       0.55f, 1.0f)
-                        : 1.0f;
-            float cx_card = w * 0.5f + d * pitch;
-            float fade_l = users_smoothstep01(cx_card / fade_zone);
-            float fade_r = users_smoothstep01((w - cx_card) / fade_zone);
+            float cx = w * 0.5f + d * pitch;
+            float fade_l = users_smoothstep01(cx / fade_zone);
+            float fade_r = users_smoothstep01((w - cx) / fade_zone);
             float opacity = fade_l * fade_r;
 
             if (opacity <= 0.01f)
                 continue;
-            users_draw_card(s, idx, cx_card, row_cy, u, focus,
-                            depth, opacity);
+            users_draw_strip_node(s, idx, cx, main_cy, u, opacity);
         }
     }
 

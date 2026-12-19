@@ -10,7 +10,7 @@ Stitch screen implementation; the memory-map recipe
 | Stitch label | Shell screen / debug | Module | PERF scene | State reset | Status |
 |---|---|---|---|---|---|
 | Boot Splash | overlay (normal boot; debug overrides skip) | `screen_splash.c` | n/a (overlay) | `shell_splash_state_reset` | implemented |
-| Login | `SCREEN_USERS` / `users` (alias `login`) | `screen_users.c` | `users` | `shell_users_state_reset` | implemented |
+| Login | `SCREEN_USERS` / `users` (alias `login`) | `screen_users.c` | `users` | `shell_users_state_reset` | implemented (Spotlight Strip) |
 | Home | `SCREEN_HOME` / `home` | `screen_home.c` | `home` | `shell_home_state_reset` | implemented |
 | Game Library | `SCREEN_LIBRARY` / `library` (alias `game-library`) | `screen_library_view.c` | `library` | `shell_library_view_state_reset` | implemented (placeholder provider) |
 | Game Detail | `SCREEN_GAME_DETAIL` / `detail` (`game_detail`) | `screen_game_detail.c` | `game_detail` | n/a | implemented, no dedicated Stitch design |
@@ -26,7 +26,7 @@ Stitch screen implementation; the memory-map recipe
 | Cloud & Remote | folded into `SCREEN_NETWORK` Cloud & Remote tab | `screen_network_view.c` | `network` | `shell_network_state_reset` | placeholder tab (no backend) |
 | Wi-Fi (standalone) | folded into `SCREEN_NETWORK` Wi-Fi tab | `screen_network_view.c` | `network` | `shell_network_state_reset` | mapped/merged (two-column parity) |
 | Downloads | folded into `SCREEN_NETWORK` Downloads tab | `screen_network_view.c` | `network` | `shell_network_state_reset` | placeholder tab (no queue backend) |
-| Login — Concentric Halo / Perspective Arc / Spotlight Strip | — | — | — | — | alternate concepts, not implemented |
+| Login — Concentric Halo / Perspective Arc | — | — | — | — | alternate concepts, not implemented |
 
 Unknown debug-screen names log `unknown debug screen override` and leave the initial screen
 unchanged; existing tab aliases remain supported.
@@ -148,9 +148,9 @@ screen_NAME_draw(struct playos_shell *s)
   placeholder tabs).
 - **Mapped/merged**: Media → `SCREEN_GALLERY` (screenshot gallery/albums; full Media design
   is future work); Wi-Fi, Downloads, Cloud & Remote → `SCREEN_NETWORK` tabs.
-- **Future only (no dead screens added)**: full Media library and the three alternate Login
-  concepts; Downloads/Cloud backends are pending. Add navigation and backends together in a
-  later sprint rather than creating non-navigable placeholders.
+- **Future only (no dead screens added)**: full Media library and the two remaining alternate
+  Login concepts; Downloads/Cloud backends are pending. Add navigation and backends together
+  in a later sprint rather than creating non-navigable placeholders.
 - **Shell-only utility screens** (no Stitch design): Game Detail, System & Power, About,
   Date & Time, Recovery, Installer; they remain in the classic panel family with shared
   tokens until dedicated Stitch designs exist.
