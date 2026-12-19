@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "media_bar.h"
-#include "media_bar_theme.h"
+#include "shell_theme.h"
 #include "ui_metrics.h"
 
 #include <math.h>
@@ -33,39 +32,87 @@ main(void)
     float r, g, b;
 
     /* Palettes + fallback. */
-    CHECK(media_bar_theme_apply("midnight") == 0, "apply midnight");
-    CHECK(strcmp(media_bar_theme_id(), "midnight") == 0, "id midnight");
-    CHECK(near(media_bar_theme_get()->bg_b, 0.31f), "midnight navy bg");
+    CHECK(shell_theme_apply("midnight") == 0, "apply midnight");
+    CHECK(strcmp(shell_theme_id(), "midnight") == 0, "id midnight");
+    CHECK(near(shell_theme_get()->bg_b, 0.31f), "midnight navy bg");
 
-    CHECK(media_bar_theme_apply("bogus") != 0, "unknown palette rejected");
-    CHECK(strcmp(media_bar_theme_id(), "midnight") == 0,
+    CHECK(shell_theme_apply("bogus") != 0, "unknown palette rejected");
+    CHECK(strcmp(shell_theme_id(), "midnight") == 0,
           "unknown palette leaves the active one");
 
-    CHECK(media_bar_theme_apply("high-contrast") == 0, "apply contrast");
-    CHECK(near(media_bar_theme_get()->bg_r, 0.0f), "contrast black bg");
+    CHECK(shell_theme_apply("high-contrast") == 0, "apply contrast");
+    CHECK(near(shell_theme_get()->bg_r, 0.0f), "contrast black bg");
 
     /* Accents. */
-    CHECK(media_bar_theme_apply("blue") == 0, "back to blue");
-    CHECK(media_bar_accent_apply("auto") == 0, "accent auto");
+    CHECK(shell_theme_apply("blue") == 0, "back to blue");
+    CHECK(shell_accent_apply("auto") == 0, "accent auto");
 
-    media_bar_accent_rgb(MEDIA_BAR_GAMES, &r, &g, &b);
+    shell_accent_rgb(SHELL_THEME_SLOT_GAMES, &r, &g, &b);
     CHECK(near(r, 0.24f) && near(g, 0.62f) && near(b, 0.95f),
           "auto games accent");
-    media_bar_accent_rgb(MEDIA_BAR_SETTINGS, &r, &g, &b);
+    shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &r, &g, &b);
     CHECK(near(r, 0.65f) && near(g, 0.45f) && near(b, 0.95f),
           "auto settings accent");
 
-    CHECK(media_bar_accent_apply("teal") == 0, "fixed teal");
-    media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &r, &g, &b);
+    CHECK(shell_accent_apply("teal") == 0, "fixed teal");
+    shell_accent_rgb(SHELL_THEME_SLOT_SYSTEM, &r, &g, &b);
     CHECK(near(r, 0.20f) && near(g, 0.75f) && near(b, 0.65f),
           "fixed accent is category-independent");
-    CHECK(media_bar_accent_apply("bogus") != 0, "unknown accent rejected");
+    CHECK(shell_accent_apply("bogus") != 0, "unknown accent rejected");
 
     /* High-contrast lifts the accent. */
-    media_bar_theme_apply("high-contrast");
-    media_bar_accent_apply("auto");
-    media_bar_accent_rgb(MEDIA_BAR_GAMES, &r, &g, &b);
+    shell_theme_apply("high-contrast");
+    shell_accent_apply("auto");
+    shell_accent_rgb(SHELL_THEME_SLOT_GAMES, &r, &g, &b);
     CHECK(r > 0.50f, "contrast accent lifted");
+
+    /* Ordered palette/accent descriptors (S72): single source for Settings. */
+    CHECK(shell_palette_count() == 5, "five palettes");
+    CHECK(shell_palette_at(-1) == NULL && shell_palette_at(5) == NULL,
+          "palette bounds checked");
+    CHECK(strcmp(shell_palette_at(0)->id, "blue") == 0 &&
+          strcmp(shell_palette_at(0)->label, "Blue") == 0 &&
+          strcmp(shell_palette_at(2)->id, "high-contrast") == 0 &&
+          strcmp(shell_palette_at(2)->label, "Contrast") == 0 &&
+          strcmp(shell_palette_at(4)->id, "midnight") == 0,
+          "palette order/labels");
+    for (int i = 0; i < shell_palette_count(); i++) {
+        const struct shell_palette_desc *d = shell_palette_at(i);
+        CHECK(d != NULL, "palette desc present");
+        if (!d)
+            continue;
+        CHECK(shell_theme_apply(d->id) == 0, "apply palette by descriptor");
+        CHECK(shell_palette_index() == i, "palette index tracks apply");
+        CHECK(shell_theme_get() == &d->colors, "get returns descriptor colors");
+        CHECK(strcmp(shell_theme_id(), d->id) == 0, "theme id matches");
+    }
+    CHECK(shell_theme_apply("blue") == 0 && shell_palette_index() == 0,
+          "reset blue palette");
+
+    CHECK(shell_accent_count() == 5, "five accents");
+    CHECK(shell_accent_at(-1) == NULL && shell_accent_at(5) == NULL,
+          "accent bounds checked");
+    CHECK(strcmp(shell_accent_at(0)->id, "auto") == 0 &&
+          shell_accent_at(0)->is_auto &&
+          strcmp(shell_accent_at(1)->label, "Blue") == 0 &&
+          strcmp(shell_accent_at(4)->id, "violet") == 0,
+          "accent order/labels/auto flag");
+    for (int i = 0; i < shell_accent_count(); i++) {
+        const struct shell_accent_desc *a = shell_accent_at(i);
+        CHECK(a != NULL, "accent desc present");
+        if (!a)
+            continue;
+        CHECK(shell_accent_apply(a->id) == 0, "apply accent by descriptor");
+        CHECK(shell_accent_index() == i, "accent index tracks apply");
+        CHECK(strcmp(shell_accent_id(), a->id) == 0, "accent id matches");
+        if (!a->is_auto) {
+            shell_accent_rgb(SHELL_THEME_SLOT_GAMES, &r, &g, &b);
+            CHECK(near(r, a->r) && near(g, a->g) && near(b, a->b),
+                  "fixed accent matches descriptor");
+        }
+    }
+    CHECK(shell_accent_apply("auto") == 0 && shell_accent_index() == 0,
+          "reset auto accent");
 
     /* Font size snapping (S60 Inter metrics: {16,20,24,28,32,40,48,64,96}). */
     CHECK(render_font_size(7.65f) == 48, "title 53.55 -> 48");

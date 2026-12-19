@@ -99,7 +99,7 @@ static int is_gamepad_device(int fd)
  * rotated: physical X reports BTN_NORTH and physical Y reports BTN_WEST.
  * A and B are standard. Swap NORTH<->WEST only for that device so external
  * Xbox pads on other ports keep the standard mapping. When a
- * SDL_GameControllerDB entry matches (g_db_from), the entry already encodes
+ * SDL_GameControllerDB entry matches (s->input.db_from), the entry already encodes
  * the correct X/Y and the swap is disabled. Env override:
  * PLAYOS_ROG_ALLY_FACE_SWAP=1 forces the swap, =0 forces it off. */
 static int shell_input_rog_ally_face_swap(const char *name, const char *phys)
@@ -117,9 +117,6 @@ static int shell_input_rog_ally_face_swap(const char *name, const char *phys)
 
 /* Per-device remap resolved from the SDL_GameControllerDB (Sprint 13.6).
  * The shell's trusted evdev path uses the same database as the game path. */
-static struct playos_db_remap g_db_remap;
-static int g_db_from = 0;
-
 static const playos_button_mask_t DB_BUTTON_MASKS[PLAYOS_DB_BTN_COUNT] = {
     PLAYOS_BUTTON_SOUTH,   /* A */
     PLAYOS_BUTTON_EAST,    /* B */
@@ -136,8 +133,8 @@ static const playos_button_mask_t DB_BUTTON_MASKS[PLAYOS_DB_BTN_COUNT] = {
 static void shell_input_detect_face_swap(struct playos_shell *s)
 {
     s->gamepad_face_swap = 0;
-    g_db_from = 0;
-    playos_db_default_remap(&g_db_remap);
+    s->input.db_from = 0;
+    playos_db_default_remap(&s->input.db_remap);
     if (s->evdev_fd < 0)
         return;
 
@@ -166,8 +163,8 @@ static void shell_input_detect_face_swap(struct playos_shell *s)
     struct playos_db_evdev_tables tables;
     if (playos_db_build_tables(s->evdev_fd, &tables) == 0 &&
         playos_db_resolve(&tables, id.bustype, id.vendor, id.product,
-                          id.version, &g_db_remap) == 0) {
-        g_db_from = 1;
+                          id.version, &s->input.db_remap) == 0) {
+        s->input.db_from = 1;
         PLAYOS_LOG_I("input", "gamepad DB entry matched (name='%s' "
                      "bustype=%04x vendor=%04x product=%04x)",
                      name, id.bustype, id.vendor, id.product);
@@ -264,6 +261,8 @@ static int find_gamepad_device(void)
                 strstr(name, "Wireless Controller")) {
                 PLAYOS_LOG_I("input", "found gamepad: '%s' (%s) fd=%d",
                              name, path, fd);
+                if (best_fd >= 0)
+                    close(best_fd);
                 closedir(dir);
                 return fd;
             }
@@ -631,8 +630,8 @@ shell_input_read_trigger_calibration(struct playos_shell *s)
 
     struct input_absinfo absinfo;
 
-    if (g_db_remap.abs_left_trigger >= 0 &&
-        ioctl(s->evdev_fd, EVIOCGABS(g_db_remap.abs_left_trigger),
+    if (s->input.db_remap.abs_left_trigger >= 0 &&
+        ioctl(s->evdev_fd, EVIOCGABS(s->input.db_remap.abs_left_trigger),
               &absinfo) == 0 &&
         absinfo.maximum > absinfo.minimum) {
         s->trigger_lt_min = absinfo.minimum;
@@ -640,8 +639,8 @@ shell_input_read_trigger_calibration(struct playos_shell *s)
         s->trigger_lt_calibrated = true;
     }
 
-    if (g_db_remap.abs_right_trigger >= 0 &&
-        ioctl(s->evdev_fd, EVIOCGABS(g_db_remap.abs_right_trigger),
+    if (s->input.db_remap.abs_right_trigger >= 0 &&
+        ioctl(s->evdev_fd, EVIOCGABS(s->input.db_remap.abs_right_trigger),
               &absinfo) == 0 &&
         absinfo.maximum > absinfo.minimum) {
         s->trigger_rt_min = absinfo.minimum;
@@ -675,10 +674,10 @@ shell_input_read_stick_calibration(struct playos_shell *s)
         { PLAYOS_AXIS_RIGHT_Y, "RY" },
     };
     const int abs_codes[] = {
-        g_db_remap.abs_left_x,
-        g_db_remap.abs_left_y,
-        g_db_remap.abs_right_x,
-        g_db_remap.abs_right_y,
+        s->input.db_remap.abs_left_x,
+        s->input.db_remap.abs_left_y,
+        s->input.db_remap.abs_right_x,
+        s->input.db_remap.abs_right_y,
     };
 
     for (size_t i = 0; i < sizeof(sticks) / sizeof(sticks[0]); i++) {
@@ -714,6 +713,7 @@ shell_input_read_stick_calibration(struct playos_shell *s)
 
 int shell_input_init(struct playos_shell *s)
 {
+    shell_input_state_reset(&s->input);
     shell_input_dump_proc_devices();
     shell_input_dump_capabilities();
 
@@ -828,27 +828,27 @@ static int shell_input_process_event(struct playos_shell *s,
 
         /* Standard buttons through the per-device DB remap. */
         for (size_t i = 0; i < PLAYOS_DB_BTN_COUNT; i++) {
-            if ((int)code == g_db_remap.buttons[i]) {
+            if ((int)code == s->input.db_remap.buttons[i]) {
                 input_apply_button(s, DB_BUTTON_MASKS[i], ev->value);
                 return 0;
             }
         }
 
         /* D-pad as buttons (pads without an ABS_HAT). */
-        if (g_db_remap.dpad_hat_x < 0) {
-            if ((int)code == g_db_remap.dpad_btn_up) {
+        if (s->input.db_remap.dpad_hat_x < 0) {
+            if ((int)code == s->input.db_remap.dpad_btn_up) {
                 input_apply_button(s, PLAYOS_BUTTON_DPAD_UP, ev->value);
                 return 0;
             }
-            if ((int)code == g_db_remap.dpad_btn_down) {
+            if ((int)code == s->input.db_remap.dpad_btn_down) {
                 input_apply_button(s, PLAYOS_BUTTON_DPAD_DOWN, ev->value);
                 return 0;
             }
-            if ((int)code == g_db_remap.dpad_btn_left) {
+            if ((int)code == s->input.db_remap.dpad_btn_left) {
                 input_apply_button(s, PLAYOS_BUTTON_DPAD_LEFT, ev->value);
                 return 0;
             }
-            if ((int)code == g_db_remap.dpad_btn_right) {
+            if ((int)code == s->input.db_remap.dpad_btn_right) {
                 input_apply_button(s, PLAYOS_BUTTON_DPAD_RIGHT, ev->value);
                 return 0;
             }
@@ -929,28 +929,42 @@ static int shell_input_process_event(struct playos_shell *s,
     }
 
     case EV_ABS:
-        /* Analog sticks are bidirectional axes. */
-        if (ev->code == g_db_remap.abs_left_x) {
-            s->controller.axes[PLAYOS_AXIS_LEFT_X] =
-                shell_input_normalize_stick(s, PLAYOS_AXIS_LEFT_X, ev->value);
-        } else if (ev->code == g_db_remap.abs_left_y) {
-            s->controller.axes[PLAYOS_AXIS_LEFT_Y] =
-                shell_input_normalize_stick(s, PLAYOS_AXIS_LEFT_Y, ev->value);
-        } else if (ev->code == g_db_remap.abs_right_x) {
-            s->controller.axes[PLAYOS_AXIS_RIGHT_X] =
-                shell_input_normalize_stick(s, PLAYOS_AXIS_RIGHT_X, ev->value);
-        } else if (ev->code == g_db_remap.abs_right_y) {
-            s->controller.axes[PLAYOS_AXIS_RIGHT_Y] =
-                shell_input_normalize_stick(s, PLAYOS_AXIS_RIGHT_Y, ev->value);
+        /* Analog sticks are bidirectional axes. Deflection past half-travel
+         * counts as UI activity (full-rate redraw while scrolling); values
+         * inside the resting deadzone do not. */
+        if (ev->code == s->input.db_remap.abs_left_x) {
+            float v = shell_input_normalize_stick(s, PLAYOS_AXIS_LEFT_X,
+                                                  ev->value);
+            s->controller.axes[PLAYOS_AXIS_LEFT_X] = v;
+            if (v > 0.5f || v < -0.5f)
+                s->last_input_activity = s->elapsed_time;
+        } else if (ev->code == s->input.db_remap.abs_left_y) {
+            float v = shell_input_normalize_stick(s, PLAYOS_AXIS_LEFT_Y,
+                                                  ev->value);
+            s->controller.axes[PLAYOS_AXIS_LEFT_Y] = v;
+            if (v > 0.5f || v < -0.5f)
+                s->last_input_activity = s->elapsed_time;
+        } else if (ev->code == s->input.db_remap.abs_right_x) {
+            float v = shell_input_normalize_stick(s, PLAYOS_AXIS_RIGHT_X,
+                                                  ev->value);
+            s->controller.axes[PLAYOS_AXIS_RIGHT_X] = v;
+            if (v > 0.5f || v < -0.5f)
+                s->last_input_activity = s->elapsed_time;
+        } else if (ev->code == s->input.db_remap.abs_right_y) {
+            float v = shell_input_normalize_stick(s, PLAYOS_AXIS_RIGHT_Y,
+                                                  ev->value);
+            s->controller.axes[PLAYOS_AXIS_RIGHT_Y] = v;
+            if (v > 0.5f || v < -0.5f)
+                s->last_input_activity = s->elapsed_time;
         }
         /* Analog triggers are pedals, not buttons. */
-        else if (ev->code == g_db_remap.abs_left_trigger) {
+        else if (ev->code == s->input.db_remap.abs_left_trigger) {
             s->controller.axes[PLAYOS_AXIS_LEFT_TRIGGER] =
                 shell_input_normalize_trigger(ev->value,
                                               s->trigger_lt_min,
                                               s->trigger_lt_max,
                                               s->trigger_lt_calibrated);
-        } else if (ev->code == g_db_remap.abs_right_trigger) {
+        } else if (ev->code == s->input.db_remap.abs_right_trigger) {
             s->controller.axes[PLAYOS_AXIS_RIGHT_TRIGGER] =
                 shell_input_normalize_trigger(ev->value,
                                               s->trigger_rt_min,
@@ -959,8 +973,8 @@ static int shell_input_process_event(struct playos_shell *s,
         }
         /* D-pad as ABS_HAT (xpad driver).
          * Mutually exclusive: LEFT clears RIGHT, UP clears DOWN. */
-        else if (g_db_remap.dpad_hat_x >= 0 &&
-                 ev->code == g_db_remap.dpad_hat_x) {
+        else if (s->input.db_remap.dpad_hat_x >= 0 &&
+                 ev->code == s->input.db_remap.dpad_hat_x) {
             playos_button_mask_t before = s->controller.buttons
                 & (PLAYOS_BUTTON_DPAD_LEFT | PLAYOS_BUTTON_DPAD_RIGHT);
             playos_button_mask_t after;
@@ -974,8 +988,8 @@ static int shell_input_process_event(struct playos_shell *s,
             after = s->controller.buttons
                 & (PLAYOS_BUTTON_DPAD_LEFT | PLAYOS_BUTTON_DPAD_RIGHT);
             s->buttons_pressed |= after & ~before;
-        } else if (g_db_remap.dpad_hat_x >= 0 &&
-                   ev->code == g_db_remap.dpad_hat_x + 1) {
+        } else if (s->input.db_remap.dpad_hat_x >= 0 &&
+                   ev->code == s->input.db_remap.dpad_hat_x + 1) {
             playos_button_mask_t before = s->controller.buttons
                 & (PLAYOS_BUTTON_DPAD_UP | PLAYOS_BUTTON_DPAD_DOWN);
             playos_button_mask_t after;
@@ -1007,7 +1021,7 @@ static void shell_input_drain_fd(struct playos_shell *s, int fd, const char *nam
     /* ROG Ally face-swap quirk applies to the gamepad node only, and only
      * when no SDL_GameControllerDB entry matched (the entry already encodes
      * the correct X/Y). */
-    int face_swap = (s->gamepad_face_swap && !g_db_from && name &&
+    int face_swap = (s->gamepad_face_swap && !s->input.db_from && name &&
                      strcmp(name, "gamepad") == 0);
 
     /* Raw-code diagnostics for the reserved nodes only. The ROG Ally's
@@ -1054,13 +1068,13 @@ static void shell_input_drain_fd(struct playos_shell *s, int fd, const char *nam
          * gamepad buttons (covers volume keys, reserved keys, sticks,
          * triggers). Ignoring release (value == 0) keeps quick taps visible
          * on screen instead of being overwritten by the release next frame. */
-        /* S14 P4: only *discrete* interactions hold the UI at full frame rate.
-         * Analog axes are deliberately excluded: the Ally's right stick rests
-         * with a +/-128 oscillation on ABS_RY (measured: ~65 events/s with
-         * nobody touching it), which otherwise pins the shell at 60 fps forever
-         * and defeats the idle throttle. Stick motion still drives the UI - it
-         * is just drawn at the idle rate (~8 fps), which is smooth enough for
-         * list scrolling and costs nothing when the stick is resting. */
+        /* Only real interactions hold the UI at full frame rate. Discrete
+         * buttons and D-pad always do. Analog sticks are handled in the EV_ABS
+         * branch below after deadzone normalization: the Ally's right stick
+         * drifts with a +/-128 oscillation on ABS_RY (~65 events/s at rest),
+         * which normalizes to 0 and must not pin the shell at 60 fps; a
+         * genuinely deflected stick does hold full rate so scrolling stays
+         * smooth while it is being pushed. */
         if (ev.type == EV_KEY ||
             (ev.type == EV_ABS &&
              (ev.code == ABS_HAT0X || ev.code == ABS_HAT0Y))) {

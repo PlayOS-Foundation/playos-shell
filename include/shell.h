@@ -12,15 +12,18 @@
 #include <time.h>
 
 #include "playos/playos_input.h"
-#include "media_bar.h"
 #include "library_view.h"
 #include "settings.h"
 #include "update_flow.h"
+#include "shell_screen_state.h"
 
 /* S14 P4 tunables */
 #define PLAYOS_INPUT_ACTIVE_S          0.6   /* keep full rate this long after input */
 #define PLAYOS_SCREEN_CHANGE_FULL_RATE_S 0.7 /* ... and after a screen change */
-#define PLAYOS_IDLE_FRAME_INTERVAL     0.12  /* idle ceiling: ~8 fps */
+/* Idle ceiling: 1 fps. The main loop blocks in poll() on input/event fds in
+ * between, so a button press wakes the shell immediately; the slow tick only
+ * keeps the clock/battery HUD fresh without waking the GPU at 8 fps. */
+#define PLAYOS_IDLE_FRAME_INTERVAL     1.0
 #include "playos/playos_power.h"
 #include "playos/playos_display.h"
 
@@ -40,6 +43,9 @@ enum playos_screen {
     SCREEN_RECOVERY,
     SCREEN_INSTALLER,     /* S14-T10: app-style install front-end */
     SCREEN_USERS,         /* S21: local user picker ("Who's using this console?") */
+    SCREEN_LIBRARY,       /* S69: OpenXMB Game Library */
+    SCREEN_NETWORK,       /* S71: OpenXMB Network */
+    SCREEN_SYSTEM,        /* S71: OpenXMB System & Power */
 };
 
 /* S33: persisted status-bar styles. */
@@ -50,7 +56,7 @@ enum shell_status_bar_mode {
     SHELL_STATUS_BAR_COUNT
 };
 
-/* Settings tab order, shared with the Media Bar router. */
+/* Settings tab order, shared with Home's Settings entry point. */
 enum playos_settings_tab {
     SHELL_TAB_DISPLAY = 0,
     SHELL_TAB_AUDIO,
@@ -78,12 +84,18 @@ struct playos_shell {
     /* ── Screens ── */
     enum playos_screen current_screen;
     enum playos_screen previous_screen;
+    /* S70: owned plain-C screen/input state (see shell_screen_state.h) */
+    struct shell_home_state         home;
+    struct shell_library_view_state library_view;
+    struct shell_users_state        users;
+    struct shell_gallery_state      gallery;
+    struct shell_about_state        about;
+    struct shell_time_state         time;
+    struct shell_input_state        input;
+    struct shell_network_state      network;
+    struct shell_system_view_state  system_view;
     bool               running;
     bool               configured;
-
-    /* ── Home menu cursor / Media Bar (Sprint 28) ── */
-    int    home_cursor;           /* legacy home cursor, unused by the rail */
-    struct media_bar_state media_bar;
 
     /* ── Local user profile (Sprint 21) ── */
     char   profile_id[33];        /* active signed-in profile id ("default", "uN", "guest") */
@@ -155,7 +167,6 @@ struct playos_shell {
     double          last_input_activity;   /* elapsed_time of the last real input event */
     double          last_draw_time;        /* elapsed_time of the last completed frame */
     double          screen_change_until;   /* full-rate window after a screen change */
-    int             prev_screen;           /* screen-change detection */
 
     double          frame_time;
     double          elapsed_time;
@@ -322,8 +333,8 @@ void shell_ui_sounds_set_enabled(struct playos_shell *s, bool enabled);
 
 /* ── Screen switching (defined in main.c) ───────────────────────────────
  * Sets previous/current screen and runs the target's screen_*_enter logic.
- * The Media Bar screens call this too, so the state machine and the enter-time
- * data loading (library scan, Wi-Fi scan, ...) stay in one place. */
+ * Every screen transition goes through this, so the state machine and the
+ * enter-time data loading (library scan, Wi-Fi scan, ...) stay in one place. */
 void shell_switch_screen(struct playos_shell *s, enum playos_screen screen);
 
 /* ── Screen functions (defined in screen_*.c) ────────────────────────── */
@@ -331,9 +342,24 @@ void shell_switch_screen(struct playos_shell *s, enum playos_screen screen);
 void screen_home_enter(struct playos_shell *s);
 void screen_home_update(struct playos_shell *s);
 void screen_home_draw(struct playos_shell *s);
-void screen_home_enter_legacy(struct playos_shell *s, int category);
 bool screen_home_busy(const struct playos_shell *s);
 bool screen_home_hud_owns(const struct playos_shell *s);
+
+void screen_library_view_set_filter(struct playos_shell *s, int filter);
+void screen_library_view_enter(struct playos_shell *s);
+void screen_library_view_update(struct playos_shell *s);
+void screen_library_view_draw(struct playos_shell *s);
+bool screen_library_view_hud_owns(const struct playos_shell *s);
+
+void screen_network_view_enter(struct playos_shell *s);
+void screen_network_view_update(struct playos_shell *s);
+void screen_network_view_draw(struct playos_shell *s);
+bool screen_network_view_hud_owns(const struct playos_shell *s);
+
+void screen_system_view_enter(struct playos_shell *s);
+void screen_system_view_update(struct playos_shell *s);
+void screen_system_view_draw(struct playos_shell *s);
+bool screen_system_view_hud_owns(const struct playos_shell *s);
 
 void screen_library_load(struct playos_shell *s, bool force);
 long screen_library_game_size(const char *id);
@@ -371,28 +397,18 @@ void screen_gallery_enter(struct playos_shell *s);
 void screen_gallery_update(struct playos_shell *s);
 void screen_gallery_draw(struct playos_shell *s);
 
-/* Wi-Fi panel, drawn inside Settings → Network (Sprint 16, T6). */
-void screen_network_enter(struct playos_shell *s);
-void screen_network_update(struct playos_shell *s);
-void screen_network_draw(struct playos_shell *s, float x, float *y,
-                         float label_scale, float value_scale);
-/* True while the passphrase keyboard is up: it is modal, so the settings
- * screen must not also act on the face buttons. */
-int  screen_network_keyboard_open(void);
-
 /* S14 P4: true when the visible settings tab must render at full rate
  * (the Live Input Test diagnostic). */
 bool screen_settings_wants_full_rate(const struct playos_shell *s);
 
-/* Settings logic helpers (defined in screen_settings.c), shared with the
- * Media Bar Settings view so the logic layer stays in one place. */
+/* Settings logic helpers (defined in screen_settings.c). */
 int  settings_adjust_brightness(struct playos_shell *s, int delta);
 bool settings_scan_update_bundle(struct playos_shell *s);
 bool settings_install_payload_present(struct playos_shell *s);
 
-/* ── Network logic layer (defined in screen_network.c, Sprint 18 T8) ─────
- * The Media Bar Network panel consumes the same scan/status/connect/OSK logic as
- * the raylib panel; only the presentation differs. */
+/* ── Network logic layer (defined in screen_network.c, S71) ─────────────
+ * State lives in s->network (shell_network_state); the OpenXMB Network view
+ * drives the scan/status/connect/OSK operations. */
 struct net_ap_view {
     char ssid[64];
     char security[16];
@@ -400,39 +416,37 @@ struct net_ap_view {
     int  saved;             /* S48: stored profile exists */
 };
 
-int  net_ap_count(void);
-void net_ap_get(int i, struct net_ap_view *out);
-int  net_current_saved(void);         /* S48: connected SSID has a stored key */
-void net_forget(const char *ssid);    /* S48: delete a stored profile */
-int  net_forget_pending(void);        /* S48: second press confirms */
-int  net_cursor(void);
-void net_cursor_set(int i);
-int  net_scanning(void);
-int  net_have_scanned(void);
-const char *net_state(void);          /* "connected" / "connecting" / "off" */
-const char *net_ssid(void);
-const char *net_ip(void);
-const char *net_lan_ip(void);
-const char *net_message(void);
-int  net_message_is_error(void);
-double net_message_age(void);
-int  net_kb_open(void);               /* system OSK is up and owns input */
-const char *net_pass_masked(void);    /* display mask + trailing cursor */
+void net_enter(struct playos_shell *s); /* cancel scan, reset state, scan */
+int  net_ap_count(struct playos_shell *s);
+void net_ap_get(struct playos_shell *s, int i, struct net_ap_view *out);
+int  net_current_saved(struct playos_shell *s);
+void net_forget(struct playos_shell *s, const char *ssid);
+int  net_forget_pending(struct playos_shell *s);
+int  net_scanning(struct playos_shell *s);
+int  net_have_scanned(struct playos_shell *s);
+const char *net_state(struct playos_shell *s);
+const char *net_ssid(struct playos_shell *s);
+const char *net_ip(struct playos_shell *s);
+const char *net_lan_ip(struct playos_shell *s);
+const char *net_message(struct playos_shell *s);
+int  net_message_is_error(const struct playos_shell *s);
+double net_message_age(const struct playos_shell *s);
+int  net_kb_open(struct playos_shell *s);
+const char *net_pass_masked(struct playos_shell *s);
 
-void net_tick(void);                  /* scan poll + status + rescan cadence */
-void net_select(int idx);             /* A: open -> connect, secured -> OSK */
-void net_rescan(void);                /* Y */
-void net_disconnect(void);            /* X */
-void net_pass_poll(void);             /* drain OSK text events (every frame) */
-void net_link_tick(void);             /* link-only refresh (no scan), 5 s cadence */
+void net_tick(struct playos_shell *s);
+void net_select(struct playos_shell *s, int idx);
+void net_rescan(struct playos_shell *s);
+void net_disconnect(struct playos_shell *s);
+void net_pass_poll(struct playos_shell *s);
+void net_link_tick(struct playos_shell *s);
 
 /* S14-T6: recovery menu shown when launched with PLAYOS_RECOVERY=1. */
 void screen_recovery_enter(struct playos_shell *s);
 void screen_recovery_update(struct playos_shell *s);
 void screen_recovery_draw(struct playos_shell *s);
 
-/* Recovery logic helpers (defined in screen_recovery.c), shared with the
- * Media Bar recovery view. */
+/* Recovery logic helpers (defined in screen_recovery.c). */
 void recovery_log_load(struct playos_shell *s);
 int  recovery_log_tail(struct playos_shell *s, char *out, size_t out_sz);
 void recovery_rollback(struct playos_shell *s);
@@ -463,11 +477,19 @@ shell_profile_subdir(const struct playos_shell *s, const char *sub,
     return (n > 0 && (size_t)n < outsz) ? 0 : -1;
 }
 
-/* Installer hold-to-confirm action, shared with the Media Bar installer view. */
+/* Installer hold-to-confirm action. */
 void installer_confirm_start(struct playos_shell *s);
 
-/* System category actions and confirm overlays (Sprint 29). */
+/* System category actions, labels/values and confirm overlays (Sprint 29/S71). */
+int  screen_system_item_count(void);
+const char *screen_system_item_label(int item);
+void screen_system_item_value(const struct playos_shell *s, int item,
+                              char *out, size_t outsz);
 void screen_system_activate(struct playos_shell *s, int item);
+int  screen_power_item_count(void);
+const char *screen_power_item_label(int item);
+void screen_power_item_value(const struct playos_shell *s, int item,
+                             char *out, size_t outsz);
 void screen_power_activate(struct playos_shell *s, int item);
 void screen_system_update_modal(struct playos_shell *s);
 void screen_system_draw_modal(struct playos_shell *s);
@@ -508,6 +530,7 @@ int  shell_input_button_held(const struct playos_shell *s,
 /* ── Raylib PlayOS backend accessor (defined in rcore_playos.c) ──────── */
 
 struct playos_manager_v1 *platform_get_playos_manager(void);
+void platform_playos_set_frame_pacing(int enabled, double target_fps);
 
 /* ── Render utilities (defined in render_util.c) ─────────────────────── */
 

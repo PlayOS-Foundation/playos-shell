@@ -10,8 +10,7 @@
  */
 
 #include "shell.h"
-#include "media_bar.h"
-#include "media_bar_theme.h"
+#include "shell_theme.h"
 #include "icon_registry.h"
 #include "shell_icons.h"
 #include "raylib.h"
@@ -270,13 +269,13 @@ shell_icons_draw_icon(struct playos_shell *s, int icon_id,
     shell_icons_procedural(icon_id, x, y, size, r, g, b, alpha);
 }
 
-/* Legacy entry point kept so existing Media Bar call sites resolve through
- * the new registry and its procedural fallback. */
+/* Category-slot icon helper: resolves through the registry and procedural
+ * fallback, tinting with the active theme focus colour. */
 void
-media_bar_category_icon(int category, float x, float y, float size,
+shell_icons_draw_category_icon(int category, float x, float y, float size,
                         float alpha)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     int icon = icon_registry_category_for_icon(category);
     if (icon < 0)
         icon = SHELL_ICON_GAMES;

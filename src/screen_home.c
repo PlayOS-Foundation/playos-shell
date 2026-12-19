@@ -3,19 +3,20 @@
  *
  * Horizontal game cover-tile launcher with hero details and quick-launch
  * subcards over the PS5 wave/particle background. Real library data only;
- * classic Media Bar is kept behind the Network pill for System/Power access.
+ * top-nav Network opens SCREEN_NETWORK and Y Options opens SCREEN_SYSTEM.
  *
  * SPDX-License-Identifier: MIT
  */
 
 #include "shell.h"
-#include "media_bar.h"
-#include "login_design.h"
+#include "shell_tokens.h"
+#include "xmb_ui.h"
+#include "home_model.h"
+#include "library_model.h"
 #include "shell_hud.h"
 #include "shell_icons.h"
 #include "icon_registry.h"
 #include "hud_model.h"
-#include "ui_tokens.h"
 #include "playos/playos_system.h"
 #include "playos/playos_logging.h"
 #include "raylib.h"
@@ -25,35 +26,17 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <sys/statvfs.h>
 
 #ifdef PLAYOS_TRUSTED_IPC
 #include "playos-runtime/trusted_control.h"
 #endif
 
-#define HOME_TILE_UNSEL   160.0f
-#define HOME_TILE_SEL     192.0f
-#define HOME_TILE_GAP     24.0f
+#define HOME_TILE_UNSEL   144.0f
+#define HOME_TILE_SEL     176.0f
+#define HOME_TILE_GAP     16.0f
 #define HOME_SUBCARD_MAXW 768.0f
 #define HOME_SUBCARD_GAP  16.0f
-
-static struct {
-    int    list[64];
-    int    count;
-    int    tile;          /* index in list */
-    float  tile_pos;      /* eased continuous tile index */
-    float  scroll;        /* eased row scroll */
-    float  scroll_target;
-    int    focus;         /* 0 = tiles, 1 = subcards, 2 = top nav */
-    int    sub;           /* 0 Launch, 1 Favorite, 2 Performance */
-    int    nav;           /* 0 Games, 1 Media, 2 Network, 3 Settings */
-    int    legacy;        /* 1 = classic Media Bar view (Network/System) */
-    long   play_seconds;
-    long   last_epoch;
-    int    meta_game;
-    Texture2D glow_tex;
-    bool   glow_done;
-    bool   initialized;
-} g;
 
 static float
 home_clampf(float v, float lo, float hi)
@@ -63,95 +46,92 @@ home_clampf(float v, float lo, float hi)
     return v;
 }
 
-static void
-home_glow_ensure(void)
-{
-    if (g.glow_done)
-        return;
-    g.glow_done = true;
-    {
-        Image img = GenImageGradientRadial(256, 256, 0.0f, WHITE, BLANK);
-        g.glow_tex = LoadTextureFromImage(img);
-        UnloadImage(img);
-    }
-}
-
-static void
-home_draw_glow_ellipse(float cx, float cy, float rx, float ry,
-                       float r, float g_out, float b, float a)
-{
-    if (g.glow_tex.id == 0 || rx <= 0.0f || ry <= 0.0f)
-        return;
-    DrawTexturePro(g.glow_tex,
-                   (Rectangle){ 0.0f, 0.0f, (float)g.glow_tex.width,
-                                (float)g.glow_tex.height },
-                   (Rectangle){ cx - rx, cy - ry, rx * 2.0f, ry * 2.0f },
-                   (Vector2){ 0.0f, 0.0f }, 0.0f,
-                   (Color){ (unsigned char)(r * 255.0f),
-                            (unsigned char)(g_out * 255.0f),
-                            (unsigned char)(b * 255.0f),
-                            (unsigned char)(home_clampf(a, 0.0f, 1.0f)
-                                            * 255.0f) });
-}
-
-static void
-home_draw_glow(float cx, float cy, float radius, float r, float g_out,
-               float b, float a)
-{
-    home_draw_glow_ellipse(cx, cy, radius, radius, r, g_out, b, a);
-}
-
 /* ── Data helpers ─────────────────────────────────────────────────────── */
+
+static int
+home_item_count(const struct playos_shell *s)
+{
+    return home_model_tile_count(s->home.count);
+}
+
+static int
+home_item_kind(const struct shell_home_state *st, int idx)
+{
+    return home_model_tile_kind(st->count, idx);
+}
+
+static int
+home_item_game(const struct playos_shell *s, int idx)
+{
+    (void)s;
+    return home_model_tile_game(s->home.list, s->home.count, idx);
+}
 
 static void
 home_rebuild_list(struct playos_shell *s, int keep_id)
 {
     char want[128] = {0};
+    int prev_kind = home_item_kind(&s->home, s->home.tile);
+    int was_store = (s->home.tile == 0);
+    int was_lib = (s->home.count > 0 && s->home.tile == s->home.count + 1);
+    int order[64];
+    int order_count = 0;
+    struct home_recent_input in;
 
-    if (keep_id && g.tile >= 0 && g.tile < g.count) {
-        int gi = g.list[g.tile];
+    if (keep_id && prev_kind == 1) {
+        int gi = home_item_game(s, s->home.tile);
         if (gi >= 0 && gi < s->game_count)
             snprintf(want, sizeof(want), "%s", s->game_ids[gi]);
     }
-    g.count = 0;
-    for (int i = 0; i < s->library.count && g.count < 64; i++) {
+    for (int i = 0; i < s->library.count && order_count < 64; i++) {
         if (s->library.rows[i].group != LIB_GROUP_ALL)
             continue;
         if (s->library.rows[i].game < 0)
             continue;
-        g.list[g.count++] = s->library.rows[i].game;
+        order[order_count++] = s->library.rows[i].game;
     }
-    if (g.count == 0 && s->game_count > 0 && !s->library.filter[0]) {
-        for (int i = 0; i < s->game_count && i < 64; i++)
-            g.list[g.count++] = i;
+    if (order_count == 0 && s->game_count > 0 && !s->library.filter[0]) {
+        for (int i = 0; i < s->game_count && order_count < 64; i++)
+            order[order_count++] = i;
     }
-    if (g.count == 0) {
-        g.tile = 0;
-        g.tile_pos = 0.0f;
+    memset(&in, 0, sizeof(in));
+    in.order = order;
+    in.order_count = order_count;
+    in.last_epochs = s->game_last_epochs;
+    in.filter_active = s->library.filter[0] != '\0';
+    s->home.count = home_model_recent(&in, s->home.list, 64);
+
+    if (!keep_id) {
+        s->home.tile = s->home.count > 0 ? 1 : 0;
+        s->home.tile_pos = (float)s->home.tile;
         return;
     }
     if (want[0]) {
-        for (int i = 0; i < g.count; i++) {
-            if (s->game_ids[g.list[i]][0] &&
-                strcmp(s->game_ids[g.list[i]], want) == 0) {
-                g.tile = i;
+        for (int i = 0; i < s->home.count; i++) {
+            if (s->game_ids[s->home.list[i]][0] &&
+                strcmp(s->game_ids[s->home.list[i]], want) == 0) {
+                s->home.tile = i + 1;
                 return;
             }
         }
     }
-    if (g.tile < 0)
-        g.tile = 0;
-    if (g.tile >= g.count)
-        g.tile = g.count - 1;
+    if (was_store) {
+        s->home.tile = 0;
+    } else if (was_lib) {
+        s->home.tile = s->home.count + 1;
+    } else {
+        s->home.tile = s->home.count > 0 ? 1 : 0;
+    }
+    if (s->home.tile < 0)
+        s->home.tile = 0;
+    if (s->home.tile > s->home.count + 1)
+        s->home.tile = s->home.count + 1;
 }
 
 static int
 home_selected_game(struct playos_shell *s)
 {
-    if (g.count <= 0 || g.tile < 0 || g.tile >= g.count)
-        return -1;
-    (void)s;
-    return g.list[g.tile];
+    return home_item_game(s, s->home.tile);
 }
 
 static void
@@ -209,14 +189,14 @@ home_upper(char *text)
 static void
 home_update_meta(struct playos_shell *s, int gi)
 {
-    if (gi == g.meta_game)
+    if (gi == s->home.meta_game)
         return;
-    g.meta_game = gi;
-    g.play_seconds = 0;
-    g.last_epoch = 0;
+    s->home.meta_game = gi;
+    s->home.play_seconds = 0;
+    s->home.last_epoch = 0;
     if (gi >= 0 && gi < s->game_count)
-        shell_playtime_get(s->game_ids[gi], &g.play_seconds,
-                           &g.last_epoch);
+        shell_playtime_get(s->game_ids[gi], &s->home.play_seconds,
+                           &s->home.last_epoch);
 }
 
 static void
@@ -226,10 +206,21 @@ home_build_meta(struct playos_shell *s, int gi, char *out, size_t outsz)
     char lastbuf[64];
     const char *ver = (gi >= 0) ? s->game_versions[gi] : "";
 
+    if (gi < 0) {
+        if (home_item_kind(&s->home, s->home.tile) == 0)
+            snprintf(out, outsz,
+                     "Featured Deals, Demos & Handheld Verified Games");
+        else
+            snprintf(out, outsz,
+                     "%d Games Installed • All Launchers & Systems",
+                     s->game_count);
+        home_upper(out);
+        return;
+    }
     home_update_meta(s, gi);
-    if (g.last_epoch > 0) {
-        home_duration_text(g.play_seconds, dur, sizeof(dur));
-        home_last_played_text(g.last_epoch, lastbuf, sizeof(lastbuf));
+    if (s->home.last_epoch > 0) {
+        home_duration_text(s->home.play_seconds, dur, sizeof(dur));
+        home_last_played_text(s->home.last_epoch, lastbuf, sizeof(lastbuf));
         snprintf(out, outsz, "PlayOS • v%s • %s played • Last played %s",
                  ver, dur, lastbuf);
     } else {
@@ -266,13 +257,25 @@ home_launch_selected(struct playos_shell *s)
 static void
 home_activate_sub(struct playos_shell *s)
 {
-    int gi = home_selected_game(s);
+    int kind = home_item_kind(&s->home, s->home.tile);
+    int gi;
 
+    if (kind == 0) {
+        shell_toast_push(s, s->home.sub == 0 ? "PlayOS Store coming soon"
+                                        : "Store catalog placeholder", 3.0);
+        return;
+    }
+    if (kind == 2) {
+        screen_library_view_set_filter(s, s->home.sub == 0 ? 0 : (s->home.sub == 1 ? 1 : 2));
+        shell_switch_screen(s, SCREEN_LIBRARY);
+        return;
+    }
+    gi = home_selected_game(s);
     if (gi < 0)
         return;
-    if (g.sub == 0) {
+    if (s->home.sub == 0) {
         home_launch_selected(s);
-    } else if (g.sub == 1) {
+    } else if (s->home.sub == 1) {
         library_favorite_toggle(s, gi);
     } else {
         s->settings_pending_tab = SHELL_TAB_POWER;
@@ -295,22 +298,22 @@ home_update_scroll(struct playos_shell *s)
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     float u = h / 720.0f;
-    float safe_x = LD_SAFE_X * u;
+    float safe_x = XMB_SAFE_X * u;
     float gap = HOME_TILE_GAP * u;
     float x = 0.0f;
     float sel_left = 0.0f, sel_right = 0.0f;
     float target;
 
-    for (int i = 0; i < g.count; i++) {
-        float tw = home_tile_base(i, g.tile_pos, u);
-        if (i == g.tile) {
+    for (int i = 0; i < home_item_count(s); i++) {
+        float tw = home_tile_base(i, s->home.tile_pos, u);
+        if (i == s->home.tile) {
             sel_left = x;
             sel_right = x + tw;
         }
         x += tw + gap;
     }
-    if (g.count <= 0) {
-        g.scroll_target = 0.0f;
+    if (s->home.count <= 0) {
+        s->home.scroll_target = 0.0f;
         return;
     }
     {
@@ -324,86 +327,11 @@ home_update_scroll(struct playos_shell *s)
         if (target < 0.0f)
             target = 0.0f;
     }
-    g.scroll_target = target;
+    s->home.scroll_target = target;
     if (s->reduce_motion) {
-        g.scroll = target;
-        g.tile_pos = (float)g.tile;
+        s->home.scroll = target;
+        s->home.tile_pos = (float)s->home.tile;
     }
-}
-
-/* ── Background ───────────────────────────────────────────────────────── */
-
-static void
-home_draw_waves(struct playos_shell *s, float u)
-{
-    float w = (float)s->output_width;
-    float h = (float)s->output_height;
-    float design_w = w / u;
-    float base = h * 0.54f;
-    float time = (float)s->bg_anim_time * 0.48f;
-
-    for (int i = 0; i < 12; i++) {
-        float amp = (62.0f + (float)i * 4.0f) * u;
-        float phase = time + (float)i * 0.20f;
-        float offset = base + ((float)i - 6.0f) * 12.0f * u;
-        float alpha = 0.08f + (float)(i % 3) * 0.045f;
-        float lw = (i == 5 ? 2.2f : 1.3f) * u;
-        float px = 0.0f, py = 0.0f;
-        const int segs = 140;
-
-        for (int k = 0; k <= segs; k++) {
-            float xd = design_w * (float)k / (float)segs;
-            float y = offset
-                    + sinf(xd * 0.0031f + phase) * amp
-                    + cosf(xd * 0.0031f * 0.5f - phase * 0.7f)
-                      * amp * 0.45f;
-            float xs = xd * u;
-            if (k > 0)
-                render_draw_line(px, py, xs, y, lw,
-                                 LD_GLOW_CYAN_R, LD_GLOW_CYAN_G,
-                                 LD_GLOW_CYAN_B, alpha);
-            px = xs;
-            py = y;
-        }
-    }
-    {
-        float at = (float)s->bg_anim_time;
-        for (int i = 0; i < 28; i++) {
-            float pr = ((float)(i % 3)) * 0.7f + 0.8f;
-            float pa = 0.12f + (float)(i % 4) * 0.06f;
-            float vx = 0.15f + (float)(i % 3) * 0.08f;
-            float pxx = fmodf((float)((i * 97) % 1280) + at * 60.0f * vx,
-                              1280.0f);
-            float pyy = (float)((i * 53) % 720);
-            render_draw_circle(pxx * u, pyy * u, pr * u,
-                               LD_PRIMARY_R, LD_PRIMARY_G, LD_PRIMARY_B,
-                               pa);
-        }
-    }
-}
-
-static void
-home_draw_background(struct playos_shell *s, float u)
-{
-    float w = (float)s->output_width;
-    float h = (float)s->output_height;
-
-    render_draw_rect_gradient_v(0.0f, 0.0f, w, h * 0.5f,
-                                LD_BG_DEEP_R, LD_BG_DEEP_G, LD_BG_DEEP_B,
-                                1.0f,
-                                LD_BG_MID_R, LD_BG_MID_G, LD_BG_MID_B, 1.0f);
-    render_draw_rect_gradient_v(0.0f, h * 0.5f, w, h * 0.5f,
-                                LD_BG_MID_R, LD_BG_MID_G, LD_BG_MID_B, 1.0f,
-                                LD_BG_DEEP_R, LD_BG_DEEP_G, LD_BG_DEEP_B,
-                                1.0f);
-    home_draw_waves(s, u);
-    home_glow_ensure();
-    home_draw_glow_ellipse(w * 0.5f, h * 0.5f, 410.0f * u, 220.0f * u,
-                           LD_GLOW_CYAN_R, LD_GLOW_CYAN_G, LD_GLOW_CYAN_B,
-                           0.18f);
-    home_draw_glow_ellipse(w * 0.5f, h * 0.5f, 300.0f * u, 170.0f * u,
-                           LD_GLOW_CYAN_R, LD_GLOW_CYAN_G, LD_GLOW_CYAN_B,
-                           0.10f);
 }
 
 /* ── Drawing helpers ──────────────────────────────────────────────────── */
@@ -438,9 +366,40 @@ home_draw_play_circle(struct playos_shell *s, float cx, float cy, float size,
 }
 
 static void
-home_draw_tile(struct playos_shell *s, int gi, int idx, float cx, float cy,
-               float u, float focus, int first_tile_alpha)
+home_draw_apps_icon(float cx, float cy, float size,
+                    float r, float g_out, float b, float a)
 {
+    float gap = size * 0.14f;
+    float cell = (size - gap) * 0.5f;
+    float th = size * 0.10f;
+    for (int i = 0; i < 4; i++) {
+        float x = cx - size * 0.5f + (float)(i % 2) * (cell + gap);
+        float y = cy - size * 0.5f + (float)(i / 2) * (cell + gap);
+        render_draw_rect_rounded_lines(x, y, cell, cell, size * 0.08f,
+                                       th, r, g_out, b, a);
+    }
+}
+
+static void
+home_draw_store_icon(float cx, float cy, float size,
+                     float r, float g_out, float b, float a)
+{
+    float th = size * 0.09f;
+    render_draw_rect_rounded_lines(cx - size * 0.36f, cy - size * 0.36f,
+                                   size * 0.72f, size * 0.24f,
+                                   size * 0.07f, th, r, g_out, b, a);
+    render_draw_rect_lines(cx - size * 0.30f, cy - size * 0.14f,
+                           size * 0.60f, size * 0.48f, th, r, g_out, b, a);
+    render_draw_rect_lines(cx - size * 0.08f, cy + size * 0.10f,
+                           size * 0.16f, size * 0.24f, th, r, g_out, b, a);
+}
+
+static void
+home_draw_tile(struct playos_shell *s, int item_idx, float cx, float cy,
+               float u, float focus)
+{
+    int kind = home_item_kind(&s->home, item_idx);
+    int gi = home_item_game(s, item_idx);
     float f = home_clampf(focus, 0.0f, 1.0f);
     float base_sz = (HOME_TILE_UNSEL + (HOME_TILE_SEL - HOME_TILE_UNSEL)
                      * f) * u;
@@ -449,41 +408,39 @@ home_draw_tile(struct playos_shell *s, int gi, int idx, float cx, float cy,
     float sz = base_sz * cs;
     float left = cx - sz * 0.5f;
     float top = cy - sz * 0.5f;
-    float radius = LD_CARD_RADIUS * su;
+    float radius = XMB_CARD_RADIUS * su;
     float op_base = 0.80f;
     float card_a = (op_base + (1.0f - op_base) * f);
-    float fill_r = ui_lerpf(LD_SURF_CONT_R, LD_SURF_HIGH_R, f);
-    float fill_g = ui_lerpf(LD_SURF_CONT_G, LD_SURF_HIGH_G, f);
-    float fill_b = ui_lerpf(LD_SURF_CONT_B, LD_SURF_HIGH_B, f);
-    float br = ui_lerpf(LD_OUTLINE_VAR_R, LD_FOCUS_R, f);
-    float bg_c = ui_lerpf(LD_OUTLINE_VAR_G, LD_FOCUS_G, f);
-    float bb = ui_lerpf(LD_OUTLINE_VAR_B, LD_FOCUS_B, f);
+    float fill_r = ui_lerpf(XMB_SURF_CONT_R, XMB_SURF_HIGH_R, f);
+    float fill_g = ui_lerpf(XMB_SURF_CONT_G, XMB_SURF_HIGH_G, f);
+    float fill_b = ui_lerpf(XMB_SURF_CONT_B, XMB_SURF_HIGH_B, f);
+    float br = ui_lerpf(XMB_OUTLINE_VAR_R, XMB_FOCUS_R, f);
+    float bg_c = ui_lerpf(XMB_OUTLINE_VAR_G, XMB_FOCUS_G, f);
+    float bb = ui_lerpf(XMB_OUTLINE_VAR_B, XMB_FOCUS_B, f);
     float bt = (1.0f + f) * su;
 
-    (void)first_tile_alpha;
     if (f > 0.01f) {
-        home_glow_ensure();
-        home_draw_glow(cx, cy, sz * 0.78f,
-                       LD_GLOW_CYAN_R, LD_GLOW_CYAN_G, LD_GLOW_CYAN_B,
+        xmb_draw_glow(cx, cy, sz * 0.78f,
+                       XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
                        0.45f * f);
         for (int k = 1; k <= 6; k++) {
             float grow = 3.5f * su * f * (float)k;
             render_draw_rect_rounded(left - grow, top - grow,
                                      sz + 2.0f * grow, sz + 2.0f * grow,
                                      radius + grow,
-                                     LD_GLOW_CYAN_R, LD_GLOW_CYAN_G,
-                                     LD_GLOW_CYAN_B, 0.022f * f);
+                                     XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                     XMB_GLOW_CYAN_B, 0.022f * f);
         }
     }
     render_draw_rect_rounded(left, top, sz, sz, radius,
                              fill_r, fill_g, fill_b, 0.95f * card_a);
-    {
+    if (kind == 1 && gi >= 0) {
         float pad = 12.0f * su;
         float isz = sz - pad * 2.0f;
         if (!screen_library_draw_icon(s, gi, left + pad, top + pad, isz,
                                       card_a)) {
             char initial[2] = {0};
-            float iscale = ld_font_scale(64.0f, su);
+            float iscale = xmb_font_scale(56.0f, su);
             float ipx = (float)render_font_size(iscale);
             float iw;
             initial[0] = (s->game_names[gi][0]) ? s->game_names[gi][0] : '?';
@@ -491,9 +448,41 @@ home_draw_tile(struct playos_shell *s, int gi, int idx, float cx, float cy,
                                         iscale);
             render_draw_text_face(RENDER_FONT_DISPLAY, initial,
                                   cx - iw * 0.5f, cy - ipx * 0.5f,
-                                  iscale, LD_ON_SURF_R, LD_ON_SURF_G,
-                                  LD_ON_SURF_B, card_a);
+                                  iscale, XMB_ON_SURF_R, XMB_ON_SURF_G,
+                                  XMB_ON_SURF_B, card_a);
         }
+    } else {
+        float circle_d = 48.0f * su;
+        float gap = 8.0f * su;
+        float label_scale = xmb_font_scale(15.0f, su);
+        float label_px = (float)render_font_size(label_scale);
+        const char *label = (kind == 0) ? "PLAYOS STORE" : "GAME LIBRARY";
+        float tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, label,
+                                          label_scale);
+        float group_h = circle_d + gap + label_px;
+        float gtop = cy - group_h * 0.5f;
+        float ccy = gtop + circle_d * 0.5f;
+        float isz = circle_d * 0.52f;
+
+        render_draw_rect_rounded(cx - circle_d * 0.5f, gtop, circle_d,
+                                 circle_d, circle_d * 0.5f,
+                                 XMB_SURF_HIGH_R, XMB_SURF_HIGH_G,
+                                 XMB_SURF_HIGH_B, 0.90f * card_a);
+        render_draw_rect_rounded_lines(cx - circle_d * 0.5f, gtop,
+                                       circle_d, circle_d,
+                                       circle_d * 0.5f, 1.0f * su,
+                                       XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
+                                       XMB_OUTLINE_VAR_B, 0.85f * card_a);
+        if (kind == 0)
+            home_draw_store_icon(cx, ccy, isz, XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                 XMB_PRIMARY_B, card_a);
+        else
+            home_draw_apps_icon(cx, ccy, isz, XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                XMB_PRIMARY_B, card_a);
+        render_draw_text_face(RENDER_FONT_BODY_MEDIUM, label,
+                              cx - tw * 0.5f, gtop + circle_d + gap,
+                              label_scale, XMB_ON_SURF_R, XMB_ON_SURF_G,
+                              XMB_ON_SURF_B, card_a);
     }
     render_draw_rect_rounded_lines(left, top, sz, sz, radius, bt,
                                    br, bg_c, bb,
@@ -501,268 +490,17 @@ home_draw_tile(struct playos_shell *s, int gi, int idx, float cx, float cy,
 }
 
 static void
-home_draw_topbar(struct playos_shell *s, float u)
-{
-    float w = (float)s->output_width;
-    float safe_x = LD_SAFE_X * u;
-    float safe_y = LD_SAFE_Y * u;
-    float pill_h = 38.0f * u;
-    float brand_w = shell_hud_draw_brand(s, safe_x, safe_y, u);
-    float x = safe_x + brand_w + 24.0f * u;
-    static const char *const nav[3] = { "Games", "Media", "Network" };
-    float nav_scale = ld_font_scale(17.0f, u);
-    float nav_px = (float)render_font_size(nav_scale);
-    float tele_x = shell_hud_draw_telemetry(s, w - safe_x, safe_y, u);
-    float settings_sz = 38.0f * u;
-    float settings_x = tele_x - 16.0f * u - settings_sz;
-    float settings_y = safe_y;
-    float user_x;
-
-    for (int i = 0; i < 3; i++) {
-        float tw = render_text_width_face(RENDER_FONT_DISPLAY_SEMIBOLD,
-                                          nav[i], nav_scale);
-        float bw = tw + 32.0f * u;
-        float by = safe_y + (pill_h - 34.0f * u) * 0.5f;
-        float bh = 34.0f * u;
-        int active = (i == 0);
-        int selected = (g.focus == 2 && g.nav == i);
-
-        if (active) {
-            render_draw_rect_rounded(x, by, bw, bh, bh * 0.5f,
-                                     LD_SURF_HIGH_R, LD_SURF_HIGH_G,
-                                     LD_SURF_HIGH_B, 0.85f);
-            render_draw_rect_rounded_lines(x, by, bw, bh, bh * 0.5f,
-                                           1.0f * u, LD_FOCUS_R,
-                                           LD_FOCUS_G, LD_FOCUS_B, 0.60f);
-        }
-        if (selected) {
-            render_draw_rect_rounded_lines(x - 2.0f * u, by - 2.0f * u,
-                                           bw + 4.0f * u, bh + 4.0f * u,
-                                           bh * 0.5f + 2.0f * u,
-                                           1.5f * u, LD_FOCUS_R,
-                                           LD_FOCUS_G, LD_FOCUS_B, 0.90f);
-        }
-        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, nav[i],
-                              x + 16.0f * u,
-                              by + (bh - nav_px) * 0.5f,
-                              nav_scale,
-                              active ? LD_ON_SURF_R : LD_ON_SURF_VAR_R,
-                              active ? LD_ON_SURF_G : LD_ON_SURF_VAR_G,
-                              active ? LD_ON_SURF_B : LD_ON_SURF_VAR_B,
-                              active ? 1.0f : 0.95f);
-        x += bw + 16.0f * u;
-    }
-
-    /* Settings circle button. */
-    {
-        float r = settings_sz * 0.5f;
-        int selected = (g.focus == 2 && g.nav == 3);
-        float isz = 22.0f * u;
-        render_draw_rect_rounded(settings_x, settings_y, settings_sz,
-                                 settings_sz, r,
-                                 LD_GLASS_PILL_R, LD_GLASS_PILL_G,
-                                 LD_GLASS_PILL_B, 0.70f);
-        render_draw_rect_rounded_lines(settings_x, settings_y, settings_sz,
-                                       settings_sz, r,
-                                       selected ? 1.5f * u : 1.0f * u,
-                                       selected ? LD_FOCUS_R : LD_OUTLINE_VAR_R,
-                                       selected ? LD_FOCUS_G : LD_OUTLINE_VAR_G,
-                                       selected ? LD_FOCUS_B : LD_OUTLINE_VAR_B,
-                                       selected ? 0.95f : 0.80f);
-        shell_icons_draw_icon(s, SHELL_ICON_SETTINGS,
-                              settings_x + (settings_sz - isz) * 0.5f,
-                              settings_y + (settings_sz - isz) * 0.5f,
-                              isz, LD_ON_SURF_VAR_R, LD_ON_SURF_VAR_G,
-                              LD_ON_SURF_VAR_B, 0.95f);
-    }
-
-    /* Active user mini pill. */
-    {
-        const char *pname = (s->profile_signed_in && s->profile_name[0])
-                          ? s->profile_name : "Guest";
-        float uscale = ld_font_scale(15.0f, u);
-        float upx = (float)render_font_size(uscale);
-        float tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, pname,
-                                          uscale);
-        float avatar = 28.0f * u;
-        float uw = 16.0f * u * 2.0f + avatar + 8.0f * u + tw;
-        float ux, uy = safe_y;
-        float isz = 18.0f * u;
-
-        user_x = settings_x - 16.0f * u - uw;
-        ux = user_x;
-        render_draw_rect_rounded(ux, uy, uw, pill_h, pill_h * 0.5f,
-                                 LD_GLASS_PILL_R, LD_GLASS_PILL_G,
-                                 LD_GLASS_PILL_B, 0.70f);
-        render_draw_rect_rounded_lines(ux, uy, uw, pill_h, pill_h * 0.5f,
-                                       1.0f * u,
-                                       LD_OUTLINE_VAR_R, LD_OUTLINE_VAR_G,
-                                       LD_OUTLINE_VAR_B, 0.80f);
-        DrawCircleSector((Vector2){ ux + 16.0f * u + avatar * 0.5f,
-                                    uy + pill_h * 0.5f },
-                         avatar * 0.5f, 0.0f, 360.0f, 32,
-                         (Color){ (unsigned char)(LD_GLOW_CYAN_R * 255.0f),
-                                  (unsigned char)(LD_GLOW_CYAN_G * 255.0f),
-                                  (unsigned char)(LD_GLOW_CYAN_B * 255.0f),
-                                  64 });
-        DrawRing((Vector2){ ux + 16.0f * u + avatar * 0.5f,
-                            uy + pill_h * 0.5f },
-                 avatar * 0.5f - 0.8f * u, avatar * 0.5f + 0.8f * u,
-                 0.0f, 360.0f, 32,
-                 (Color){ (unsigned char)(LD_FOCUS_R * 255.0f),
-                          (unsigned char)(LD_FOCUS_G * 255.0f),
-                          (unsigned char)(LD_FOCUS_B * 255.0f), 179 });
-        shell_icons_draw_icon(s, SHELL_ICON_GAMES,
-                              ux + 16.0f * u + avatar * 0.5f - isz * 0.5f,
-                              uy + pill_h * 0.5f - isz * 0.5f,
-                              isz, LD_FOCUS_R, LD_FOCUS_G, LD_FOCUS_B,
-                              0.98f);
-        render_draw_text_face(RENDER_FONT_BODY_MEDIUM, pname,
-                              ux + 16.0f * u + avatar + 8.0f * u,
-                              uy + (pill_h - upx) * 0.5f,
-                              uscale, LD_ON_SURF_R, LD_ON_SURF_G,
-                              LD_ON_SURF_B, 0.98f);
-    }
-    (void)safe_y;
-}
-
-static float
-home_footer_label_width(float u, const char *label)
-{
-    return render_text_width_face(RENDER_FONT_BODY_MEDIUM, label,
-                                  ld_font_scale(17.0f, u));
-}
-
-static float
-home_footer_badge_width(float u, const char *badge, int pill)
-{
-    float tw = render_text_width_face(RENDER_FONT_MONO, badge,
-                                      ld_font_scale(15.0f, u));
-    if (pill)
-        return tw + 16.0f * u;
-    return LD_HINT_CIRCLE * u;
-}
-
-static float
-home_footer_item_width(float u, const char *badge, const char *label,
-                       int pill)
-{
-    return home_footer_badge_width(u, badge, pill) + 10.0f * u
-         + home_footer_label_width(u, label);
-}
-
-static void
-home_draw_footer_item(float x, float cy, float u,
-                      const char *badge, const char *label,
-                      int primary, int pill,
-                      float label_r, float label_g, float label_b)
-{
-    float h = LD_HINT_CIRCLE * u;
-    float r = h * 0.5f;
-    float border = 1.0f * u;
-    float lscale = ld_font_scale(15.0f, u);
-    float lpx = (float)render_font_size(lscale);
-    float lab_scale = ld_font_scale(17.0f, u);
-    float lab_px = (float)render_font_size(lab_scale);
-    float bw = home_footer_badge_width(u, badge, pill);
-    float tw = render_text_width_face(RENDER_FONT_MONO, badge, lscale);
-    float bcx = x + bw * 0.5f;
-
-    if (pill) {
-        render_draw_rect_rounded_lines(x, cy - h * 0.5f, bw, h,
-                                       h * 0.5f, border,
-                                       LD_OUTLINE_R, LD_OUTLINE_G,
-                                       LD_OUTLINE_B, 1.0f);
-    } else {
-        if (primary) {
-            DrawCircleSector((Vector2){ x + r, cy }, r - border,
-                             0.0f, 360.0f, 32,
-                             (Color){ (unsigned char)(LD_PRIMARY_R * 255.0f),
-                                      (unsigned char)(LD_PRIMARY_G * 255.0f),
-                                      (unsigned char)(LD_PRIMARY_B * 255.0f),
-                                      51 });
-        }
-        DrawRing((Vector2){ x + r, cy }, r - border * 1.5f,
-                 r - border * 0.5f, 0.0f, 360.0f, 32,
-                 (Color){ (unsigned char)((primary ? LD_FOCUS_R
-                                                    : LD_OUTLINE_R) * 255.0f),
-                          (unsigned char)((primary ? LD_FOCUS_G
-                                                    : LD_OUTLINE_G) * 255.0f),
-                          (unsigned char)((primary ? LD_FOCUS_B
-                                                    : LD_OUTLINE_B) * 255.0f),
-                          255 });
-    }
-    render_draw_text_face(RENDER_FONT_MONO, badge,
-                          bcx - tw * 0.5f, cy - lpx * 0.50f, lscale,
-                          primary ? LD_FOCUS_R : LD_ON_SURF_R,
-                          primary ? LD_FOCUS_G : LD_ON_SURF_G,
-                          primary ? LD_FOCUS_B : LD_ON_SURF_B, 1.0f);
-    render_draw_text_face(RENDER_FONT_BODY_MEDIUM, label,
-                          x + bw + 10.0f * u,
-                          cy - lab_px * 0.50f, lab_scale,
-                          label_r, label_g, label_b, 1.0f);
-}
-
-static void
-home_draw_footer(struct playos_shell *s, float u)
-{
-    float w = (float)s->output_width;
-    float h = (float)s->output_height;
-    float safe_x = LD_SAFE_X * u;
-    float cy = h - LD_SAFE_Y * u - LD_HINT_CIRCLE * 0.5f * u;
-    float gap = 28.0f * u;
-    float total = home_footer_item_width(u, "A", "Select", 0) + gap
-                + home_footer_item_width(u, "B", "Back", 0) + gap
-                + home_footer_item_width(u, "Y", "Options", 0) + gap
-                + home_footer_item_width(u, "L1/R1", "Switch Game", 1);
-    float x = (w - total) * 0.5f;
-    const char *model = playos_system_device_model();
-    const char *caption = (model && (strstr(model, "ROG") ||
-                                     strstr(model, "Ally")))
-                        ? "PLAYOS / ROG ALLY" : "PLAYOS";
-
-    if (x < safe_x)
-        x = safe_x;
-    home_draw_footer_item(safe_x, cy, u, "X", "Search", 0, 0,
-                          LD_ON_SURF_R, LD_ON_SURF_G, LD_ON_SURF_B);
-    home_draw_footer_item(x, cy, u, "A", "Select", 1, 0,
-                          LD_ON_SURF_R, LD_ON_SURF_G, LD_ON_SURF_B);
-    x += home_footer_item_width(u, "A", "Select", 0) + gap;
-    home_draw_footer_item(x, cy, u, "B", "Back", 0, 0,
-                          LD_ON_SURF_VAR_R, LD_ON_SURF_VAR_G,
-                          LD_ON_SURF_VAR_B);
-    x += home_footer_item_width(u, "B", "Back", 0) + gap;
-    home_draw_footer_item(x, cy, u, "Y", "Options", 0, 0,
-                          LD_ON_SURF_VAR_R, LD_ON_SURF_VAR_G,
-                          LD_ON_SURF_VAR_B);
-    x += home_footer_item_width(u, "Y", "Options", 0) + gap;
-    home_draw_footer_item(x, cy, u, "L1/R1", "Switch Game", 0, 1,
-                          LD_ON_SURF_VAR_R, LD_ON_SURF_VAR_G,
-                          LD_ON_SURF_VAR_B);
-    {
-        float cs = ld_font_scale(13.0f, u);
-        float cpx = (float)render_font_size(cs);
-        float cw = render_text_width_face(RENDER_FONT_MONO, caption, cs);
-        float cx = w - safe_x - cw;
-        if (cx > safe_x)
-            render_draw_text_face(RENDER_FONT_MONO, caption, cx,
-                                  cy - cpx * 0.50f, cs,
-                                  LD_OUTLINE_R, LD_OUTLINE_G,
-                                  LD_OUTLINE_B, 0.95f);
-    }
-}
-
-static void
 home_draw_subcards(struct playos_shell *s, float u, float x_left,
                    float y_top, float total_w, float h)
 {
     int gi = home_selected_game(s);
+    int kind = home_item_kind(&s->home, s->home.tile);
     float gap = HOME_SUBCARD_GAP * u;
     float cw = (total_w - gap * 2.0f) / 3.0f;
     float pad = 16.0f * u;
     float icon_sz = 30.0f * u;
-    float title_scale = ld_font_scale(18.0f, u);
-    float sub_scale = ld_font_scale(14.0f, u);
+    float title_scale = xmb_font_scale(18.0f, u);
+    float sub_scale = xmb_font_scale(14.0f, u);
     float title_px = (float)render_font_size(title_scale);
     float sub_px = (float)render_font_size(sub_scale);
     float rad = 16.0f * u;
@@ -771,8 +509,6 @@ home_draw_subcards(struct playos_shell *s, float u, float x_left,
     const char *perf;
     char ref[24] = {0};
 
-    if (gi < 0)
-        return;
     perf = s->power_info_valid
          ? hud_perf_name(s->power_info.active_profile) : "Balanced";
     if (s->display_info_valid && s->display_refresh_hz > 0)
@@ -780,15 +516,15 @@ home_draw_subcards(struct playos_shell *s, float u, float x_left,
 
     for (int i = 0; i < 3; i++) {
         float cx = x_left + (float)i * (cw + gap);
-        int selected = (i == g.sub);
+        int selected = (i == s->home.sub);
         float op = selected ? 1.0f : 0.92f;
-        float fr = selected ? LD_SURF_HIGH_R : LD_SURF_CONT_R;
-        float fg = selected ? LD_SURF_HIGH_G : LD_SURF_CONT_G;
-        float fb = selected ? LD_SURF_HIGH_B : LD_SURF_CONT_B;
+        float fr = selected ? XMB_SURF_HIGH_R : XMB_SURF_CONT_R;
+        float fg = selected ? XMB_SURF_HIGH_G : XMB_SURF_CONT_G;
+        float fb = selected ? XMB_SURF_HIGH_B : XMB_SURF_CONT_B;
         float fa = selected ? 0.80f : 0.65f;
-        float br = selected ? LD_FOCUS_R : LD_OUTLINE_VAR_R;
-        float bgc = selected ? LD_FOCUS_G : LD_OUTLINE_VAR_G;
-        float bb = selected ? LD_FOCUS_B : LD_OUTLINE_VAR_B;
+        float br = selected ? XMB_FOCUS_R : XMB_OUTLINE_VAR_R;
+        float bgc = selected ? XMB_FOCUS_G : XMB_OUTLINE_VAR_G;
+        float bb = selected ? XMB_FOCUS_B : XMB_OUTLINE_VAR_B;
         float ba = selected ? 0.60f : 0.70f;
         float icr, icg, icb;
         float cr, cg, cb;
@@ -800,8 +536,8 @@ home_draw_subcards(struct playos_shell *s, float u, float x_left,
                                          cw + 2.0f * grow,
                                          h + 2.0f * grow,
                                          rad + grow,
-                                         LD_GLOW_CYAN_R, LD_GLOW_CYAN_G,
-                                         LD_GLOW_CYAN_B, 0.022f);
+                                         XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                         XMB_GLOW_CYAN_B, 0.022f);
             }
         }
         render_draw_rect_rounded(cx, y_top, cw, h, rad,
@@ -809,7 +545,29 @@ home_draw_subcards(struct playos_shell *s, float u, float x_left,
         render_draw_rect_rounded_lines(cx, y_top, cw, h, rad,
                                        1.0f * u, br, bgc, bb, ba);
 
-        if (i == 0) {
+        if (kind == 0) {
+            if (i == 0) {
+                title = "Open Store";
+                snprintf(subtitle, sizeof(subtitle), "Coming soon");
+            } else if (i == 1) {
+                title = "Featured";
+                snprintf(subtitle, sizeof(subtitle), "Placeholder deals");
+            } else {
+                title = "Demos";
+                snprintf(subtitle, sizeof(subtitle), "Placeholder titles");
+            }
+        } else if (kind == 2) {
+            if (i == 0) {
+                title = "Open Library";
+                snprintf(subtitle, sizeof(subtitle), "All games & systems");
+            } else if (i == 1) {
+                title = "Installed";
+                snprintf(subtitle, sizeof(subtitle), "Installed games");
+            } else {
+                title = "Demos";
+                snprintf(subtitle, sizeof(subtitle), "Demo titles");
+            }
+        } else if (i == 0) {
             title = "Launch";
             snprintf(subtitle, sizeof(subtitle), "Start game");
         } else if (i == 1) {
@@ -822,9 +580,9 @@ home_draw_subcards(struct playos_shell *s, float u, float x_left,
             snprintf(subtitle, sizeof(subtitle), "%s%s", perf, ref);
         }
 
-        icr = selected ? LD_FOCUS_R : LD_ON_SURF_VAR_R;
-        icg = selected ? LD_FOCUS_G : LD_ON_SURF_VAR_G;
-        icb = selected ? LD_FOCUS_B : LD_ON_SURF_VAR_B;
+        icr = selected ? XMB_FOCUS_R : XMB_ON_SURF_VAR_R;
+        icg = selected ? XMB_FOCUS_G : XMB_ON_SURF_VAR_G;
+        icb = selected ? XMB_FOCUS_B : XMB_ON_SURF_VAR_B;
         if (i == 0) {
             home_draw_play_circle(s, cx + pad + icon_sz * 0.5f,
                                   y_top + h * 0.5f, icon_sz,
@@ -845,18 +603,18 @@ home_draw_subcards(struct playos_shell *s, float u, float x_left,
             float ty = y_top + (h - block_h) * 0.5f;
             render_draw_text_face_clipped(RENDER_FONT_DISPLAY_SEMIBOLD,
                                           title, tx, ty, title_scale,
-                                          avail, LD_ON_SURF_R,
-                                          LD_ON_SURF_G, LD_ON_SURF_B, op);
+                                          avail, XMB_ON_SURF_R,
+                                          XMB_ON_SURF_G, XMB_ON_SURF_B, op);
             render_draw_text_face_clipped(RENDER_FONT_BODY, subtitle, tx,
                                           ty + title_px + 2.0f * u,
                                           sub_scale, avail,
-                                          LD_ON_SURF_VAR_R,
-                                          LD_ON_SURF_VAR_G,
-                                          LD_ON_SURF_VAR_B, 0.95f * op);
+                                          XMB_ON_SURF_VAR_R,
+                                          XMB_ON_SURF_VAR_G,
+                                          XMB_ON_SURF_VAR_B, 0.95f * op);
         }
-        cr = selected ? LD_PRIMARY_R : LD_ON_SURF_VAR_R;
-        cg = selected ? LD_PRIMARY_G : LD_ON_SURF_VAR_G;
-        cb = selected ? LD_PRIMARY_B : LD_ON_SURF_VAR_B;
+        cr = selected ? XMB_PRIMARY_R : XMB_ON_SURF_VAR_R;
+        cg = selected ? XMB_PRIMARY_G : XMB_ON_SURF_VAR_G;
+        cb = selected ? XMB_PRIMARY_B : XMB_ON_SURF_VAR_B;
         home_draw_chevron(cx + cw - pad - 10.0f * u,
                           y_top + h * 0.5f - 7.0f * u, 14.0f * u,
                           2.0f * u, cr, cg, cb, 0.95f * op);
@@ -869,68 +627,62 @@ void
 screen_home_enter(struct playos_shell *s)
 {
     screen_library_load(s, false);
-    if (!g.initialized) {
-        g.tile = 0;
-        g.tile_pos = 0.0f;
-        g.focus = 0;
-        g.sub = 0;
-        g.nav = 0;
-        g.scroll = 0.0f;
-        g.meta_game = -1;
-        g.initialized = true;
+    if (!s->home.initialized) {
+        s->home.tile = -1;
+        s->home.tile_pos = 0.0f;
+        s->home.focus = 0;
+        s->home.sub = 0;
+        s->home.nav = 0;
+        s->home.scroll = 0.0f;
+        s->home.meta_game = -1;
+        s->home.initialized = true;
     }
-    g.legacy = 0;
-    home_rebuild_list(s, g.meta_game >= 0);
-    if (s->selected_game_index >= 0 &&
-        s->selected_game_index < s->game_count) {
-        for (int i = 0; i < g.count; i++) {
-            if (g.list[i] == s->selected_game_index) {
-                g.tile = i;
+    home_rebuild_list(s, s->home.meta_game >= 0 && s->home.tile >= 0);
+    if (s->previous_screen == SCREEN_LIBRARY) {
+        s->home.focus = 0;
+        s->home.tile = s->home.count + 1;
+    } else if (s->previous_screen != SCREEN_NETWORK &&
+               s->previous_screen != SCREEN_SYSTEM &&
+               s->selected_game_index >= 0 &&
+               s->selected_game_index < s->game_count) {
+        for (int i = 0; i < s->home.count; i++) {
+            if (s->home.list[i] == s->selected_game_index) {
+                s->home.tile = i + 1;
                 break;
             }
         }
     }
-    if (g.tile >= g.count)
-        g.tile = g.count > 0 ? g.count - 1 : 0;
-    if (g.tile < 0)
-        g.tile = 0;
-    g.tile_pos = (float)g.tile;
-    g.scroll = 0.0f;
-    g.scroll_target = 0.0f;
+    if (s->home.tile < 0)
+        s->home.tile = 0;
+    if (s->home.tile > s->home.count + 1)
+        s->home.tile = s->home.count + 1;
+    s->home.tile_pos = (float)s->home.tile;
+    s->home.scroll = 0.0f;
+    s->home.scroll_target = 0.0f;
     home_update_scroll(s);
-    g.scroll = g.scroll_target;
-    g.meta_game = -1;
+    s->home.scroll = s->home.scroll_target;
+    s->home.meta_game = -1;
     if (home_selected_game(s) >= 0)
         home_update_meta(s, home_selected_game(s));
-    PLAYOS_LOG_I("shell", "home: %d games, selected %d",
-                 g.count, home_selected_game(s));
-}
-
-void
-screen_home_enter_legacy(struct playos_shell *s, int category)
-{
-    screen_library_load(s, false);
-    g.legacy = 1;
-    media_bar_enter(s, category);
+    PLAYOS_LOG_I("shell", "home: %d games, selected item %d (game %d)",
+                 s->home.count, s->home.tile, home_selected_game(s));
 }
 
 bool
 screen_home_hud_owns(const struct playos_shell *s)
 {
     (void)s;
-    return !g.legacy;
+    return true;
 }
 
 bool
 screen_home_busy(const struct playos_shell *s)
 {
-    if (g.legacy)
-        return false;
     if (s && s->reduce_motion)
         return false;
-    if (fabsf(g.tile_pos - (float)g.tile) > 0.002f)
+    if (fabsf(s->home.tile_pos - (float)s->home.tile) > 0.002f)
         return true;
-    if (fabsf(g.scroll - g.scroll_target) > 0.5f)
+    if (fabsf(s->home.scroll - s->home.scroll_target) > 0.5f)
         return true;
     return false;
 }
@@ -944,13 +696,6 @@ screen_home_update(struct playos_shell *s)
     if (s->is_suspended)
         return;
 
-    if (g.legacy) {
-        media_bar_update(s);
-        if (s->media_bar.category == MEDIA_BAR_GAMES)
-            g.legacy = 0;
-        return;
-    }
-
     if (s->library_search_inflight) {
         char before[LIBRARY_MAX_FILTER + 1];
         snprintf(before, sizeof(before), "%s", s->library.filter);
@@ -963,60 +708,66 @@ screen_home_update(struct playos_shell *s)
         return;
     }
 
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
+        shell_switch_screen(s, SCREEN_SYSTEM);
+        return;
+    }
+
     dt = (float)s->frame_time;
     if (!(dt > 0.0f) || dt > 0.1f)
         dt = 1.0f / 60.0f;
     if (s->reduce_motion) {
-        g.tile_pos = (float)g.tile;
+        s->home.tile_pos = (float)s->home.tile;
     } else {
-        g.tile_pos += ((float)g.tile - g.tile_pos)
+        s->home.tile_pos += ((float)s->home.tile - s->home.tile_pos)
                     * (1.0f - expf(-dt / 0.09f));
     }
-    if (g.count > 0) {
-        if (g.tile < 0)
-            g.tile = g.count - 1;
-        if (g.tile >= g.count)
-            g.tile = 0;
+    {
+        int total = home_item_count(s);
+        if (s->home.tile < 0)
+            s->home.tile = total - 1;
+        if (s->home.tile >= total)
+            s->home.tile = 0;
     }
     home_update_scroll(s);
     if (!s->reduce_motion)
-        g.scroll += (g.scroll_target - g.scroll)
+        s->home.scroll += (s->home.scroll_target - s->home.scroll)
                   * (1.0f - expf(-dt / 0.09f));
     else
-        g.scroll = g.scroll_target;
+        s->home.scroll = s->home.scroll_target;
 
     gi = home_selected_game(s);
     if (gi >= 0)
         home_update_meta(s, gi);
 
-    if (g.count <= 0) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST))
-            library_search_clear(s);
-        return;
-    }
-
-    if (g.focus == 0) {
+    if (s->home.focus == 0) {
+        int total = home_item_count(s);
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT) ||
             shell_input_button_pressed(s, PLAYOS_BUTTON_L1)) {
-            g.tile = (g.tile + g.count - 1) % g.count;
+            s->home.tile = (s->home.tile + total - 1) % total;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT) ||
                    shell_input_button_pressed(s, PLAYOS_BUTTON_R1)) {
-            g.tile = (g.tile + 1) % g.count;
+            s->home.tile = (s->home.tile + 1) % total;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
-            g.focus = 1;
+            s->home.focus = 1;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-            g.focus = 2;
-            g.nav = 0;
+            s->home.focus = 2;
+            s->home.nav = 0;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            s->selected_game_index = home_selected_game(s);
-            shell_switch_screen(s, SCREEN_GAME_DETAIL);
+            int kind = home_item_kind(&s->home, s->home.tile);
+            if (kind == 0) {
+                shell_toast_push(s, "PlayOS Store coming soon", 3.0);
+            } else if (kind == 2) {
+                screen_library_view_set_filter(s, LIBRARY_FILTER_ALL);
+                shell_switch_screen(s, SCREEN_LIBRARY);
+                return;
+            } else {
+                s->selected_game_index = home_selected_game(s);
+                shell_switch_screen(s, SCREEN_GAME_DETAIL);
+            }
             return;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST)) {
             library_search_start(s);
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
-            s->settings_pending_tab = -1;
-            shell_switch_screen(s, SCREEN_SETTINGS);
-            return;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             if (s->library.filter[0]) {
                 library_search_clear(s);
@@ -1027,35 +778,34 @@ screen_home_update(struct playos_shell *s)
             }
             return;
         }
-    } else if (g.focus == 1) {
+    } else if (s->home.focus == 1) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
-            g.sub = (g.sub + 2) % 3;
+            s->home.sub = (s->home.sub + 2) % 3;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
-            g.sub = (g.sub + 1) % 3;
+            s->home.sub = (s->home.sub + 1) % 3;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) ||
                    shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            g.focus = 0;
+            s->home.focus = 0;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
             home_activate_sub(s);
             return;
         }
-    } else if (g.focus == 2) {
+    } else if (s->home.focus == 2) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
-            g.nav = (g.nav + 3) % 4;
+            s->home.nav = (s->home.nav + 3) % 4;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
-            g.nav = (g.nav + 1) % 4;
+            s->home.nav = (s->home.nav + 1) % 4;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) ||
                    shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            g.focus = 0;
+            s->home.focus = 0;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            if (g.nav == 0) {
-                g.focus = 0;
-            } else if (g.nav == 1) {
+            if (s->home.nav == 0) {
+                s->home.focus = 0;
+            } else if (s->home.nav == 1) {
                 shell_switch_screen(s, SCREEN_GALLERY);
                 return;
-            } else if (g.nav == 2) {
-                g.legacy = 1;
-                media_bar_enter(s, MEDIA_BAR_NETWORK);
+            } else if (s->home.nav == 2) {
+                shell_switch_screen(s, SCREEN_NETWORK);
                 return;
             } else {
                 s->settings_pending_tab = -1;
@@ -1077,99 +827,108 @@ screen_home_draw(struct playos_shell *s)
     float u;
     int gi;
 
-    if (g.legacy) {
-        media_bar_draw(s);
-        return;
-    }
     if (w <= 0 || h <= 0)
         return;
 
     u = h / 720.0f;
-    render_begin_frame(LD_BG_DEEP_R, LD_BG_DEEP_G, LD_BG_DEEP_B, 1.0f);
-    home_draw_background(s, u);
+    render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
+    xmb_draw_home_backdrop(s, u);
 
-    home_draw_topbar(s, u);
+    xmb_draw_topbar(s, u, (s->home.focus == 2) ? s->home.nav : -1);
 
     {
-        float safe_x = LD_SAFE_X * u;
-        float safe_y = LD_SAFE_Y * u;
+        float safe_x = XMB_SAFE_X * u;
+        float safe_y = XMB_SAFE_Y * u;
         float header_h = 38.0f * u;
-        float footer_h = LD_HINT_CIRCLE * u;
+        float footer_h = XMB_HINT_CIRCLE * u;
         float header_bottom = safe_y + header_h;
         float footer_top = h - safe_y - footer_h;
         float main_cy = (header_bottom + footer_top) * 0.5f;
-        float meta_scale = ld_font_scale(15.0f, u);
-        float title_scale = ld_font_scale(42.0f, u);
+        float meta_scale = xmb_font_scale(15.0f, u);
+        float title_scale = xmb_font_scale(42.0f, u);
         float meta_px = (float)render_font_size(meta_scale);
         float title_px = (float)render_font_size(title_scale);
         float gap_xs = 4.0f * u;
         float gap_main = 32.0f * u;
         float gap_section = 24.0f * u;
+        float gap_label = 16.0f * u;
         float tile_h = HOME_TILE_SEL * u;
         float sub_h = 66.0f * u;
+        float label_scale = xmb_font_scale(15.0f, u);
+        float label_px = (float)render_font_size(label_scale);
         float hero_h = meta_px + gap_xs + title_px;
-        float stage_h = tile_h + gap_main + hero_h + gap_section + sub_h;
+        float tile_section_h = label_px + gap_label + tile_h;
+        float stage_h = tile_section_h + gap_main + hero_h + gap_section
+                      + sub_h;
         float stage_top = main_cy - stage_h * 0.5f;
-        float tile_cy = stage_top + tile_h * 0.5f;
-        float hero_top = stage_top + tile_h + gap_main;
+        float tile_top = stage_top + label_px + gap_label;
+        float tile_cy = tile_top + tile_h * 0.5f;
+        float hero_top = tile_top + tile_h + gap_main;
         float sub_top = hero_top + hero_h + gap_section;
         float gap_tiles = HOME_TILE_GAP * u;
-        float x_cursor = safe_x - g.scroll;
+        float x_cursor = safe_x - s->home.scroll;
         char meta[256];
+        const char *title_text;
+        int kind = home_item_kind(&s->home, s->home.tile);
 
-        /* Cover-tile row. */
-        for (int i = 0; i < g.count; i++) {
-            float base_w = home_tile_base(i, g.tile_pos, u);
-            float focus = home_clampf(1.0f - fabsf((float)i - g.tile_pos),
+        render_draw_text_face(RENDER_FONT_BODY_MEDIUM, "RECENT GAMES",
+                              safe_x, stage_top, label_scale,
+                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                              XMB_ON_SURF_VAR_B, 0.95f);
+
+        /* Cover-tile row: Store | games | Library. */
+        for (int i = 0; i < home_item_count(s); i++) {
+            float base_w = home_tile_base(i, s->home.tile_pos, u);
+            float focus = home_clampf(1.0f - fabsf((float)i - s->home.tile_pos),
                                       0.0f, 1.0f);
             float cs = 1.0f + 0.05f * focus;
             float draw_w = base_w * cs;
             float cx = x_cursor + base_w * 0.5f;
 
             if (cx + draw_w * 0.5f >= 0.0f && cx - draw_w * 0.5f <= w)
-                home_draw_tile(s, g.list[i], i, cx, tile_cy, u, focus, 1);
+                home_draw_tile(s, i, cx, tile_cy, u, focus);
             x_cursor += base_w + gap_tiles;
         }
 
         gi = home_selected_game(s);
-        if (gi < 0) {
-            const char *msg = s->library.filter[0]
-                            ? "No games match your search"
-                            : "No games installed";
-            float scale = ld_font_scale(28.0f, u);
+        if (s->library.filter[0] && s->home.count == 0) {
+            const char *msg = "No games match your search";
+            float scale = xmb_font_scale(28.0f, u);
             float px = (float)render_font_size(scale);
             float tw = render_text_width_face(RENDER_FONT_DISPLAY, msg,
                                               scale);
             render_draw_text_face(RENDER_FONT_DISPLAY, msg,
                                   (w - tw) * 0.5f,
                                   tile_cy - px * 0.5f, scale,
-                                  LD_ON_SURF_R, LD_ON_SURF_G,
-                                  LD_ON_SURF_B, 0.90f);
+                                  XMB_ON_SURF_R, XMB_ON_SURF_G,
+                                  XMB_ON_SURF_B, 0.90f);
         } else {
             float dot_r = 4.0f * u;
             float dot_cx = safe_x + dot_r;
             float dot_cy = hero_top + meta_px * 0.5f;
             float meta_x = safe_x + 16.0f * u;
 
+            title_text = kind == 0 ? "PlayOS Store"
+                       : kind == 2 ? "Game Library"
+                       : (gi >= 0 ? s->game_names[gi] : "Game");
             home_build_meta(s, gi, meta, sizeof(meta));
-            home_glow_ensure();
-            home_draw_glow(dot_cx, dot_cy, 12.0f * u,
-                           LD_GLOW_CYAN_R, LD_GLOW_CYAN_G,
-                           LD_GLOW_CYAN_B, 0.55f);
+                xmb_draw_glow(dot_cx, dot_cy, 12.0f * u,
+                           XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                           XMB_GLOW_CYAN_B, 0.55f);
             render_draw_circle(dot_cx, dot_cy, dot_r,
-                               LD_FOCUS_R, LD_FOCUS_G, LD_FOCUS_B, 1.0f);
+                               XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
             render_draw_text_face(RENDER_FONT_BODY_MEDIUM, meta, meta_x,
                                   hero_top, meta_scale,
-                                  LD_PRIMARY_R, LD_PRIMARY_G,
-                                  LD_PRIMARY_B, 0.98f);
+                                  XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                  XMB_PRIMARY_B, 0.98f);
             render_draw_text_face_clipped(RENDER_FONT_DISPLAY,
-                                          s->game_names[gi],
+                                          title_text,
                                           safe_x, hero_top + meta_px
                                                    + gap_xs,
                                           title_scale,
                                           w - 2.0f * safe_x,
-                                          LD_ON_SURF_R, LD_ON_SURF_G,
-                                          LD_ON_SURF_B, 1.0f);
+                                          XMB_ON_SURF_R, XMB_ON_SURF_G,
+                                          XMB_ON_SURF_B, 1.0f);
             {
                 float total_w = HOME_SUBCARD_MAXW * u;
                 if (total_w > w - 2.0f * safe_x)
@@ -1179,5 +938,5 @@ screen_home_draw(struct playos_shell *s)
         }
     }
 
-    home_draw_footer(s, u);
+    xmb_draw_home_footer(s, u, "Select", "Options", "Switch Game");
 }

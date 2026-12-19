@@ -9,17 +9,17 @@
  * SPDX-License-Identifier: MIT
  */
 #include "shell.h"
-#include "media_bar.h"
-#include "media_bar_theme.h"
-#include "ui_tokens.h"
+#include "shell_theme.h"
+#include "shell_tokens.h"
 #include "ui_chrome.h"
 #include "layout_math.h"
 #include "shell_hud.h"
 #include "shell_icons.h"
 #include "icon_registry.h"
-#include "login_design.h"
+#include "xmb_ui.h"
 #include "playos/playos_input.h"
 #include "playos/playos_logging.h"
+#include "json_util.h"
 
 #ifdef PLAYOS_TRUSTED_IPC
 #include "playos-runtime/trusted_control.h"
@@ -39,17 +39,31 @@
 #define USER_ROWS           2
 #define MAX_PROFILES_BUFFER 65536
 
+static const struct xmb_backdrop_cfg k_users_backdrop_cfg = {
+    .wave_count = 10,
+    .wave_base_frac = 0.55f,
+    .wave_spacing = 13.0f,
+    .wave_freq_a = 0.0032f,
+    .wave_freq_b_scale = 0.55f,
+    .wave_phase_mul = 0.65f,
+    .wave_alpha_base = 0.10f,
+    .wave_alpha_step = 0.05f,
+    .wave_r = XMB_WAVE_R,
+    .wave_g = XMB_WAVE_G,
+    .wave_b = XMB_WAVE_B,
+    .wave_highlight = 4,
+    .particle_count = 0,
+    .glow_layer_count = 1,
+    .glow_layers = {
+        { 380.0f, 210.0f, 0.16f },
+        { 0.0f, 0.0f, 0.0f },
+    },
+};
+
 static const char *const k_colors[8] = {
     "blue", "teal", "amber", "violet", "red", "green", "pink", "slate"
 };
 
-struct user_entry {
-    char      id[33];
-    char      name[65];
-    char      color[16];
-    long long created_at;
-    long long last_active_at;
-};
 
 enum users_mode {
     UM_PICKER = 0,
@@ -65,36 +79,6 @@ enum osk_purpose {
     OSK_RENAME
 };
 
-static struct {
-    struct user_entry *users;
-    int    count;
-    int    cap;
-    char   active[33];
-
-    int    cursor;
-    float  pos;         /* eased cursor position for smooth carousel motion */
-    int    mode;
-    int    manage_cursor;
-    int    delete_cursor;      /* 0 erase data, 1 remove user only */
-    int    power_cursor;       /* 0 rest mode, 1 restart, 2 turn off */
-    int    power_confirm;
-    int    color_cursor;
-    int    pending_create;     /* 1 Add User, 0 recolour existing */
-    char   pending_name[65];
-
-    char   target_id[33];
-    char   target_name[65];
-    char   target_color[16];
-
-    int    osk_open;
-    int    osk_purpose;
-    char   osk_text[PLAYOS_TEXT_MAX];
-    char   message[160];
-    double message_until;
-
-    Texture2D glow_tex;
-    bool      glow_done;
-} g;
 
 void
 shell_profile_color_rgb(const char *color, float *r, float *g_out, float *b)
@@ -124,236 +108,43 @@ color_index(const char *color)
     return 0;
 }
 
-/* ── Minimal JSON reader for ProfilesReport / replies ─────────────────── */
-
-static const char *
-skip_ws(const char *p)
-{
-    while (p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n'))
-        p++;
-    return p;
-}
-
-static int
-json_parse_string(const char **pp, char *out, size_t outsz)
-{
-    const char *p = skip_ws(*pp);
-    size_t o = 0;
-
-    if (!p || *p != '"')
-        return -1;
-    p++;
-    while (*p && *p != '"') {
-        char c;
-        if (*p == '\\' && p[1]) {
-            p++;
-            switch (*p) {
-            case 'n': c = '\n'; break;
-            case 'r': c = '\r'; break;
-            case 't': c = '\t'; break;
-            case '"': c = '"'; break;
-            case '\\': c = '\\'; break;
-            case '/': c = '/'; break;
-            default: c = *p; break;
-            }
-            p++;
-        } else {
-            c = *p++;
-        }
-        if (out && o + 1 < outsz)
-            out[o++] = c;
-    }
-    if (*p != '"')
-        return -1;
-    p++;
-    if (out && outsz > 0)
-        out[o < outsz ? o : outsz - 1] = '\0';
-    *pp = p;
-    return 0;
-}
-
-static int
-json_find_string(const char *json, const char *key, char *out, size_t outsz)
-{
-    char needle[64];
-    const char *p;
-
-    if (!json || !key || !out || outsz == 0)
-        return -1;
-    snprintf(needle, sizeof(needle), "\"%s\"", key);
-    p = strstr(json, needle);
-    if (!p)
-        return -1;
-    p = skip_ws(p + strlen(needle));
-    if (*p != ':')
-        return -1;
-    p = skip_ws(p + 1);
-    if (*p != '"')
-        return -1;
-    return json_parse_string(&p, out, outsz);
-}
-
-static int
-json_skip_value(const char **pp, int depth)
-{
-    const char *p = skip_ws(*pp);
-
-    if (depth > 8 || !p)
-        return -1;
-    if (*p == '"') {
-        if (json_parse_string(pp, NULL, 0) < 0)
-            return -1;
-        return 0;
-    }
-    if (*p == '{' || *p == '[') {
-        char close = (*p == '{') ? '}' : ']';
-        p++;
-        p = skip_ws(p);
-        if (*p == close) {
-            *pp = p + 1;
-            return 0;
-        }
-        for (;;) {
-            p = skip_ws(p);
-            if (close == '}') {
-                if (json_parse_string(&p, NULL, 0) < 0)
-                    return -1;
-                p = skip_ws(p);
-                if (*p != ':')
-                    return -1;
-                p++;
-            }
-            if (json_skip_value(&p, depth + 1) < 0)
-                return -1;
-            p = skip_ws(p);
-            if (*p == ',') {
-                p++;
-                continue;
-            }
-            if (*p == close) {
-                *pp = p + 1;
-                return 0;
-            }
-            return -1;
-        }
-    }
-    if (strncmp(p, "true", 4) == 0 || strncmp(p, "null", 4) == 0) {
-        *pp = p + 4;
-        return 0;
-    }
-    if (strncmp(p, "false", 5) == 0) {
-        *pp = p + 5;
-        return 0;
-    }
-    {
-        char *end = NULL;
-        (void)strtoll(p, &end, 10);
-        if (!end || end == p)
-            return -1;
-        *pp = end;
-        return 0;
-    }
-}
-
-static int
-json_parse_profile_object(const char **pp, struct user_entry *e)
-{
-    const char *p = skip_ws(*pp);
-
-    memset(e, 0, sizeof(*e));
-    if (*p != '{')
-        return -1;
-    p++;
-    p = skip_ws(p);
-    if (*p == '}') {
-        *pp = p + 1;
-        return 0;
-    }
-    for (;;) {
-        char key[64];
-        p = skip_ws(p);
-        if (json_parse_string(&p, key, sizeof(key)) < 0)
-            return -1;
-        p = skip_ws(p);
-        if (*p != ':')
-            return -1;
-        p++;
-        p = skip_ws(p);
-        if (strcmp(key, "id") == 0) {
-            if (json_parse_string(&p, e->id, sizeof(e->id)) < 0)
-                return -1;
-        } else if (strcmp(key, "name") == 0) {
-            if (json_parse_string(&p, e->name, sizeof(e->name)) < 0)
-                return -1;
-        } else if (strcmp(key, "color") == 0) {
-            if (json_parse_string(&p, e->color, sizeof(e->color)) < 0)
-                return -1;
-        } else if (strcmp(key, "created_at") == 0) {
-            char *end = NULL;
-            e->created_at = strtoll(p, &end, 10);
-            if (!end || end == p)
-                return -1;
-            p = end;
-        } else if (strcmp(key, "last_active_at") == 0) {
-            char *end = NULL;
-            e->last_active_at = strtoll(p, &end, 10);
-            if (!end || end == p)
-                return -1;
-            p = end;
-        } else {
-            if (json_skip_value(&p, 1) < 0)
-                return -1;
-        }
-        p = skip_ws(p);
-        if (*p == ',') {
-            p++;
-            continue;
-        }
-        if (*p == '}') {
-            *pp = p + 1;
-            return 0;
-        }
-        return -1;
-    }
-}
-
 static void
-users_clear(void)
+users_clear(struct shell_users_state *st)
 {
-    free(g.users);
-    g.users = NULL;
-    g.count = 0;
-    g.cap = 0;
+    free(st->users);
+    st->users = NULL;
+    st->count = 0;
+    st->cap = 0;
 }
 
 static struct user_entry *
-users_append(void)
+users_append(struct shell_users_state *st)
 {
-    if (g.count == g.cap) {
-        int ncap = g.cap ? g.cap * 2 : 8;
-        struct user_entry *np = realloc(g.users,
+    if (st->count == st->cap) {
+        int ncap = st->cap ? st->cap * 2 : 8;
+        struct user_entry *np = realloc(st->users,
                                         (size_t)ncap * sizeof(*np));
         if (!np)
             return NULL;
-        g.users = np;
-        g.cap = ncap;
+        st->users = np;
+        st->cap = ncap;
     }
-    memset(&g.users[g.count], 0, sizeof(g.users[g.count]));
-    return &g.users[g.count++];
+    memset(&st->users[st->count], 0, sizeof(st->users[st->count]));
+    return &st->users[st->count++];
 }
 
 static void
 show_message(struct playos_shell *s, const char *msg)
 {
-    snprintf(g.message, sizeof(g.message), "%s", msg ? msg : "");
-    g.message_until = s->elapsed_time + 3.5;
+    snprintf(s->users.message, sizeof(s->users.message), "%s", msg ? msg : "");
+    s->users.message_until = s->elapsed_time + 3.5;
 }
 
 static int
 users_load(struct playos_shell *s)
 {
-    users_clear();
-    g.active[0] = '\0';
+    users_clear(&s->users);
+    s->users.active[0] = '\0';
 
 #ifdef PLAYOS_TRUSTED_IPC
     char *buf = malloc(MAX_PROFILES_BUFFER);
@@ -361,47 +152,39 @@ users_load(struct playos_shell *s)
         return -1;
     if (playos_trusted_list_profiles(-1, buf, MAX_PROFILES_BUFFER) != 0) {
         char reason[64] = "unavailable";
-        (void)json_find_string(buf, "reason", reason, sizeof(reason));
+        char got[64] = {0};
+        if (json_util_get_string(buf, "reason", got, sizeof(got)) && got[0])
+            snprintf(reason, sizeof(reason), "%s", got);
         show_message(s, "Profiles unavailable");
         PLAYOS_LOG_W("users", "ListProfiles failed: %s", reason);
         free(buf);
         return -1;
     }
-    (void)json_find_string(buf, "active", g.active, sizeof(g.active));
+    (void)json_util_get_string(buf, "active", s->users.active, sizeof(s->users.active));
     {
-        const char *p = strstr(buf, "\"profiles\"");
-        if (p) {
-            p = strchr(p, '[');
-            if (p) {
-                p++;
-                p = skip_ws(p);
-                while (*p && *p != ']') {
-                    if (*p == ',') {
-                        p = skip_ws(p + 1);
-                        continue;
-                    }
-                    if (*p != '{')
-                        break;
-                    {
-                        struct user_entry *e = users_append();
-                        if (!e || json_parse_profile_object(&p, e) < 0) {
-                            if (e)
-                                g.count--;
-                            break;
-                        }
-                    }
-                    p = skip_ws(p);
-                }
-            }
+        char obj[2048];
+        for (int idx = 0; ; idx++) {
+            struct user_entry *e;
+            if (!json_util_get_array_object(buf, "profiles", idx,
+                                            obj, sizeof(obj)))
+                break;
+            e = users_append(&s->users);
+            if (!e)
+                break;
+            (void)json_util_get_string(obj, "id", e->id, sizeof(e->id));
+            (void)json_util_get_string(obj, "name", e->name, sizeof(e->name));
+            (void)json_util_get_string(obj, "color", e->color, sizeof(e->color));
+            (void)json_util_get_ll(obj, "created_at", &e->created_at);
+            (void)json_util_get_ll(obj, "last_active_at", &e->last_active_at);
         }
     }
     free(buf);
-    if (!g.active[0])
-        snprintf(g.active, sizeof(g.active), "default");
+    if (!s->users.active[0])
+        snprintf(s->users.active, sizeof(s->users.active), "default");
     return 0;
 #else
     (void)s;
-    snprintf(g.active, sizeof(g.active), "default");
+    snprintf(s->users.active, sizeof(s->users.active), "default");
     return -1;
 #endif
 }
@@ -420,7 +203,7 @@ users_sign_in(struct playos_shell *s, const char *id, const char *name,
     char reply[512];
     if (playos_trusted_set_active_profile(-1, id, reply, sizeof(reply)) != 0) {
         char reason[64] = "io";
-        (void)json_find_string(reply, "reason", reason, sizeof(reason));
+        (void)json_util_get_string(reply, "reason", reason, sizeof(reason));
         show_message(s, "Could not switch user");
         PLAYOS_LOG_W("users", "SetActiveProfile(%s) failed: %s", id, reason);
         return;
@@ -437,10 +220,7 @@ users_sign_in(struct playos_shell *s, const char *id, const char *name,
     s->profile_signed_in = true;
     setenv("PLAYOS_PROFILE_ID", id, 1);
 
-    /* Return to the Games column on sign-in / switch. */
-    s->media_bar.category = MEDIA_BAR_GAMES;
-    s->media_bar.item = 0;
-    s->media_bar.initialized = false;
+    /* Return to Home on sign-in / switch. */
     s->users_from_switch = 0;
 
     PLAYOS_LOG_I("users", "signed in as %s (%s)", s->profile_name, id);
@@ -456,16 +236,16 @@ users_open_osk(struct playos_shell *s, int purpose)
         show_message(s, "On-screen keyboard unavailable");
         return;
     }
-    g.osk_text[0] = '\0';
-    g.osk_open = 1;
-    g.osk_purpose = purpose;
+    s->users.osk_text[0] = '\0';
+    s->users.osk_open = 1;
+    s->users.osk_purpose = purpose;
     memset(&req, 0, sizeof(req));
     req.prompt = (purpose == OSK_RENAME) ? "Rename user" : "User name";
     req.max_len = 32;
     req.masked = 0;
     if (playos_input_request_text(&req) != 0) {
-        g.osk_open = 0;
-        g.osk_purpose = OSK_NONE;
+        s->users.osk_open = 0;
+        s->users.osk_purpose = OSK_NONE;
         show_message(s, "On-screen keyboard unavailable");
     }
 }
@@ -515,24 +295,24 @@ users_create_and_sign_in(struct playos_shell *s, const char *name,
     if (playos_trusted_create_profile(-1, name, color, reply,
                                       sizeof(reply)) != 0) {
         char reason[64] = "io";
-        (void)json_find_string(reply, "reason", reason, sizeof(reason));
+        (void)json_util_get_string(reply, "reason", reason, sizeof(reason));
         show_message(s, strcmp(reason, "invalid_name") == 0
                             ? "Invalid user name" : "Could not create user");
-        g.mode = UM_PICKER;
+        s->users.mode = UM_PICKER;
         return;
     }
-    if (json_find_string(reply, "id", id, sizeof(id)) != 0) {
+    if (!json_util_get_string(reply, "id", id, sizeof(id))) {
         show_message(s, "Could not create user");
-        g.mode = UM_PICKER;
+        s->users.mode = UM_PICKER;
         return;
     }
     (void)users_load(s);
-    g.mode = UM_PICKER;
+    s->users.mode = UM_PICKER;
     users_sign_in(s, id, name, color);
 #else
     (void)s; (void)name; (void)color;
     show_message(s, "Profiles unavailable");
-    g.mode = UM_PICKER;
+    s->users.mode = UM_PICKER;
 #endif
 }
 
@@ -545,7 +325,7 @@ users_update_profile(struct playos_shell *s, const char *id, const char *name,
     if (playos_trusted_update_profile(-1, id, name, color, reply,
                                       sizeof(reply)) != 0) {
         char reason[64] = "io";
-        (void)json_find_string(reply, "reason", reason, sizeof(reason));
+        (void)json_util_get_string(reply, "reason", reason, sizeof(reason));
         show_message(s, "Could not update user");
         PLAYOS_LOG_W("users", "UpdateProfile(%s) failed: %s", id, reason);
         return;
@@ -555,7 +335,7 @@ users_update_profile(struct playos_shell *s, const char *id, const char *name,
         snprintf(s->profile_color, sizeof(s->profile_color), "%s", color);
     }
     (void)users_load(s);
-    g.mode = UM_PICKER;
+    s->users.mode = UM_PICKER;
     show_message(s, "User updated");
 #else
     (void)s; (void)id; (void)name; (void)color;
@@ -574,27 +354,27 @@ users_delete_profile(struct playos_shell *s, const char *id, int delete_data)
     if (playos_trusted_delete_profile(-1, id, delete_data, reply,
                                       sizeof(reply)) != 0) {
         char reason[64] = "io";
-        (void)json_find_string(reply, "reason", reason, sizeof(reason));
+        (void)json_util_get_string(reply, "reason", reason, sizeof(reason));
         show_message(s, strcmp(reason, "game_running") == 0
                             ? "Cannot change user while a game runs"
                             : "Could not delete user");
-        g.mode = UM_PICKER;
+        s->users.mode = UM_PICKER;
         return;
     }
-    (void)json_find_string(reply, "active", active, sizeof(active));
+    (void)json_util_get_string(reply, "active", active, sizeof(active));
     (void)users_load(s);
-    g.mode = UM_PICKER;
-    g.cursor = 0;
+    s->users.mode = UM_PICKER;
+    s->users.cursor = 0;
     if (was_signed_in) {
         /* The deleted user was the active one: follow init's fallback. */
         if (strcmp(active, "guest") == 0) {
             users_sign_in(s, "guest", "Guest", "slate");
             return;
         }
-        for (int i = 0; i < g.count; i++) {
-            if (strcmp(g.users[i].id, active) == 0) {
-                users_sign_in(s, g.users[i].id, g.users[i].name,
-                              g.users[i].color);
+        for (int i = 0; i < s->users.count; i++) {
+            if (strcmp(s->users.users[i].id, active) == 0) {
+                users_sign_in(s, s->users.users[i].id, s->users.users[i].name,
+                              s->users.users[i].color);
                 return;
             }
         }
@@ -611,28 +391,23 @@ users_delete_profile(struct playos_shell *s, const char *id, int delete_data)
 void
 screen_users_enter(struct playos_shell *s)
 {
-    Texture2D keep_tex = g.glow_tex;
-    bool keep_done = g.glow_done;
-
-    memset(&g, 0, sizeof(g));
-    g.glow_tex = keep_tex;
-    g.glow_done = keep_done;
-    g.cursor = 0;
-    g.mode = UM_PICKER;
-    g.color_cursor = 0;
+    shell_users_state_reset(&s->users);
+    s->users.cursor = 0;
+    s->users.mode = UM_PICKER;
+    s->users.color_cursor = 0;
     (void)users_load(s);
 
-    for (int i = 0; i < g.count; i++) {
-        if (strcmp(g.users[i].id, g.active) == 0) {
-            g.cursor = i + 1;   /* display order: 0 is Create New User */
+    for (int i = 0; i < s->users.count; i++) {
+        if (strcmp(s->users.users[i].id, s->users.active) == 0) {
+            s->users.cursor = i + 1;   /* display order: 0 is Create New User */
             break;
         }
     }
-    if (g.cursor >= g.count + 2)
-        g.cursor = 0;
-    g.pos = (float)g.cursor;
+    if (s->users.cursor >= s->users.count + 2)
+        s->users.cursor = 0;
+    s->users.pos = (float)s->users.cursor;
     PLAYOS_LOG_I("users", "picker: %d local user(s), active %s, from_switch=%d",
-                 g.count, g.active, s->users_from_switch);
+                 s->users.count, s->users.active, s->users_from_switch);
 }
 
 static void
@@ -642,33 +417,33 @@ users_handle_osk(struct playos_shell *s)
 
     while (playos_input_poll_text(&ev)) {
         if (ev.type == PLAYOS_TEXT_EVENT_CHANGED) {
-            snprintf(g.osk_text, sizeof(g.osk_text), "%.*s",
-                     (int)sizeof(g.osk_text) - 1, ev.text);
+            snprintf(s->users.osk_text, sizeof(s->users.osk_text), "%.*s",
+                     (int)sizeof(s->users.osk_text) - 1, ev.text);
         } else if (ev.type == PLAYOS_TEXT_EVENT_COMMITTED) {
             char trimmed[65];
-            g.osk_open = 0;
-            snprintf(g.osk_text, sizeof(g.osk_text), "%.*s",
-                     (int)sizeof(g.osk_text) - 1, ev.text);
-            users_name_trim(g.osk_text, trimmed, sizeof(trimmed));
+            s->users.osk_open = 0;
+            snprintf(s->users.osk_text, sizeof(s->users.osk_text), "%.*s",
+                     (int)sizeof(s->users.osk_text) - 1, ev.text);
+            users_name_trim(s->users.osk_text, trimmed, sizeof(trimmed));
             if (!users_name_ok(trimmed)) {
                 show_message(s, "Name must be 1-32 characters");
-                g.osk_purpose = OSK_NONE;
+                s->users.osk_purpose = OSK_NONE;
                 return;
             }
-            if (g.osk_purpose == OSK_ADD) {
-                snprintf(g.pending_name, sizeof(g.pending_name), "%s",
+            if (s->users.osk_purpose == OSK_ADD) {
+                snprintf(s->users.pending_name, sizeof(s->users.pending_name), "%s",
                          trimmed);
-                g.pending_create = 1;
-                g.color_cursor = g.count % 8;
-                g.mode = UM_COLOR;
-            } else if (g.osk_purpose == OSK_RENAME) {
-                users_update_profile(s, g.target_id, trimmed,
-                                     g.target_color);
+                s->users.pending_create = 1;
+                s->users.color_cursor = s->users.count % 8;
+                s->users.mode = UM_COLOR;
+            } else if (s->users.osk_purpose == OSK_RENAME) {
+                users_update_profile(s, s->users.target_id, trimmed,
+                                     s->users.target_color);
             }
-            g.osk_purpose = OSK_NONE;
+            s->users.osk_purpose = OSK_NONE;
         } else {
-            g.osk_open = 0;
-            g.osk_purpose = OSK_NONE;
+            s->users.osk_open = 0;
+            s->users.osk_purpose = OSK_NONE;
         }
     }
 }
@@ -678,10 +453,10 @@ users_activate_tile(struct playos_shell *s, int idx)
 {
     if (idx <= 0) {
         users_open_osk(s, OSK_ADD);
-    } else if (idx <= g.count) {
+    } else if (idx <= s->users.count) {
         int u = idx - 1;
-        users_sign_in(s, g.users[u].id, g.users[u].name,
-                      g.users[u].color);
+        users_sign_in(s, s->users.users[u].id, s->users.users[u].name,
+                      s->users.users[u].color);
     } else {
         users_sign_in(s, "guest", "Guest", "slate");
     }
@@ -690,12 +465,12 @@ users_activate_tile(struct playos_shell *s, int idx)
 static void
 users_anim_tick(struct playos_shell *s)
 {
-    float target = (float)g.cursor;
-    float diff = target - g.pos;
+    float target = (float)s->users.cursor;
+    float diff = target - s->users.pos;
     float dt;
 
     if (s->reduce_motion || fabsf(diff) < 0.0015f) {
-        g.pos = target;
+        s->users.pos = target;
         return;
     }
     dt = s->frame_time;
@@ -703,50 +478,50 @@ users_anim_tick(struct playos_shell *s)
         dt = 1.0f / 60.0f;
     if (dt > 0.1f)
         dt = 0.1f;
-    g.pos += diff * (1.0f - expf(-dt / 0.085f));
+    s->users.pos += diff * (1.0f - expf(-dt / 0.085f));
 }
 
 void
 screen_users_update(struct playos_shell *s)
 {
-    int total = g.count + 2;
+    int total = s->users.count + 2;
 
     if (s->is_suspended)
         return;
 
     users_anim_tick(s);
 
-    if (g.osk_open) {
+    if (s->users.osk_open) {
         users_handle_osk(s);
         return;
     }
 
-    if (g.mode == UM_PICKER) {
+    if (s->users.mode == UM_PICKER) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) ||
             shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT))
-            g.cursor = (g.cursor + total - 1) % total;
+            s->users.cursor = (s->users.cursor + total - 1) % total;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) ||
                  shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT))
-            g.cursor = (g.cursor + 1) % total;
+            s->users.cursor = (s->users.cursor + 1) % total;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_L1)) {
-            g.cursor = (g.cursor + total - 1) % total;
+            s->users.cursor = (s->users.cursor + total - 1) % total;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_R1)) {
-            g.cursor = (g.cursor + 1) % total;
+            s->users.cursor = (s->users.cursor + 1) % total;
         }
 
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            users_activate_tile(s, g.cursor);
+            users_activate_tile(s, s->users.cursor);
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
-            if (g.cursor >= 1 && g.cursor <= g.count) {
-                int u = g.cursor - 1;
-                snprintf(g.target_id, sizeof(g.target_id), "%s",
-                         g.users[u].id);
-                snprintf(g.target_name, sizeof(g.target_name), "%s",
-                         g.users[u].name);
-                snprintf(g.target_color, sizeof(g.target_color), "%s",
-                         g.users[u].color);
-                g.manage_cursor = 0;
-                g.mode = UM_MANAGE;
+            if (s->users.cursor >= 1 && s->users.cursor <= s->users.count) {
+                int u = s->users.cursor - 1;
+                snprintf(s->users.target_id, sizeof(s->users.target_id), "%s",
+                         s->users.users[u].id);
+                snprintf(s->users.target_name, sizeof(s->users.target_name), "%s",
+                         s->users.users[u].name);
+                snprintf(s->users.target_color, sizeof(s->users.target_color), "%s",
+                         s->users.users[u].color);
+                s->users.manage_cursor = 0;
+                s->users.mode = UM_MANAGE;
             } else {
                 show_message(s, "Guest and Create New User cannot be managed");
             }
@@ -757,20 +532,20 @@ screen_users_update(struct playos_shell *s)
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST) ||
                    shell_input_button_pressed(s, PLAYOS_BUTTON_START)) {
-            g.power_cursor = 0;
-            g.power_confirm = 0;
-            g.target_color[0] = '\0';
-            g.mode = UM_POWER;
+            s->users.power_cursor = 0;
+            s->users.power_confirm = 0;
+            s->users.target_color[0] = '\0';
+            s->users.mode = UM_POWER;
         }
         return;
     }
 
-    if (g.mode == UM_POWER) {
-        if (g.power_confirm) {
+    if (s->users.mode == UM_POWER) {
+        if (s->users.power_confirm) {
             if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
                 settings_flush_now(s);
 #ifdef PLAYOS_TRUSTED_IPC
-                if (g.power_cursor == 1) {
+                if (s->users.power_cursor == 1) {
                     PLAYOS_LOG_I("users", "power: restart confirmed");
                     playos_trusted_reboot(-1);
                 } else {
@@ -778,90 +553,90 @@ screen_users_update(struct playos_shell *s)
                     playos_trusted_shutdown(-1);
                 }
 #endif
-                g.power_confirm = 0;
-                g.mode = UM_PICKER;
+                s->users.power_confirm = 0;
+                s->users.mode = UM_PICKER;
             } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-                g.power_confirm = 0;
+                s->users.power_confirm = 0;
             }
             return;
         }
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) &&
-            g.power_cursor > 0)
-            g.power_cursor--;
+            s->users.power_cursor > 0)
+            s->users.power_cursor--;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
-                 g.power_cursor < 2)
-            g.power_cursor++;
+                 s->users.power_cursor < 2)
+            s->users.power_cursor++;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            g.mode = UM_PICKER;
+            s->users.mode = UM_PICKER;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            if (g.power_cursor == 0) {
+            if (s->users.power_cursor == 0) {
                 settings_flush_now(s);
 #ifdef PLAYOS_TRUSTED_IPC
                 PLAYOS_LOG_I("users", "power: rest mode requested");
                 (void)playos_trusted_suspend(-1);
 #endif
-                g.mode = UM_PICKER;
+                s->users.mode = UM_PICKER;
             } else {
-                g.power_confirm = 1;
+                s->users.power_confirm = 1;
             }
         }
         return;
     }
 
-    if (g.mode == UM_MANAGE) {
+    if (s->users.mode == UM_MANAGE) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) &&
-            g.manage_cursor > 0)
-            g.manage_cursor--;
+            s->users.manage_cursor > 0)
+            s->users.manage_cursor--;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
-                 g.manage_cursor < 2)
-            g.manage_cursor++;
+                 s->users.manage_cursor < 2)
+            s->users.manage_cursor++;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            g.mode = UM_PICKER;
+            s->users.mode = UM_PICKER;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            if (g.manage_cursor == 0) {
+            if (s->users.manage_cursor == 0) {
                 users_open_osk(s, OSK_RENAME);
-                if (g.osk_open)
-                    g.mode = UM_PICKER;
-            } else if (g.manage_cursor == 1) {
-                g.pending_create = 0;
-                g.color_cursor = color_index(g.target_color);
-                g.mode = UM_COLOR;
+                if (s->users.osk_open)
+                    s->users.mode = UM_PICKER;
+            } else if (s->users.manage_cursor == 1) {
+                s->users.pending_create = 0;
+                s->users.color_cursor = color_index(s->users.target_color);
+                s->users.mode = UM_COLOR;
             } else {
-                g.delete_cursor = 0;
-                g.mode = UM_DELETE;
+                s->users.delete_cursor = 0;
+                s->users.mode = UM_DELETE;
             }
         }
         return;
     }
 
-    if (g.mode == UM_COLOR) {
+    if (s->users.mode == UM_COLOR) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT))
-            g.color_cursor = (g.color_cursor + 7) % 8;
+            s->users.color_cursor = (s->users.color_cursor + 7) % 8;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT))
-            g.color_cursor = (g.color_cursor + 1) % 8;
+            s->users.color_cursor = (s->users.color_cursor + 1) % 8;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            g.mode = UM_PICKER;
+            s->users.mode = UM_PICKER;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            if (g.pending_create) {
+            if (s->users.pending_create) {
                 char cname[16];
-                snprintf(cname, sizeof(cname), "%s", k_colors[g.color_cursor]);
-                users_create_and_sign_in(s, g.pending_name, cname);
+                snprintf(cname, sizeof(cname), "%s", k_colors[s->users.color_cursor]);
+                users_create_and_sign_in(s, s->users.pending_name, cname);
             } else {
-                users_update_profile(s, g.target_id, g.target_name,
-                                     k_colors[g.color_cursor]);
+                users_update_profile(s, s->users.target_id, s->users.target_name,
+                                     k_colors[s->users.color_cursor]);
             }
         }
         return;
     }
 
-    if (g.mode == UM_DELETE) {
+    if (s->users.mode == UM_DELETE) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) ||
             shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN))
-            g.delete_cursor = !g.delete_cursor;
+            s->users.delete_cursor = !s->users.delete_cursor;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            g.mode = UM_PICKER;
+            s->users.mode = UM_PICKER;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            users_delete_profile(s, g.target_id, g.delete_cursor == 0);
+            users_delete_profile(s, s->users.target_id, s->users.delete_cursor == 0);
         }
         return;
     }
@@ -923,34 +698,6 @@ users_ring(float cx, float cy, float radius, float thickness,
 }
 
 static void
-users_glow_ensure(void)
-{
-    if (g.glow_done)
-        return;
-    g.glow_done = true;
-    {
-        Image img = GenImageGradientRadial(256, 256, 0.0f, WHITE, BLANK);
-        g.glow_tex = LoadTextureFromImage(img);
-        UnloadImage(img);
-    }
-}
-
-static void
-users_draw_glow(float cx, float cy, float radius,
-                float r, float g_out, float b, float a)
-{
-    if (g.glow_tex.id == 0 || radius <= 0.0f)
-        return;
-    DrawTexturePro(g.glow_tex,
-                   (Rectangle){ 0.0f, 0.0f, (float)g.glow_tex.width,
-                                (float)g.glow_tex.height },
-                   (Rectangle){ cx - radius, cy - radius,
-                                radius * 2.0f, radius * 2.0f },
-                   (Vector2){ 0.0f, 0.0f }, 0.0f,
-                   users_rgba(r, g_out, b, a));
-}
-
-static void
 users_draw_pill(float x, float y, float w, float h,
                 float r, float g_c, float b, float a)
 {
@@ -990,7 +737,7 @@ static void
 users_draw_hint_row(struct playos_shell *s, const users_hint *hints, int n,
                     float y, bool right)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     float scale = ui_font_scale(h, UI_FONT_META_FRAC);
@@ -1080,90 +827,22 @@ users_draw_hints(struct playos_shell *s, float y,
 }
 
 static void
-users_tile_text(int idx, const char **label, const char **color, int *kind)
+users_tile_text(const struct playos_shell *s, int idx, const char **label,
+                const char **color, int *kind)
 {
     if (idx <= 0) {
         *label = "Create New User";
         *color = "teal";
         *kind = 2;
-    } else if (idx <= g.count) {
-        *label = g.users[idx - 1].name;
-        *color = g.users[idx - 1].color;
+    } else if (idx <= s->users.count) {
+        *label = s->users.users[idx - 1].name;
+        *color = s->users.users[idx - 1].color;
         *kind = 0;
     } else {
         *label = "Guest";
         *color = "slate";
         *kind = 1;
     }
-}
-
-static void
-users_draw_glow_ellipse(float cx, float cy, float rx, float ry,
-                        float r, float g_out, float b, float a)
-{
-    if (g.glow_tex.id == 0 || rx <= 0.0f || ry <= 0.0f)
-        return;
-    DrawTexturePro(g.glow_tex,
-                   (Rectangle){ 0.0f, 0.0f, (float)g.glow_tex.width,
-                                (float)g.glow_tex.height },
-                   (Rectangle){ cx - rx, cy - ry, rx * 2.0f, ry * 2.0f },
-                   (Vector2){ 0.0f, 0.0f }, 0.0f,
-                   users_rgba(r, g_out, b, a));
-}
-
-static void
-users_draw_waves(struct playos_shell *s, float u)
-{
-    float w = (float)s->output_width;
-    float h = (float)s->output_height;
-    float design_w = w / u;
-    float base = h * 0.55f;
-    float time = (float)s->bg_anim_time * 0.48f;
-
-    for (int i = 0; i < 10; i++) {
-        float amp = (62.0f + (float)i * 4.0f) * u;
-        float phase = time + (float)i * 0.20f;
-        float offset = base + ((float)i - 5.0f) * 13.0f * u;
-        float alpha = 0.10f + (float)(i % 3) * 0.05f;
-        float lw = (i == 4 ? 2.2f : 1.3f) * u;
-        float px = 0.0f, py = 0.0f;
-        const int segs = 140;
-
-        for (int k = 0; k <= segs; k++) {
-            float xd = design_w * (float)k / (float)segs;
-            float y = offset
-                    + sinf(xd * 0.0032f + phase) * amp
-                    + cosf(xd * 0.0032f * 0.55f - phase * 0.65f)
-                      * amp * 0.45f;
-            float xs = xd * u;
-            if (k > 0)
-                render_draw_line(px, py, xs, y, lw,
-                                 LD_WAVE_R, LD_WAVE_G, LD_WAVE_B, alpha);
-            px = xs;
-            py = y;
-        }
-    }
-}
-
-static void
-users_draw_background(struct playos_shell *s, float u)
-{
-    float w = (float)s->output_width;
-    float h = (float)s->output_height;
-
-    render_draw_rect_gradient_v(0.0f, 0.0f, w, h * 0.5f,
-                                LD_BG_DEEP_R, LD_BG_DEEP_G, LD_BG_DEEP_B,
-                                1.0f,
-                                LD_BG_MID_R, LD_BG_MID_G, LD_BG_MID_B, 1.0f);
-    render_draw_rect_gradient_v(0.0f, h * 0.5f, w, h * 0.5f,
-                                LD_BG_MID_R, LD_BG_MID_G, LD_BG_MID_B, 1.0f,
-                                LD_BG_DEEP_R, LD_BG_DEEP_G, LD_BG_DEEP_B,
-                                1.0f);
-    users_draw_waves(s, u);
-    users_glow_ensure();
-    users_draw_glow_ellipse(w * 0.5f, h * 0.5f, 380.0f * u, 210.0f * u,
-                            LD_GLOW_CYAN_R, LD_GLOW_CYAN_G, LD_GLOW_CYAN_B,
-                            0.16f);
 }
 
 static void
@@ -1275,7 +954,7 @@ users_draw_card(struct playos_shell *s, int idx, float cx, float row_cy,
     const char *color_unused;
     int kind;
     float f = users_clampf(focus, 0.0f, 1.0f);
-    bool is_focus = (idx == g.cursor);
+    bool is_focus = (idx == s->users.cursor);
     float base_w, base_h, cs, su, cw, ch, left, top, radius;
     float base_op, card_a, fill_r, fill_g, fill_b, fill_a;
     float border_r, border_g, border_b, border_a, border_thick;
@@ -1288,41 +967,40 @@ users_draw_card(struct playos_shell *s, int idx, float cx, float row_cy,
     const char *title;
     char subtitle[96];
 
-    users_tile_text(idx, &label, &color_unused, &kind);
+    users_tile_text(s, idx, &label, &color_unused, &kind);
     (void)color_unused;
 
-    base_w = (LD_CARD_W + (LD_CARD_SEL_W - LD_CARD_W) * f) * u * depth;
-    base_h = (LD_CARD_H + (LD_CARD_SEL_H - LD_CARD_H) * f) * u * depth;
+    base_w = (XMB_CARD_W + (XMB_CARD_SEL_W - XMB_CARD_W) * f) * u * depth;
+    base_h = (XMB_CARD_H + (XMB_CARD_SEL_H - XMB_CARD_H) * f) * u * depth;
     cs = 1.0f + 0.05f * f;
     su = u * cs * depth;
     cw = base_w * cs;
     ch = base_h * cs;
     left = cx - cw * 0.5f;
     top = row_cy - ch * 0.5f;
-    radius = LD_CARD_RADIUS * su;
+    radius = XMB_CARD_RADIUS * su;
 
     base_op = (kind == 2) ? 0.75f : 0.80f;
     card_a = ui_lerpf(base_op, 1.0f, f) * opacity;
 
-    ur = (kind == 2) ? LD_SURF_LOW_R : LD_SURF_CONT_R;
-    ug = (kind == 2) ? LD_SURF_LOW_G : LD_SURF_CONT_G;
-    ub = (kind == 2) ? LD_SURF_LOW_B : LD_SURF_CONT_B;
+    ur = (kind == 2) ? XMB_SURF_LOW_R : XMB_SURF_CONT_R;
+    ug = (kind == 2) ? XMB_SURF_LOW_G : XMB_SURF_CONT_G;
+    ub = (kind == 2) ? XMB_SURF_LOW_B : XMB_SURF_CONT_B;
     ua = (kind == 2) ? 0.65f : 0.70f;
-    fill_r = ui_lerpf(ur, LD_SURF_HIGH_R, f);
-    fill_g = ui_lerpf(ug, LD_SURF_HIGH_G, f);
-    fill_b = ui_lerpf(ub, LD_SURF_HIGH_B, f);
+    fill_r = ui_lerpf(ur, XMB_SURF_HIGH_R, f);
+    fill_g = ui_lerpf(ug, XMB_SURF_HIGH_G, f);
+    fill_b = ui_lerpf(ub, XMB_SURF_HIGH_B, f);
     fill_a = ui_lerpf(ua, 0.85f, f) * card_a;
 
-    border_r = ui_lerpf(LD_OUTLINE_VAR_R, LD_FOCUS_R, f);
-    border_g = ui_lerpf(LD_OUTLINE_VAR_G, LD_FOCUS_G, f);
-    border_b = ui_lerpf(LD_OUTLINE_VAR_B, LD_FOCUS_B, f);
+    border_r = ui_lerpf(XMB_OUTLINE_VAR_R, XMB_FOCUS_R, f);
+    border_g = ui_lerpf(XMB_OUTLINE_VAR_G, XMB_FOCUS_G, f);
+    border_b = ui_lerpf(XMB_OUTLINE_VAR_B, XMB_FOCUS_B, f);
     border_a = ui_lerpf(0.80f * card_a, 1.0f, f);
     border_thick = (1.0f + f) * su;
 
     if (f > 0.01f && opacity > 0.01f) {
-        users_glow_ensure();
-        users_draw_glow(cx, row_cy, (cw > ch ? cw : ch) * 0.82f,
-                        LD_GLOW_CYAN_R, LD_GLOW_CYAN_G, LD_GLOW_CYAN_B,
+        xmb_draw_glow(cx, row_cy, (cw > ch ? cw : ch) * 0.82f,
+                        XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
                         0.26f * f * opacity);
         for (int k = 1; k <= 6; k++) {
             float grow = 4.0f * su * f * (float)k;
@@ -1330,8 +1008,8 @@ users_draw_card(struct playos_shell *s, int idx, float cx, float row_cy,
                                      cw + 2.0f * grow,
                                      ch + 2.0f * grow,
                                      radius + grow,
-                                     LD_GLOW_CYAN_R, LD_GLOW_CYAN_G,
-                                     LD_GLOW_CYAN_B, 0.022f * f * opacity);
+                                     XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                     XMB_GLOW_CYAN_B, 0.022f * f * opacity);
         }
     }
     render_draw_rect_rounded(left, top, cw, ch, radius,
@@ -1340,13 +1018,13 @@ users_draw_card(struct playos_shell *s, int idx, float cx, float row_cy,
                                    border_thick, border_r, border_g,
                                    border_b, border_a);
 
-    pad = LD_ROW_PAD_X * su;
+    pad = XMB_ROW_PAD_X * su;
     inner_w = cw - 2.0f * pad;
     content_h = ch - 2.0f * pad;
     title_design = 18.0f + 10.0f * f;
     sub_design = 15.0f - 2.0f * f;
-    title_scale = ld_font_scale(title_design, su);
-    sub_scale = ld_font_scale(sub_design, su);
+    title_scale = xmb_font_scale(title_design, su);
+    sub_scale = xmb_font_scale(sub_design, su);
     title_px = (float)render_font_size(title_scale);
     sub_px = (float)render_font_size(sub_scale);
     gap_xs = 4.0f * su;
@@ -1357,8 +1035,8 @@ users_draw_card(struct playos_shell *s, int idx, float cx, float row_cy,
         float text_w = inner_w;
         float tw;
 
-        av_design = LD_AVATAR_UNSEL
-                  + (LD_AVATAR_SEL - LD_AVATAR_UNSEL) * f;
+        av_design = XMB_AVATAR_UNSEL
+                  + (XMB_AVATAR_SEL - XMB_AVATAR_UNSEL) * f;
         av_d = av_design * su;
         av_r = av_d * 0.5f;
         av_cx = cx;
@@ -1366,30 +1044,29 @@ users_draw_card(struct playos_shell *s, int idx, float cx, float row_cy,
 
         /* Avatar bloom and circle. */
         if (f > 0.01f && opacity > 0.01f) {
-            users_glow_ensure();
-            users_draw_glow(av_cx, av_cy, av_r + 22.0f * su,
-                            LD_GLOW_CYAN_R, LD_GLOW_CYAN_G,
-                            LD_GLOW_CYAN_B, 0.55f * f * opacity);
-            users_draw_glow(av_cx, av_cy, av_r + 38.0f * su,
-                            LD_GLOW_CYAN_R, LD_GLOW_CYAN_G,
-                            LD_GLOW_CYAN_B, 0.30f * f * opacity);
+                xmb_draw_glow(av_cx, av_cy, av_r + 22.0f * su,
+                            XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                            XMB_GLOW_CYAN_B, 0.55f * f * opacity);
+            xmb_draw_glow(av_cx, av_cy, av_r + 38.0f * su,
+                            XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                            XMB_GLOW_CYAN_B, 0.30f * f * opacity);
         }
         {
             float base_ar, base_ag, base_ab, base_aa;
             if (kind == 2) {
-                base_ar = LD_SURF_CONT_R;
-                base_ag = LD_SURF_CONT_G;
-                base_ab = LD_SURF_CONT_B;
+                base_ar = XMB_SURF_CONT_R;
+                base_ag = XMB_SURF_CONT_G;
+                base_ab = XMB_SURF_CONT_B;
                 base_aa = 0.80f;
             } else {
-                base_ar = LD_SURF_HIGH_R;
-                base_ag = LD_SURF_HIGH_G;
-                base_ab = LD_SURF_HIGH_B;
+                base_ar = XMB_SURF_HIGH_R;
+                base_ag = XMB_SURF_HIGH_G;
+                base_ab = XMB_SURF_HIGH_B;
                 base_aa = 0.90f;
             }
-            float tr = ui_lerpf(LD_SURF_HIGH_R, LD_GLOW_CYAN_R, 0.20f);
-            float tg = ui_lerpf(LD_SURF_HIGH_G, LD_GLOW_CYAN_G, 0.20f);
-            float tb = ui_lerpf(LD_SURF_HIGH_B, LD_GLOW_CYAN_B, 0.20f);
+            float tr = ui_lerpf(XMB_SURF_HIGH_R, XMB_GLOW_CYAN_R, 0.20f);
+            float tg = ui_lerpf(XMB_SURF_HIGH_G, XMB_GLOW_CYAN_G, 0.20f);
+            float tb = ui_lerpf(XMB_SURF_HIGH_B, XMB_GLOW_CYAN_B, 0.20f);
             aur = ui_lerpf(base_ar, tr, f);
             aug = ui_lerpf(base_ag, tg, f);
             aub = ui_lerpf(base_ab, tb, f);
@@ -1397,19 +1074,19 @@ users_draw_card(struct playos_shell *s, int idx, float cx, float row_cy,
             users_fill_circle(av_cx, av_cy, av_r, aur, aug, aub, aua);
         }
         if (kind == 2) {
-            base_br = LD_OUTLINE_R;
-            base_bg = LD_OUTLINE_G;
-            base_bb = LD_OUTLINE_B;
+            base_br = XMB_OUTLINE_R;
+            base_bg = XMB_OUTLINE_G;
+            base_bb = XMB_OUTLINE_B;
             base_ba = 1.0f;
         } else {
-            base_br = LD_OUTLINE_VAR_R;
-            base_bg = LD_OUTLINE_VAR_G;
-            base_bb = LD_OUTLINE_VAR_B;
+            base_br = XMB_OUTLINE_VAR_R;
+            base_bg = XMB_OUTLINE_VAR_G;
+            base_bb = XMB_OUTLINE_VAR_B;
             base_ba = 0.80f;
         }
-        br = ui_lerpf(base_br, LD_FOCUS_R, f);
-        bg_c = ui_lerpf(base_bg, LD_FOCUS_G, f);
-        bb = ui_lerpf(base_bb, LD_FOCUS_B, f);
+        br = ui_lerpf(base_br, XMB_FOCUS_R, f);
+        bg_c = ui_lerpf(base_bg, XMB_FOCUS_G, f);
+        bb = ui_lerpf(base_bb, XMB_FOCUS_B, f);
         ba = ui_lerpf(base_ba * card_a, 1.0f, f);
         bthick = (kind == 2 ? ui_lerpf(1.0f, 2.0f, f) : 2.0f) * su;
         if (bthick < 1.0f)
@@ -1422,9 +1099,9 @@ users_draw_card(struct playos_shell *s, int idx, float cx, float row_cy,
                        br, bg_c, bb, ba);
 
         /* Avatar glyph. */
-        icr = ui_lerpf(LD_ON_SURF_R, LD_FOCUS_R, f);
-        icg = ui_lerpf(LD_ON_SURF_G, LD_FOCUS_G, f);
-        icb = ui_lerpf(LD_ON_SURF_B, LD_FOCUS_B, f);
+        icr = ui_lerpf(XMB_ON_SURF_R, XMB_FOCUS_R, f);
+        icg = ui_lerpf(XMB_ON_SURF_G, XMB_FOCUS_G, f);
+        icb = ui_lerpf(XMB_ON_SURF_B, XMB_FOCUS_B, f);
         ica = card_a;
         if (kind == 2) {
             float size = (24.0f + 12.0f * f) * su;
@@ -1439,11 +1116,11 @@ users_draw_card(struct playos_shell *s, int idx, float cx, float row_cy,
                                   av_cx - size * 0.5f,
                                   av_cy - size * 0.5f,
                                   size,
-                                  LD_FOCUS_R, LD_FOCUS_G, LD_FOCUS_B,
+                                  XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B,
                                   1.0f);
         } else {
             char initials[4];
-            float iscale = ld_font_scale(30.0f, su);
+            float iscale = xmb_font_scale(30.0f, su);
             float ipx = (float)render_font_size(iscale);
             float iw;
             users_card_initials(label, initials, sizeof(initials));
@@ -1465,7 +1142,7 @@ users_draw_card(struct playos_shell *s, int idx, float cx, float row_cy,
         } else {
             title = label;
             if (is_focus)
-                users_last_active_text(g.users[idx - 1].last_active_at,
+                users_last_active_text(s->users.users[idx - 1].last_active_at,
                                        subtitle, sizeof(subtitle));
             else
                 snprintf(subtitle, sizeof(subtitle), "Local Account");
@@ -1474,22 +1151,22 @@ users_draw_card(struct playos_shell *s, int idx, float cx, float row_cy,
         {
             int tface = is_focus ? RENDER_FONT_DISPLAY
                                  : RENDER_FONT_DISPLAY_SEMIBOLD;
-            float sr = ui_lerpf(LD_ON_SURF_VAR_R, LD_PRIMARY_R, f);
-            float sg = ui_lerpf(LD_ON_SURF_VAR_G, LD_PRIMARY_G, f);
-            float sb = ui_lerpf(LD_ON_SURF_VAR_B, LD_PRIMARY_B, f);
+            float sr = ui_lerpf(XMB_ON_SURF_VAR_R, XMB_PRIMARY_R, f);
+            float sg = ui_lerpf(XMB_ON_SURF_VAR_G, XMB_PRIMARY_G, f);
+            float sb = ui_lerpf(XMB_ON_SURF_VAR_B, XMB_PRIMARY_B, f);
 
             tw = render_text_width_face(tface, title, title_scale);
             if (tw > text_w) {
                 render_draw_text_face_clipped(tface, title, text_x,
                                               block_top, title_scale,
-                                              text_w, LD_ON_SURF_R,
-                                              LD_ON_SURF_G, LD_ON_SURF_B,
+                                              text_w, XMB_ON_SURF_R,
+                                              XMB_ON_SURF_G, XMB_ON_SURF_B,
                                               card_a);
             } else {
                 render_draw_text_face(tface, title,
                                       cx - tw * 0.5f, block_top,
-                                      title_scale, LD_ON_SURF_R,
-                                      LD_ON_SURF_G, LD_ON_SURF_B, card_a);
+                                      title_scale, XMB_ON_SURF_R,
+                                      XMB_ON_SURF_G, XMB_ON_SURF_B, card_a);
             }
             tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, subtitle,
                                         sub_scale);
@@ -1530,15 +1207,15 @@ users_draw_modal_box(struct playos_shell *s, float bw_frac, float bh_frac,
 static void
 users_draw_power(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float h = (float)s->output_height;
     float base = h / 240.0f * s->dpi_scale;
     float bx, by, bw, bh;
     static const char *rows[3] = { "Rest Mode", "Restart", "Turn Off" };
     int i;
 
-    if (g.power_confirm) {
-        const char *title = (g.power_cursor == 1) ? "Restart PlayOS?"
+    if (s->users.power_confirm) {
+        const char *title = (s->users.power_cursor == 1) ? "Restart PlayOS?"
                                                   : "Turn Off PlayOS?";
         users_draw_modal_box(s, 0.42f, 0.30f, &bx, &by, &bw, &bh);
         render_draw_text_bold("POWER", bx + bw * 0.07f, by + bh * 0.09f,
@@ -1568,7 +1245,7 @@ users_draw_power(struct playos_shell *s)
         float ry = by + bh * 0.34f + (float)i * (row_h + row_gap);
         float row_scale = base * 0.48f;
         float rf = (float)render_font_size(row_scale);
-        bool sel = (i == g.power_cursor);
+        bool sel = (i == s->users.power_cursor);
         if (sel) {
             users_draw_pill(rx, ry, rw, row_h,
                             t->focus_r, t->focus_g, t->focus_b, 0.28f);
@@ -1590,7 +1267,7 @@ users_draw_power(struct playos_shell *s)
 static void
 users_draw_manage(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float h = (float)s->output_height;
     float base = h / 240.0f * s->dpi_scale;
     float bx, by, bw, bh;
@@ -1603,7 +1280,7 @@ users_draw_manage(struct playos_shell *s)
     };
 
     users_draw_modal_box(s, 0.40f, 0.45f, &bx, &by, &bw, &bh);
-    shell_profile_color_rgb(g.target_color, &cr, &cg, &cb);
+    shell_profile_color_rgb(s->users.target_color, &cr, &cg, &cb);
 
     render_draw_text_bold("USER OPTIONS", bx + bw * 0.08f, by + bh * 0.075f,
                           base * 0.28f, 0.68f, 0.78f, 0.95f, 0.85f);
@@ -1614,7 +1291,7 @@ users_draw_manage(struct playos_shell *s)
         float name_font = (float)render_font_size(base * 0.55f);
         users_fill_circle(ax, ay, r, cr, cg, cb, 1.0f);
         users_ring(ax, ay, r, r * 0.06f, 1.0f, 1.0f, 1.0f, 0.35f);
-        render_draw_text_bold(g.target_name, ax + r * 1.5f,
+        render_draw_text_bold(s->users.target_name, ax + r * 1.5f,
                               ay - name_font * 0.42f, base * 0.55f,
                               1.0f, 1.0f, 1.0f, 1.0f);
     }
@@ -1625,7 +1302,7 @@ users_draw_manage(struct playos_shell *s)
         float ry = by + bh * 0.36f + (float)i * (row_h + row_gap);
         float row_scale = base * 0.48f;
         float rf = (float)render_font_size(row_scale);
-        bool sel = (i == g.manage_cursor);
+        bool sel = (i == s->users.manage_cursor);
         if (sel) {
             users_draw_pill(rx, ry, rw, row_h,
                             t->focus_r, t->focus_g, t->focus_b, 0.28f);
@@ -1648,7 +1325,7 @@ users_draw_manage(struct playos_shell *s)
 static void
 users_draw_color(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float h = (float)s->output_height;
     float base = h / 240.0f * s->dpi_scale;
     float bx, by, bw, bh;
@@ -1659,8 +1336,8 @@ users_draw_color(struct playos_shell *s)
 
     users_draw_modal_box(s, 0.52f, 0.38f, &bx, &by, &bw, &bh);
     snprintf(title, sizeof(title), "%s",
-             g.pending_create ? g.pending_name : g.target_name);
-    render_draw_text_bold(g.pending_create ? "NEW USER" : "CHANGE COLOUR",
+             s->users.pending_create ? s->users.pending_name : s->users.target_name);
+    render_draw_text_bold(s->users.pending_create ? "NEW USER" : "CHANGE COLOUR",
                           bx + bw * 0.07f, by + bh * 0.085f,
                           base * 0.28f, 0.68f, 0.78f, 0.95f, 0.85f);
     render_draw_text_bold(title, bx + bw * 0.07f, by + bh * 0.18f,
@@ -1669,16 +1346,15 @@ users_draw_color(struct playos_shell *s)
     cy = by + bh * 0.48f;
     step = (bw * 0.86f) / 8.0f;
     cx = bx + bw * 0.07f + step * 0.5f;
-    users_glow_ensure();
     {
         float rr, gg, bb;
-        shell_profile_color_rgb(k_colors[g.color_cursor], &rr, &gg, &bb);
-        users_draw_glow(cx + step * (float)g.color_cursor, cy,
+        shell_profile_color_rgb(k_colors[s->users.color_cursor], &rr, &gg, &bb);
+        xmb_draw_glow(cx + step * (float)s->users.color_cursor, cy,
                         step * 0.85f, rr, gg, bb, 0.34f);
     }
     for (i = 0; i < 8; i++) {
         float rr, gg, bb;
-        bool sel = (i == g.color_cursor);
+        bool sel = (i == s->users.color_cursor);
         shell_profile_color_rgb(k_colors[i], &rr, &gg, &bb);
         users_fill_circle(cx, cy, step * 0.34f,
                           rr * 0.80f, gg * 0.80f, bb * 0.80f, 1.0f);
@@ -1695,7 +1371,7 @@ users_draw_color(struct playos_shell *s)
         cx += step;
     }
 
-    snprintf(cname, sizeof(cname), "%s", k_colors[g.color_cursor]);
+    snprintf(cname, sizeof(cname), "%s", k_colors[s->users.color_cursor]);
     for (i = 0; cname[i]; i++)
         cname[i] = (char)toupper((unsigned char)cname[i]);
     users_text_center(cname, bx + bw * 0.5f, by + bh * 0.67f,
@@ -1711,7 +1387,7 @@ users_draw_color(struct playos_shell *s)
 static void
 users_draw_delete(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float h = (float)s->output_height;
     float base = h / 240.0f * s->dpi_scale;
     float bx, by, bw, bh;
@@ -1725,7 +1401,7 @@ users_draw_delete(struct playos_shell *s)
     };
 
     users_draw_modal_box(s, 0.47f, 0.42f, &bx, &by, &bw, &bh);
-    snprintf(title, sizeof(title), "Delete %s?", g.target_name);
+    snprintf(title, sizeof(title), "Delete %s?", s->users.target_name);
     render_draw_text_bold("DELETE USER", bx + bw * 0.07f, by + bh * 0.085f,
                           base * 0.28f, 1.0f, 0.55f, 0.52f, 0.90f);
     render_draw_text_bold(title, bx + bw * 0.07f, by + bh * 0.18f,
@@ -1737,7 +1413,7 @@ users_draw_delete(struct playos_shell *s)
         float ry = by + bh * 0.38f + (float)i * (row_h + row_gap);
         float row_scale = base * 0.44f;
         float rf = (float)render_font_size(row_scale);
-        bool sel = (i == g.delete_cursor);
+        bool sel = (i == s->users.delete_cursor);
         if (sel) {
             users_draw_pill(rx, ry, rw, row_h, 1.0f, 0.32f, 0.30f, 0.30f);
             users_draw_pill(rx + rw * 0.02f, ry + row_h * 0.22f,
@@ -1750,7 +1426,7 @@ users_draw_delete(struct playos_shell *s)
                          sel ? 0.78f : 0.84f, sel ? 1.0f : 0.90f);
     }
 
-    users_text_center(g.delete_cursor == 0 ? "This cannot be undone."
+    users_text_center(s->users.delete_cursor == 0 ? "This cannot be undone."
                                            : "The profile is removed; files stay on disk.",
                       bx + bw * 0.5f, by + bh * 0.72f, base * 0.32f,
                       t->dim_r, t->dim_g, t->dim_b, 0.85f, false);
@@ -1764,80 +1440,12 @@ users_draw_delete(struct playos_shell *s)
 bool
 screen_users_busy(const struct playos_shell *s)
 {
-    if (g.osk_open || g.mode != UM_PICKER)
+    if (s->users.osk_open || s->users.mode != UM_PICKER)
         return true;
     if (s && !s->reduce_motion &&
-        fabsf(g.pos - (float)g.cursor) > 0.002f)
+        fabsf(s->users.pos - (float)s->users.cursor) > 0.002f)
         return true;
-    return g.message[0] && s && s->elapsed_time < g.message_until;
-}
-
-static float
-users_footer_label_width(float u, const char *label)
-{
-    return render_text_width_face(RENDER_FONT_BODY_MEDIUM, label,
-                                  ld_font_scale(17.0f, u));
-}
-
-static float
-users_footer_badge_width(float u, const char *badge, int pill)
-{
-    float tw = render_text_width_face(RENDER_FONT_MONO, badge,
-                                      ld_font_scale(15.0f, u));
-    if (pill)
-        return tw + 16.0f * u;
-    return LD_HINT_CIRCLE * u;
-}
-
-static float
-users_footer_item_width(float u, const char *badge, const char *label,
-                        int pill)
-{
-    return users_footer_badge_width(u, badge, pill) + 10.0f * u
-         + users_footer_label_width(u, label);
-}
-
-static void
-users_draw_footer_item(float x, float cy, float u,
-                       const char *badge, const char *label,
-                       int primary, int pill,
-                       float label_r, float label_g, float label_b)
-{
-    float h = LD_HINT_CIRCLE * u;
-    float r = h * 0.5f;
-    float border = 1.0f * u;
-    float lscale = ld_font_scale(15.0f, u);
-    float lpx = (float)render_font_size(lscale);
-    float lab_scale = ld_font_scale(17.0f, u);
-    float lab_px = (float)render_font_size(lab_scale);
-    float bw = users_footer_badge_width(u, badge, pill);
-    float tw = render_text_width_face(RENDER_FONT_MONO, badge, lscale);
-    float bcx = x + bw * 0.5f;
-
-    if (pill) {
-        render_draw_rect_rounded_lines(x, cy - h * 0.5f, bw, h,
-                                       h * 0.5f, border,
-                                       LD_OUTLINE_R, LD_OUTLINE_G,
-                                       LD_OUTLINE_B, 1.0f);
-    } else {
-        if (primary)
-            users_fill_circle(x + r, cy, r - border,
-                              LD_PRIMARY_R, LD_PRIMARY_G, LD_PRIMARY_B,
-                              0.20f);
-        users_ring(x + r, cy, r - border * 0.5f, border,
-                   primary ? LD_FOCUS_R : LD_OUTLINE_R,
-                   primary ? LD_FOCUS_G : LD_OUTLINE_G,
-                   primary ? LD_FOCUS_B : LD_OUTLINE_B, 1.0f);
-    }
-    render_draw_text_face(RENDER_FONT_MONO, badge,
-                          bcx - tw * 0.5f, cy - lpx * 0.50f, lscale,
-                          primary ? LD_FOCUS_R : LD_ON_SURF_R,
-                          primary ? LD_FOCUS_G : LD_ON_SURF_G,
-                          primary ? LD_FOCUS_B : LD_ON_SURF_B, 1.0f);
-    render_draw_text_face(RENDER_FONT_BODY_MEDIUM, label,
-                          x + bw + 10.0f * u,
-                          cy - lab_px * 0.50f, lab_scale,
-                          label_r, label_g, label_b, 1.0f);
+    return s->users.message[0] && s && s->elapsed_time < s->users.message_until;
 }
 
 static void
@@ -1845,40 +1453,49 @@ users_draw_footer(struct playos_shell *s, float u)
 {
     float w = (float)s->output_width;
     float h = (float)s->output_height;
-    float safe_x = LD_SAFE_X * u;
-    float cy = h - LD_SAFE_Y * u - LD_HINT_CIRCLE * 0.5f * u;
+    float safe_x = XMB_SAFE_X * u;
+    float cy = h - XMB_SAFE_Y * u - XMB_HINT_CIRCLE * 0.5f * u;
     float gap = 32.0f * u;
-    const char *a_label = g.cursor == 0 ? "Create" : "Sign In";
-    float total = users_footer_item_width(u, "A", a_label, 0) + gap
-                + users_footer_item_width(u, "Y", "Options", 0) + gap
-                + users_footer_item_width(u, "L1/R1", "Switch User", 1);
+    const char *a_label = s->users.cursor == 0 ? "Create" : "Sign In";
+    float total = xmb_footer_measure_item(u, "A", a_label, 0) + gap
+                + xmb_footer_measure_item(u, "Y", "Options", 0) + gap
+                + xmb_footer_measure_item(u, "L1/R1", "Switch User", 1);
     float x = (w - total) * 0.5f;
+    struct xmb_footer_item_cfg fc = {
+        .pill = 0,
+        .primary = 0,
+        .ring_style = 1,
+        .adaptive_segments = 1,
+        .label_r = XMB_ON_SURF_R,
+        .label_g = XMB_ON_SURF_G,
+        .label_b = XMB_ON_SURF_B,
+    };
 
     if (x < safe_x)
         x = safe_x;
-    users_draw_footer_item(safe_x, cy, u, "X", "Power", 0, 0,
-                           LD_ON_SURF_R, LD_ON_SURF_G, LD_ON_SURF_B);
-    users_draw_footer_item(x, cy, u, "A", a_label, 1, 0,
-                           LD_ON_SURF_R, LD_ON_SURF_G, LD_ON_SURF_B);
-    x += users_footer_item_width(u, "A", a_label, 0) + gap;
-    users_draw_footer_item(x, cy, u, "Y", "Options", 0, 0,
-                           LD_ON_SURF_VAR_R, LD_ON_SURF_VAR_G,
-                           LD_ON_SURF_VAR_B);
-    x += users_footer_item_width(u, "Y", "Options", 0) + gap;
-    users_draw_footer_item(x, cy, u, "L1/R1", "Switch User", 0, 1,
-                           LD_ON_SURF_VAR_R, LD_ON_SURF_VAR_G,
-                           LD_ON_SURF_VAR_B);
+    xmb_draw_footer_item(safe_x, cy, u, "X", "Power", &fc);
+    fc.primary = 1;
+    xmb_draw_footer_item(x, cy, u, "A", a_label, &fc);
+    fc.primary = 0;
+    x += xmb_footer_measure_item(u, "A", a_label, 0) + gap;
+    fc.label_r = XMB_ON_SURF_VAR_R;
+    fc.label_g = XMB_ON_SURF_VAR_G;
+    fc.label_b = XMB_ON_SURF_VAR_B;
+    xmb_draw_footer_item(x, cy, u, "Y", "Options", &fc);
+    x += xmb_footer_measure_item(u, "Y", "Options", 0) + gap;
+    fc.pill = 1;
+    xmb_draw_footer_item(x, cy, u, "L1/R1", "Switch User", &fc);
     {
         const char *right = "AUTOMATIC LOGIN OFF";
-        float rs = ld_font_scale(13.0f, u);
+        float rs = xmb_font_scale(13.0f, u);
         float rpx = (float)render_font_size(rs);
         float rw = render_text_width_face(RENDER_FONT_MONO, right, rs);
         float rx = w - safe_x - rw;
         if (rx > safe_x)
             render_draw_text_face(RENDER_FONT_MONO, right, rx,
                                   cy - rpx * 0.50f, rs,
-                                  LD_ON_SURF_VAR_R, LD_ON_SURF_VAR_G,
-                                  LD_ON_SURF_VAR_B, 0.90f);
+                                  XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                                  XMB_ON_SURF_VAR_B, 0.90f);
     }
 }
 
@@ -1887,7 +1504,7 @@ screen_users_draw(struct playos_shell *s)
 {
     float w = (float)s->output_width;
     float h = (float)s->output_height;
-    int total = g.count + 2;
+    int total = s->users.count + 2;
     float u, safe_y, header_h, footer_h, header_bottom, footer_top;
     float main_cy, gap_xs, gap_stage, h1_scale, p_scale, h1_px, p_px;
     float welcome_h, row_h, stage_h, stage_top, row_cy;
@@ -1897,24 +1514,24 @@ screen_users_draw(struct playos_shell *s)
         return;
 
     u = h / 720.0f;
-    render_begin_frame(LD_BG_DEEP_R, LD_BG_DEEP_G, LD_BG_DEEP_B, 1.0f);
-    users_draw_background(s, u);
+    render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
+    xmb_draw_backdrop(s, u, &k_users_backdrop_cfg);
 
-    safe_y = LD_SAFE_Y * u;
+    safe_y = XMB_SAFE_Y * u;
     header_h = 38.0f * u;
-    footer_h = LD_HINT_CIRCLE * u;
+    footer_h = XMB_HINT_CIRCLE * u;
     header_bottom = safe_y + header_h;
     footer_top = h - safe_y - footer_h;
     main_cy = (header_bottom + footer_top) * 0.5f;
 
-    h1_scale = ld_font_scale(34.0f, u);
-    p_scale = ld_font_scale(18.0f, u);
+    h1_scale = xmb_font_scale(34.0f, u);
+    p_scale = xmb_font_scale(18.0f, u);
     h1_px = (float)render_font_size(h1_scale);
     p_px = (float)render_font_size(p_scale);
     gap_xs = 4.0f * u;
     welcome_h = h1_px + gap_xs + p_px;
     gap_stage = 32.0f * u;
-    row_h = LD_CARD_SEL_H * u;
+    row_h = XMB_CARD_SEL_H * u;
     stage_h = welcome_h + gap_stage + row_h;
     stage_top = main_cy - stage_h * 0.5f;
     row_cy = stage_top + welcome_h + gap_stage + row_h * 0.5f;
@@ -1926,21 +1543,21 @@ screen_users_draw(struct playos_shell *s)
                                           h1_scale);
         render_draw_text_face(RENDER_FONT_DISPLAY, h1,
                               (w - tw) * 0.5f, stage_top, h1_scale,
-                              LD_ON_SURF_R, LD_ON_SURF_G, LD_ON_SURF_B, 1.0f);
+                              XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
         tw = render_text_width_face(RENDER_FONT_BODY, sub, p_scale);
         render_draw_text_face(RENDER_FONT_BODY, sub,
                               (w - tw) * 0.5f,
                               stage_top + h1_px + gap_xs, p_scale,
-                              LD_ON_SURF_VAR_R, LD_ON_SURF_VAR_G,
-                              LD_ON_SURF_VAR_B, 1.0f);
+                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                              XMB_ON_SURF_VAR_B, 1.0f);
     }
 
-    pitch = LD_CARD_PITCH * u;
+    pitch = XMB_CARD_PITCH * u;
     fade_zone = 0.22f * w;
     {
         int ids[16];
         int n = 0;
-        int base = (int)floorf(g.pos);
+        int base = (int)floorf(s->users.pos);
 
         for (int k = -4; k <= 4; k++) {
             int idx = base + k;
@@ -1951,8 +1568,8 @@ screen_users_draw(struct playos_shell *s)
         /* Draw farthest cards first so the centred card stays on top. */
         for (int i = 0; i < n; i++) {
             for (int j = i + 1; j < n; j++) {
-                float da = fabsf((float)ids[i] - g.pos);
-                float db = fabsf((float)ids[j] - g.pos);
+                float da = fabsf((float)ids[i] - s->users.pos);
+                float db = fabsf((float)ids[j] - s->users.pos);
                 if (db > da) {
                     int ti = ids[i];
                     ids[i] = ids[j];
@@ -1962,7 +1579,7 @@ screen_users_draw(struct playos_shell *s)
         }
         for (int i = 0; i < n; i++) {
             int idx = ids[i];
-            float d = (float)idx - g.pos;
+            float d = (float)idx - s->users.pos;
             float ad = fabsf(d);
             float focus = users_clampf(1.0f - ad, 0.0f, 1.0f);
             float depth = ad > 1.0f
@@ -1981,17 +1598,17 @@ screen_users_draw(struct playos_shell *s)
         }
     }
 
-    if (!g.osk_open) {
-        if (g.message[0] && s->elapsed_time < g.message_until) {
+    if (!s->users.osk_open) {
+        if (s->users.message[0] && s->elapsed_time < s->users.message_until) {
             float mscale = ui_font_scale(h, UI_FONT_BODY_FRAC);
-            float mw = render_text_width(g.message, mscale);
+            float mw = render_text_width(s->users.message, mscale);
             float mpx = (float)render_font_size(mscale);
             float ph = mpx * 1.9f;
             float pw = mw + ph * 1.2f;
             float py = h * 0.80f;
             render_draw_rect_rounded((w - pw) * 0.5f, py, pw, ph,
                                      ph * 0.5f, 0.0f, 0.0f, 0.0f, 0.62f);
-            render_draw_text_clipped(g.message, (w - mw) * 0.5f,
+            render_draw_text_clipped(s->users.message, (w - mw) * 0.5f,
                                      py + (ph - mpx) * 0.42f, mscale,
                                      pw * 0.92f,
                                      0.95f, 0.97f, 1.0f, 1.0f);
@@ -2000,21 +1617,21 @@ screen_users_draw(struct playos_shell *s)
         users_draw_footer(s, u);
     }
 
-    if (g.osk_open) {
+    if (s->users.osk_open) {
         render_draw_rect(0.0f, 0.0f, w, h, 0.0f, 0.0f, 0.0f, 0.42f);
-        if (g.osk_text[0]) {
+        if (s->users.osk_text[0]) {
             float scale = ui_font_scale(h, UI_FONT_BODY_FRAC);
-            float tw = render_text_width(g.osk_text, scale);
-            render_draw_text_bold(g.osk_text, (w - tw) * 0.5f, h * 0.80f,
+            float tw = render_text_width(s->users.osk_text, scale);
+            render_draw_text_bold(s->users.osk_text, (w - tw) * 0.5f, h * 0.80f,
                                   scale, 1.0f, 1.0f, 1.0f, 0.95f);
         }
-    } else if (g.mode == UM_POWER) {
+    } else if (s->users.mode == UM_POWER) {
         users_draw_power(s);
-    } else if (g.mode == UM_MANAGE) {
+    } else if (s->users.mode == UM_MANAGE) {
         users_draw_manage(s);
-    } else if (g.mode == UM_COLOR) {
+    } else if (s->users.mode == UM_COLOR) {
         users_draw_color(s);
-    } else if (g.mode == UM_DELETE) {
+    } else if (s->users.mode == UM_DELETE) {
         users_draw_delete(s);
     }
 }

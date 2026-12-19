@@ -16,8 +16,6 @@ struct ui_hint {
     const char *label;
 };
 
-void ui_hint_badge_rgb(const char *badge, float *r, float *g, float *b);
-
 void ui_glass_panel(float x, float y, float w, float h, float radius,
                     bool focused, float alpha_scale);
 void ui_glass_modal_backdrop(float w, float h);

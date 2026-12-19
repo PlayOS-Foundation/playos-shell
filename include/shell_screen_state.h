@@ -1,0 +1,208 @@
+/**
+ * shell_screen_state.h — plain-C screen controller state owned by playos_shell
+ * (Sprint 70)
+ *
+ * No raylib.h / shell.h types: GPU handles and process resource caches stay in
+ * their owning render/asset modules. Reset hooks are implemented in
+ * src/shell_screen_state.c.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#ifndef PLAYOS_SHELL_SCREEN_STATE_H
+#define PLAYOS_SHELL_SCREEN_STATE_H
+
+#include <stdbool.h>
+#include <sys/types.h>
+#include <time.h>
+
+#include "gallery_scan.h"
+#include "gamepad_db.h"
+#include "playos/playos_input.h"
+
+#define SHELL_GALLERY_MAX         512
+#define SHELL_GALLERY_PER_PAGE    6
+#define SHELL_GALLERY_MAX_ALBUMS  64
+
+struct user_entry {
+    char      id[33];
+    char      name[65];
+    char      color[16];
+    long long created_at;
+    long long last_active_at;
+};
+
+struct shell_home_state {
+    int    list[64];
+    int    count;
+    int    tile;
+    float  tile_pos;
+    float  scroll;
+    float  scroll_target;
+    int    focus;
+    int    sub;
+    int    nav;
+    long   play_seconds;
+    long   last_epoch;
+    int    meta_game;
+    bool   initialized;
+};
+
+struct shell_library_view_state {
+    int filter;
+    int cursor;
+    int pending_filter;
+};
+
+struct shell_system_view_state {
+    int cursor;
+};
+
+struct shell_net_ap {
+    char ssid[64];
+    char security[16];
+    int  dbm;
+    int  saved;
+};
+
+struct shell_network_state {
+    struct shell_net_ap ap[32];
+    int    count;
+    int    cursor;              /* AP cursor kept for OSK/attempt context */
+    int    visible;
+
+    int    scanning;
+    int    have_scanned;
+    double next_scan;
+
+    /* link state, polled from NetworkStatus */
+    char   state[24];
+    char   ssid[64];
+    char   ip[64];
+    char   lan_ip[64];
+    double next_status;
+
+    /* passphrase entry (system OSK owns the keyboard) */
+    int    kb_open;
+    int    osk_req;
+    char   pass[64];
+    int    pass_len;
+    struct shell_net_ap pass_ap; /* AP the passphrase belongs to */
+
+    char   message[96];
+    char   last_message[96];
+    double message_at;
+    int    message_error;
+
+    int    attempt_active;
+    int    attempt_failed;
+    int    attempt_got_connecting;
+    double attempt_started;
+    double attempt_deadline;
+    char   attempt_ssid[64];
+
+    pid_t  scan_pid;
+    int    scan_fd;
+    char   scan_buf[16384];
+    size_t scan_len;
+
+    char   forget_pending[64];
+    double forget_deadline;
+    double link_next;
+
+    int    view_cursor;
+    int    view_top;
+};
+
+struct shell_users_state {
+    struct user_entry *users;
+    int    count;
+    int    cap;
+    char   active[33];
+    int    cursor;
+    float  pos;
+    int    mode;
+    int    manage_cursor;
+    int    delete_cursor;
+    int    power_cursor;
+    int    power_confirm;
+    int    color_cursor;
+    int    pending_create;
+    char   pending_name[65];
+    char   target_id[33];
+    char   target_name[65];
+    char   target_color[16];
+    int    osk_open;
+    int    osk_purpose;
+    char   osk_text[PLAYOS_TEXT_MAX];
+    char   message[160];
+    double message_until;
+};
+
+struct shell_gallery_state {
+    char   dir[360];
+    struct gallery_entry entries[SHELL_GALLERY_MAX];
+    int    count;
+    int    cursor;
+    int    truncated;
+    int    viewing;
+    char   scope[GALLERY_ALBUM_NAME_MAX];
+    char   albums[SHELL_GALLERY_MAX_ALBUMS][GALLERY_ALBUM_NAME_MAX];
+    int    album_count;
+    int    modal;
+    int    album_cursor;
+    int    move_cursor;
+    char   album_target[GALLERY_ALBUM_NAME_MAX];
+    int    confirm_kind;
+    int    osk_open;
+    int    osk_purpose;
+    int    osk_then_move;
+    char   osk_text[PLAYOS_TEXT_MAX];
+    char   message[160];
+    double message_until;
+};
+
+struct shell_about_state {
+    char version[64];
+    char spec[32];
+    char shell[32];
+    char model[96];
+    char os[96];
+    char kernel[96];
+    unsigned long long free_mb;
+    unsigned long long total_mb;
+};
+
+struct shell_time_state {
+    int    sel;
+    int    synced;
+    char   source[16];
+    char   status[96];
+    char   zone[40];
+    int    busy;
+    double poll_next;
+    int    polls;
+    int    editing;
+    int    field;
+    struct tm edit;
+    int    picking;
+    int    pick_sel;
+    int    pick_top;
+};
+
+struct shell_input_state {
+    struct playos_db_remap db_remap;
+    int db_from;
+};
+
+void shell_home_state_reset(struct shell_home_state *st);
+void shell_library_view_state_reset(struct shell_library_view_state *st);
+void shell_system_view_state_reset(struct shell_system_view_state *st);
+void shell_network_state_reset(struct shell_network_state *st);
+void shell_users_state_reset(struct shell_users_state *st);
+void shell_gallery_state_reset(struct shell_gallery_state *st);
+void shell_about_state_reset(struct shell_about_state *st);
+void shell_time_state_reset(struct shell_time_state *st);
+void shell_input_state_reset(struct shell_input_state *st);
+
+#endif /* PLAYOS_SHELL_SCREEN_STATE_H */

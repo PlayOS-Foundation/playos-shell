@@ -6,7 +6,7 @@
 
 #include "settings.h"
 #include "shell.h"
-#include "media_bar_theme.h"
+#include "shell_theme.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,7 +86,7 @@ main(void)
     CHECK(s.screenshot_enabled, "default screenshot on");
     CHECK(!s.reduce_motion, "default reduce motion off");
     CHECK(s.ui_sounds, "default UI sounds on");
-    CHECK(strcmp(media_bar_theme_id(), "blue") == 0, "default theme blue");
+    CHECK(strcmp(shell_theme_id(), "blue") == 0, "default theme blue");
     CHECK(strcmp(s.hdmi_mode, "mirror") == 0, "default hdmi mirror");
     char policy[32];
     read_file(dir, "hdmi-mode", policy, sizeof(policy));
@@ -113,8 +113,8 @@ main(void)
     memset(&s, 0, sizeof(s));
     s.elapsed_time = 20.0;
     settings_load(&s);
-    CHECK(strcmp(media_bar_theme_id(), "midnight") == 0, "migrated theme");
-    CHECK(strcmp(media_bar_accent_id(), "teal") == 0, "migrated accent");
+    CHECK(strcmp(shell_theme_id(), "midnight") == 0, "migrated theme");
+    CHECK(strcmp(shell_accent_id(), "teal") == 0, "migrated accent");
     CHECK(s.status_bar_mode == SHELL_STATUS_BAR_OFF, "migrated 0 -> off");
     CHECK(!s.screenshot_enabled, "migrated screenshot");
     CHECK(s.reduce_motion, "migrated reduce motion");
@@ -226,9 +226,9 @@ main(void)
         set_profiles_root(dir4);
         memset(&s, 0, sizeof(s));
         settings_load(&s);
-        CHECK(strcmp(media_bar_theme_id(), "midnight") == 0,
+        CHECK(strcmp(shell_theme_id(), "midnight") == 0,
               "split: theme migrated to profile");
-        CHECK(strcmp(media_bar_accent_id(), "amber") == 0,
+        CHECK(strcmp(shell_accent_id(), "amber") == 0,
               "split: accent migrated to profile");
         CHECK(s.status_bar_mode == SHELL_STATUS_BAR_COMPACT,
               "split: status migrated to profile");
@@ -265,7 +265,7 @@ main(void)
         CHECK(settings_set_profile("u2") == 0, "switch: valid profile id");
         memset(&s, 0, sizeof(s));
         settings_load(&s);
-        CHECK(strcmp(media_bar_theme_id(), "blue") == 0 &&
+        CHECK(strcmp(shell_theme_id(), "blue") == 0 &&
               s.status_bar_mode == SHELL_STATUS_BAR_FULL &&
               s.reduce_motion == false,
               "switch: new profile starts from defaults");
@@ -278,7 +278,7 @@ main(void)
         CHECK(settings_set_profile("default") == 0, "switch: back to default");
         memset(&s, 0, sizeof(s));
         settings_load(&s);
-        CHECK(strcmp(media_bar_theme_id(), "midnight") == 0 &&
+        CHECK(strcmp(shell_theme_id(), "midnight") == 0 &&
               s.reduce_motion == false && s.status_bar_mode == SHELL_STATUS_BAR_COMPACT,
               "switch: default profile state restored");
 
@@ -287,7 +287,7 @@ main(void)
         CHECK(settings_set_profile("guest") == 0, "switch: guest id valid");
         memset(&s, 0, sizeof(s));
         settings_load(&s);
-        CHECK(strcmp(media_bar_theme_id(), "blue") == 0,
+        CHECK(strcmp(shell_theme_id(), "blue") == 0,
               "guest: starts from defaults");
     }
 

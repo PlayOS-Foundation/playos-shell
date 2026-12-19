@@ -1,8 +1,8 @@
 /**
- * screen_system.c — System category actions and confirm overlays (Sprint 29)
+ * screen_system.c — System/Power actions, labels/values and confirm overlays (S29/S71)
  *
- * The System items live on the Media Bar root; this module owns their actions
- * and the power/update confirms that used to be part of the Settings System tab.
+ * The System and Power items are rendered by screen_system_view.c; this module
+ * owns their actions and the power/update confirms.
  * Sprint 23.4 moved the update flow into a reducer (update_flow.c) so the
  * check/download/stage/apply transitions are testable off-device.
  *
@@ -10,8 +10,8 @@
  */
 
 #include "shell.h"
-#include "media_bar_theme.h"
-#include "ui_tokens.h"
+#include "shell_theme.h"
+#include "shell_tokens.h"
 #include "ui_chrome.h"
 
 #include "playos/playos_logging.h"
@@ -127,6 +127,126 @@ system_retry_update(struct playos_shell *s)
         system_check_update(s);
         break;
     }
+}
+
+static const char *const k_system_labels[10] = {
+    "Check for Update", "Apply Update", "Restart to Apply",
+    "Install PlayOS", "Screenshot", "About", "Screenshots",
+    "Date & Time", "Switch User", "Log Out"
+};
+
+static const char *const k_power_labels[3] = {
+    "Sleep", "Restart", "Power Off"
+};
+
+int
+screen_system_item_count(void)
+{
+    return 10;
+}
+
+const char *
+screen_system_item_label(int item)
+{
+    if (item < 0 || item >= 10)
+        return "";
+    return k_system_labels[item];
+}
+
+void
+screen_system_item_value(const struct playos_shell *s, int item,
+                         char *out, size_t outsz)
+{
+    const struct shell_update_flow *f;
+
+    if (!out || outsz == 0)
+        return;
+    out[0] = '\0';
+    if (!s || item < 0 || item > 9)
+        return;
+    f = &s->update_flow;
+
+    if (item == 0) {
+        switch (f->phase) {
+        case SHELL_UPDATE_CHECKING:
+            snprintf(out, outsz, "checking");
+            break;
+        case SHELL_UPDATE_AVAILABLE:
+            snprintf(out, outsz, "%s", f->version);
+            break;
+        case SHELL_UPDATE_DOWNLOADING:
+            snprintf(out, outsz, "%d%%", f->percent);
+            break;
+        case SHELL_UPDATE_STAGED:
+            snprintf(out, outsz, "%s",
+                     f->version[0] ? f->version : "ready");
+            break;
+        case SHELL_UPDATE_APPLYING:
+            snprintf(out, outsz, "applying");
+            break;
+        case SHELL_UPDATE_APPLIED:
+            snprintf(out, outsz, "applied");
+            break;
+        case SHELL_UPDATE_ERROR:
+            snprintf(out, outsz, "%s", f->error);
+            break;
+        case SHELL_UPDATE_IDLE:
+        default:
+            snprintf(out, outsz, "%s",
+                     s->update_bundle_found ? "found" : "--");
+            break;
+        }
+    } else if (item == 1) {
+        if (f->phase == SHELL_UPDATE_APPLYING)
+            snprintf(out, outsz, "applying");
+        else if (f->phase == SHELL_UPDATE_APPLIED)
+            snprintf(out, outsz, "ready");
+        else if (f->phase == SHELL_UPDATE_STAGED)
+            snprintf(out, outsz, "ready");
+        else if (f->phase == SHELL_UPDATE_ERROR)
+            snprintf(out, outsz, "%s", f->error);
+        else
+            snprintf(out, outsz, "%s",
+                     s->update_bundle_found ? "ready" : "--");
+    } else if (item == 2) {
+        snprintf(out, outsz, "%s", f->applied ? "ready" : "--");
+    } else if (item == 3) {
+        snprintf(out, outsz, "%s",
+                 s->install_payload_present ? "USB" : "--");
+    } else if (item == 4) {
+        snprintf(out, outsz, "%s", s->screenshot_enabled ? "On" : "Off");
+    } else if (item == 8 || item == 9) {
+        snprintf(out, outsz, "%s",
+                 s->profile_signed_in && s->profile_name[0]
+                     ? s->profile_name : "Sign in");
+    }
+}
+
+int
+screen_power_item_count(void)
+{
+    return 3;
+}
+
+const char *
+screen_power_item_label(int item)
+{
+    if (item < 0 || item >= 3)
+        return "";
+    return k_power_labels[item];
+}
+
+void
+screen_power_item_value(const struct playos_shell *s, int item,
+                        char *out, size_t outsz)
+{
+    if (!out || outsz == 0)
+        return;
+    out[0] = '\0';
+    if (!s || item < 0 || item > 2)
+        return;
+    if (item == 0 && s->power_info.battery_percent >= 0)
+        snprintf(out, outsz, "%d%%", s->power_info.battery_percent);
 }
 
 void
@@ -345,7 +465,7 @@ update_modal_text(const struct shell_update_flow *f, char *title, size_t tsz,
 
 static void
 draw_progress_bar(float x, float y, float w, float h, int percent,
-                  const struct media_bar_theme *t)
+                  const struct shell_theme *t)
 {
     float frac = (float)percent / 100.0f;
 
@@ -361,7 +481,7 @@ draw_progress_bar(float x, float y, float w, float h, int percent,
 void
 screen_system_draw_modal(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     int w = s->output_width;
     int h = s->output_height;
     float base = (float)h / 240.0f * s->dpi_scale;

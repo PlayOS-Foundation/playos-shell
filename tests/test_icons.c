@@ -5,8 +5,7 @@
  */
 
 #include "icon_registry.h"
-#include "media_bar.h"
-#include "media_bar_theme.h"
+#include "shell_theme.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -98,8 +97,8 @@ main(void)
         CHECK(file_nonempty(path), "svg source exists");
     }
 
-    /* Category <-> icon mapping for the 5 Media Bar categories. */
-    for (int c = 0; c < MEDIA_BAR_CATEGORY_COUNT; c++) {
+    /* Category <-> icon mapping for the 5 theme slots. */
+    for (int c = 0; c < SHELL_THEME_SLOT_COUNT; c++) {
         int id = icon_registry_category_for_icon(c);
         CHECK(id >= 0, "category maps to icon");
         CHECK(icon_registry_category(id) == c, "icon category matches");
@@ -119,11 +118,11 @@ main(void)
     CHECK(file_nonempty(readme), "icon README present");
 
     /* Theme/accent derivation used for icon tinting stays valid across themes. */
-    CHECK(media_bar_theme_apply("blue") == 0, "apply blue theme");
-    CHECK(media_bar_accent_apply("auto") == 0, "accent auto");
-    for (int c = 0; c < MEDIA_BAR_CATEGORY_COUNT; c++) {
+    CHECK(shell_theme_apply("blue") == 0, "apply blue theme");
+    CHECK(shell_accent_apply("auto") == 0, "accent auto");
+    for (int c = 0; c < SHELL_THEME_SLOT_COUNT; c++) {
         float r = -1, g = -1, b = -1;
-        media_bar_accent_rgb(c, &r, &g, &b);
+        shell_accent_rgb(c, &r, &g, &b);
         CHECK(r >= 0.0f && r <= 1.0f && g >= 0.0f && g <= 1.0f &&
               b >= 0.0f && b <= 1.0f, "accent within range");
         CHECK(r + g + b > 0.0f, "accent is not black");
@@ -131,18 +130,18 @@ main(void)
     }
     {
         float r, g, b;
-        const struct media_bar_theme *t = media_bar_theme_get();
+        const struct shell_theme *t = shell_theme_get();
         CHECK(t->focus_r >= 0.0f && t->focus_r <= 1.0f &&
               t->focus_g >= 0.0f && t->focus_g <= 1.0f &&
               t->focus_b >= 0.0f && t->focus_b <= 1.0f, "focus tint in range");
-        media_bar_accent_apply("teal");
-        media_bar_accent_rgb(MEDIA_BAR_GAMES, &r, &g, &b);
+        shell_accent_apply("teal");
+        shell_accent_rgb(SHELL_THEME_SLOT_GAMES, &r, &g, &b);
         CHECK(fabsf(r - 0.20f) < 0.02f && fabsf(g - 0.75f) < 0.02f &&
               fabsf(b - 0.65f) < 0.02f, "fixed teal accent tint");
-        media_bar_accent_apply("auto");
+        shell_accent_apply("auto");
     }
-    media_bar_theme_apply("blue");
-    media_bar_accent_apply("auto");
+    shell_theme_apply("blue");
+    shell_accent_apply("auto");
 
     if (failures == 0)
         printf("test_icons: all checks passed\n");

@@ -24,6 +24,7 @@
 #include <time.h>
 #include <math.h>
 #include <stdint.h>
+#include <poll.h>
 #include <sys/stat.h>
 
 #include "raylib.h"
@@ -41,11 +42,12 @@ monotonic_ms(const struct timespec *ts)
 }
 #include "shell.h"
 #include "shell_hud.h"
-#include "media_bar_theme.h"
-#include "ui_tokens.h"
+#include "shell_theme.h"
+#include "shell_tokens.h"
 #include "ui_chrome.h"
 #include "layout_math.h"
 #include "perf_stats.h"
+#include "json_util.h"
 #include "playos-v1-client-protocol.h"
 #include "playos/playos_system.h"
 #include "playos/playos_logging.h"
@@ -54,46 +56,29 @@ monotonic_ms(const struct timespec *ts)
 #include "playos/playos_audio.h"
 #ifdef PLAYOS_TRUSTED_IPC
 #include "playos-runtime/trusted_control.h"
-/* S14.5-T4: minimal readers for event payloads. Until now the shell could only
- * see an event's type (playos_trusted_shell_poll discards the body), which is why
- * the update gauge had no number to show; the install stages need step, name,
- * percent and reason, so we read them out of the raw JSON. */
-static int
-json_int_field(const char *json, const char *key, int fallback)
-{
-    char pat[32];
-    snprintf(pat, sizeof(pat), "\"%s\":", key);
-    const char *p = strstr(json, pat);
-    return p ? atoi(p + strlen(pat)) : fallback;
-}
+/* S14.5-T4: event payload fields are read with the shared tolerant
+ * json_util helpers (Sprint 70). */
 
-static long long
-json_ll_field(const char *json, const char *key, long long fallback)
-{
-    char pat[32];
-    snprintf(pat, sizeof(pat), "\"%s\":", key);
-    const char *p = strstr(json, pat);
-    return p ? strtoll(p + strlen(pat), NULL, 10) : fallback;
-}
 
-static void
-json_str_field(const char *json, const char *key, char *out, size_t outsz)
+/* Sprint 73: stable per-screen scene name for shell PERF records. */
+static const char *
+shell_perf_scene(enum playos_screen screen)
 {
-    char pat[32];
-    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
-    out[0] = '\0';
-    const char *p = strstr(json, pat);
-    if (!p)
-        return;
-    p += strlen(pat);
-    const char *e = strchr(p, '"');
-    if (!e)
-        return;
-    size_t n = (size_t)(e - p);
-    if (n >= outsz)
-        n = outsz - 1;
-    memcpy(out, p, n);
-    out[n] = '\0';
+    switch (screen) {
+    case SCREEN_USERS:       return "users";
+    case SCREEN_HOME:        return "home";
+    case SCREEN_LIBRARY:     return "library";
+    case SCREEN_SETTINGS:    return "settings";
+    case SCREEN_GALLERY:     return "gallery";
+    case SCREEN_GAME_DETAIL: return "game_detail";
+    case SCREEN_NETWORK:     return "network";
+    case SCREEN_SYSTEM:      return "system";
+    case SCREEN_RECOVERY:    return "recovery";
+    case SCREEN_INSTALLER:   return "installer";
+    case SCREEN_ABOUT:       return "about";
+    case SCREEN_TIME:        return "time";
+    default:                 return NULL;
+    }
 }
 
 /* /data/updates/<version>.playosb -> <version> (S23.4 offline offer). */
@@ -378,6 +363,63 @@ handle_screenshot_signal(int sig)
     g_screenshot_request = 1;
 }
 
+/* Block until controller/event input arrives or timeout_ms elapses. Used
+ * instead of short sleeps while the shell is idle or suspended behind a game,
+ * so a button press wakes the loop immediately at near-zero idle cost. */
+static void
+shell_wait_for_events(struct playos_shell *s, int listener_fd, int timeout_ms)
+{
+    struct pollfd fds[2 + SHELL_MAX_RESERVED_FDS + 1];
+    int n = 0;
+
+    if (s->evdev_fd >= 0) {
+        fds[n].fd = s->evdev_fd;
+        fds[n].events = POLLIN;
+        fds[n].revents = 0;
+        n++;
+    }
+    for (int i = 0; i < s->reserved_fd_count; i++) {
+        if (s->reserved_fds[i].fd < 0)
+            continue;
+        fds[n].fd = s->reserved_fds[i].fd;
+        fds[n].events = POLLIN;
+        fds[n].revents = 0;
+        n++;
+    }
+    if (s->input_inotify_fd >= 0) {
+        fds[n].fd = s->input_inotify_fd;
+        fds[n].events = POLLIN;
+        fds[n].revents = 0;
+        n++;
+    }
+    {
+        int lifecycle_fd = playos_lifecycle_fd();
+        if (lifecycle_fd >= 0) {
+            fds[n].fd = lifecycle_fd;
+            fds[n].events = POLLIN;
+            fds[n].revents = 0;
+            n++;
+        }
+    }
+    if (listener_fd >= 0) {
+        fds[n].fd = listener_fd;
+        fds[n].events = POLLIN;
+        fds[n].revents = 0;
+        n++;
+    }
+
+    if (timeout_ms < 0)
+        timeout_ms = 0;
+    if (n == 0) {
+        struct timespec ts;
+        ts.tv_sec = timeout_ms / 1000;
+        ts.tv_nsec = (long)(timeout_ms % 1000) * 1000000L;
+        nanosleep(&ts, NULL);
+        return;
+    }
+    (void)poll(fds, (nfds_t)n, timeout_ms);
+}
+
 /* ── Power / thermal status (Sprint 9; HUD model in hud_model.c) ─────── */
 
 static void
@@ -452,7 +494,11 @@ shell_clock_is_approximate(void)
              * plausible-looking firmware clock, which is exactly the case that
              * used to show 2025 on a 2026 device. A missing file (older init)
              * must not be trusted either. */
-            approximate = strstr(buf, "\"synced\":true") == NULL;
+            {
+                int synced = 0;
+                approximate = !(json_util_get_bool(buf, "synced", &synced)
+                                && synced);
+            }
         } else {
             approximate = 1;
         }
@@ -779,7 +825,7 @@ shell_draw_empty_state(struct playos_shell *s, const char *title,
     if (!s || s->output_width <= 0 || s->output_height <= 0)
         return;
 
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     ui_rect content;
@@ -841,43 +887,6 @@ shell_screenshot_thumb_draw(struct playos_shell *s)
                          2.0f, Fade(WHITE, 0.65f));
 }
 
-/* Minimal hand-rolled JSON string extractor — mirrors playos-init's
- * boot_slot.c so the shell stays dependency-free. */
-static void
-shell_parse_boot_json_string(const char *json, const char *key,
-                             char *out, size_t outsz)
-{
-    if (!json || !key || !out || outsz == 0)
-        return;
-    out[0] = '\0';
-
-    char needle[64];
-    int n = snprintf(needle, sizeof(needle), "\"%s\"", key);
-    if (n < 0 || (size_t)n >= sizeof(needle))
-        return;
-
-    const char *p = strstr(json, needle);
-    if (!p)
-        return;
-    p = strchr(p, ':');
-    if (!p)
-        return;
-    p = strchr(p + 1, '"');
-    if (!p)
-        return;
-    p++;
-
-    const char *end = strchr(p, '"');
-    if (!end)
-        return;
-
-    size_t len = (size_t)(end - p);
-    if (len >= outsz)
-        len = outsz - 1;
-    memcpy(out, p, len);
-    out[len] = '\0';
-}
-
 void
 shell_refresh_boot_slot(struct playos_shell *s)
 {
@@ -899,64 +908,52 @@ shell_refresh_boot_slot(struct playos_shell *s)
         return;
     buf[n] = '\0';
 
-    char active[16];
-    shell_parse_boot_json_string(buf, "active_slot", active, sizeof(active));
-    if (active[0] != 'a' && active[0] != 'b')
+    char active[16] = {0};
+    if (!json_util_get_string(buf, "active_slot", active, sizeof(active)) ||
+        (active[0] != 'a' && active[0] != 'b'))
         return;
     snprintf(s->boot_slot, sizeof(s->boot_slot), "%s", active);
 
-    /* Extract the active slot's { ... } object and read health + version. */
+    /* Extract the active slot's object and read health + version. */
     const char *slot_name = (active[0] == 'b') ? "slot_b" : "slot_a";
-    char slot_needle[64];
-    snprintf(slot_needle, sizeof(slot_needle), "\"%s\"", slot_name);
-
-    const char *p = strstr(buf, slot_needle);
-    if (!p)
-        return;
-    p = strchr(p, '{');
-    if (!p)
-        return;
-
-    const char *end = p;
-    int depth = 0;
-    while (*end) {
-        if (*end == '{')
-            depth++;
-        else if (*end == '}') {
-            depth--;
-            if (depth == 0)
-                break;
-        }
-        end++;
-    }
-    if (depth != 0 || *end != '}')
-        return;
-
-    size_t len = (size_t)(end - p) + 1;
-    if (len >= 256)
-        return;
     char slot_buf[256];
-    memcpy(slot_buf, p, len);
-    slot_buf[len] = '\0';
+    if (!json_util_get_object(buf, slot_name, slot_buf, sizeof(slot_buf)))
+        return;
 
-    shell_parse_boot_json_string(slot_buf, "health",
-                                 s->boot_slot_health,
-                                 sizeof(s->boot_slot_health));
-    shell_parse_boot_json_string(slot_buf, "version",
-                                 s->boot_slot_version,
-                                 sizeof(s->boot_slot_version));
+    (void)json_util_get_string(slot_buf, "health",
+                               s->boot_slot_health,
+                               sizeof(s->boot_slot_health));
+    (void)json_util_get_string(slot_buf, "version",
+                               s->boot_slot_version,
+                               sizeof(s->boot_slot_version));
 }
 
 /* ── Screen navigation helpers ───────────────────────────────────────── */
 
+static void
+shell_refresh_elapsed(struct playos_shell *s)
+{
+    struct timespec now;
+
+    if (s->start_time.tv_sec == 0 && s->start_time.tv_nsec == 0)
+        return;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    s->elapsed_time = (double)(now.tv_sec - s->start_time.tv_sec)
+                    + (double)(now.tv_nsec - s->start_time.tv_nsec) / 1e9;
+}
+
 void
 shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
 {
+    shell_refresh_elapsed(s);
     s->previous_screen = s->current_screen;
     s->current_screen = screen;
+    s->screen_change_until = s->elapsed_time +
+                             PLAYOS_SCREEN_CHANGE_FULL_RATE_S;
 
     switch (screen) {
     case SCREEN_HOME:        screen_home_enter(s);        break;
+    case SCREEN_LIBRARY:     screen_library_view_enter(s); break;
     case SCREEN_GAME_DETAIL: screen_game_detail_enter(s); break;
     case SCREEN_SETTINGS:    screen_settings_enter(s);    break;
     case SCREEN_ABOUT:       screen_about_enter(s);       break;
@@ -965,6 +962,8 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_RECOVERY:    screen_recovery_enter(s);    break;
     case SCREEN_INSTALLER:   screen_installer_enter(s);   break;
     case SCREEN_USERS:       screen_users_enter(s);       break;
+    case SCREEN_NETWORK:     screen_network_view_enter(s); break;
+    case SCREEN_SYSTEM:      screen_system_view_enter(s); break;
     }
 }
 
@@ -1018,8 +1017,9 @@ shell_detect_dpi_scale(void)
 /* Dev-only: start on a named screen so a screenshot run can cover panels
  * without controller input. Set PLAYOS_DEBUG_SCREEN, or write the name to
  * /data/config/shell-debug-screen (absent on production units).
- * Values: home, settings, display, audio, power, input, appearance,
- *         network, system, recovery, installer. */
+ * Values: home, library, users, settings, display, audio, power, input,
+ *         appearance, network, system, about, gallery, detail, recovery,
+ *         installer. */
 static void
 shell_debug_screen_override(struct playos_shell *s)
 {
@@ -1054,15 +1054,21 @@ shell_debug_screen_override(struct playos_shell *s)
         return;
     }
 
-    if (strcmp(wanted, "network") == 0 ||
-        strcmp(wanted, "system") == 0) {
-        /* Enter HOME first: screen_home_enter() calls media_bar_enter(-1),
-         * which resets an uninitialised Media Bar to the Games column.
-         * Selecting the category afterwards keeps the debug screen. */
-        shell_switch_screen(s, SCREEN_HOME);
-        screen_home_enter_legacy(s, (strcmp(wanted, "network") == 0)
-                                    ? MEDIA_BAR_NETWORK : MEDIA_BAR_SYSTEM);
-    } else if (strcmp(wanted, "recovery") == 0) {
+    if (strcmp(wanted, "library") == 0) {
+        shell_switch_screen(s, SCREEN_LIBRARY);
+        return;
+    }
+
+    if (strcmp(wanted, "network") == 0) {
+        shell_switch_screen(s, SCREEN_NETWORK);
+        return;
+    }
+    if (strcmp(wanted, "system") == 0) {
+        shell_switch_screen(s, SCREEN_SYSTEM);
+        return;
+    }
+
+    if (strcmp(wanted, "recovery") == 0) {
         s->recovery_mode = 1;
         shell_switch_screen(s, SCREEN_RECOVERY);
     } else if (strcmp(wanted, "installer") == 0) {
@@ -1154,9 +1160,7 @@ main(int argc, char *argv[])
     /* Persistent async-event listener (Sprint 7). Opened by
      * playos_trusted_register_shell() once trusted IPC is up; polled in
      * the main loop for GameStarted/GameExited/GameCrashed events. */
-#ifdef PLAYOS_TRUSTED_IPC
     int shell_listener_fd = -1;
-#endif
 
     /* ── Banner ── */
     PLAYOS_LOG_I("shell", "PlayOS Shell v0.1.0 starting");
@@ -1187,10 +1191,12 @@ main(int argc, char *argv[])
     PLAYOS_LOG_I("shell", "window ready: %dx%d",
                  s->output_width, s->output_height);
 
-    /* Cap the render loop at 60 FPS. raylib's EndDrawing() already performs
-     * the frame-time wait via CORE.Time.target, so this gives the shell a
-     * stable, consistent cadence instead of spinning unthrottled. */
-    SetTargetFPS(60);
+    /* Cap rendered frames at 60 FPS with compositor-aligned pacing: the
+     * backend waits for the next frame callback and lands on an absolute
+     * deadline (every second vblank on the 120 Hz Ally panel). Disable
+     * raylib's own relative WaitTime sleep so the two do not stack. */
+    platform_playos_set_frame_pacing(1, 60.0);
+    SetTargetFPS(0);
 
     /* ── UI font (Sprint 9; Inter since S60) ── */
     render_font_init();
@@ -1267,6 +1273,8 @@ main(int argc, char *argv[])
     perf_window_t perf_win;
     perf_stats_t  perf_st;
     long long     perf_window_ms = 0;
+    char          perf_scene[33];
+    perf_scene[0] = '\0';
     int           perf_on = (access("/etc/playos/devd.enable", F_OK) == 0);
     if (perf_on) {
         struct timespec perf_t0;
@@ -1277,6 +1285,10 @@ main(int argc, char *argv[])
     while (s->running && !WindowShouldClose()) {
         struct timespec frame_start;
         clock_gettime(CLOCK_MONOTONIC, &frame_start);
+        /* Refresh elapsed_time after any blocking wait so input/event
+         * timestamps and busy-window checks use the real current time. */
+        s->elapsed_time = (frame_start.tv_sec - s->start_time.tv_sec) +
+                          (frame_start.tv_nsec - s->start_time.tv_nsec) / 1e9;
         int rendered_frame = 0;
 
         /* Input — direct evdev, buttons AND analog axes decoded in
@@ -1353,6 +1365,7 @@ main(int argc, char *argv[])
             PlayOSLifecycleEvent ev;
             int ret = playos_lifecycle_poll(&ev);
             if (ret == 1) {
+                s->last_input_activity = s->elapsed_time;
                 if (ev == PLAYOS_LIFECYCLE_TERMINATE) {
                     PLAYOS_LOG_I("shell", "lifecycle: terminate received");
                     s->running = false;
@@ -1378,10 +1391,11 @@ main(int argc, char *argv[])
                                                    sizeof(ev_type),
                                                    ev_json, sizeof(ev_json));
             if (r == 1) {
+                s->last_input_activity = s->elapsed_time;
                 if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_GAME_CRASHED) == 0) {
                     PLAYOS_LOG_W("shell", "async: game crashed");
                     char gid[128] = {0};
-                    json_str_field(ev_json, "game_id", gid, sizeof(gid));
+                    json_util_get_string(ev_json, "game_id", gid, sizeof(gid));
                     playtime_stop(s, gid);
                     s->session_game_id[0] = '\0';
                     s->is_suspended = false;
@@ -1391,7 +1405,7 @@ main(int argc, char *argv[])
                 } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_GAME_EXITED) == 0) {
                     PLAYOS_LOG_I("shell", "async: game exited");
                     char gid[128] = {0};
-                    json_str_field(ev_json, "game_id", gid, sizeof(gid));
+                    json_util_get_string(ev_json, "game_id", gid, sizeof(gid));
                     playtime_stop(s, gid);
                     s->session_game_id[0] = '\0';
                     s->is_suspended = false;
@@ -1400,7 +1414,7 @@ main(int argc, char *argv[])
                 } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_GAME_STARTED) == 0) {
                     PLAYOS_LOG_I("shell", "async: game started");
                     char gid[128] = {0};
-                    json_str_field(ev_json, "game_id", gid, sizeof(gid));
+                    json_util_get_string(ev_json, "game_id", gid, sizeof(gid));
                     if (!gid[0])
                         snprintf(gid, sizeof(gid), "%s", s->session_game_id);
                     playtime_start(s, gid);
@@ -1426,9 +1440,12 @@ main(int argc, char *argv[])
                 }
                 else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_PERF_PROFILE_CHANGED) == 0) {
                     PLAYOS_LOG_I("shell", "async: performance profile changed");
-                    s->power_info.active_profile =
-                        (PlayOSPerfProfile)json_int_field(
-                            ev_json, "profile", s->power_info.active_profile);
+                    {
+                        int prof = (int)s->power_info.active_profile;
+                        if (json_util_get_int(ev_json, "profile", &prof))
+                            s->power_info.active_profile =
+                                (PlayOSPerfProfile)prof;
+                    }
                     s->power_info_valid = true;
                     s->last_status_refresh.tv_sec = 0;
                     s->last_status_refresh.tv_nsec = 0;
@@ -1438,12 +1455,16 @@ main(int argc, char *argv[])
                     /* S14.5-T4: the worker's progress, relayed by init. */
                     s->install_stage_since = s->elapsed_time;
                     s->install_stage = SHELL_INSTALL_PROGRESS;
-                    s->install_step = json_int_field(ev_json, "step", s->install_step);
-                    s->install_percent = json_int_field(ev_json, "percent",
-                                                        s->install_percent);
+                    {
+                        int v = 0;
+                        if (json_util_get_int(ev_json, "step", &v))
+                            s->install_step = v;
+                        if (json_util_get_int(ev_json, "percent", &v))
+                            s->install_percent = v;
+                    }
                     if (s->install_count <= 0)
                         s->install_count = 8;
-                    json_str_field(ev_json, "step_name", s->install_step_name,
+                    json_util_get_string(ev_json, "step_name", s->install_step_name,
                                    sizeof(s->install_step_name));
                     PLAYOS_LOG_I("shell", "install progress: step %d (%d%%) %s",
                                  s->install_step, s->install_percent,
@@ -1456,7 +1477,7 @@ main(int argc, char *argv[])
                 } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_INSTALL_ERROR) == 0) {
                     s->install_stage = SHELL_INSTALL_ERROR;
                     s->install_stage_since = s->elapsed_time;
-                    json_str_field(ev_json, "reason", s->install_error,
+                    json_util_get_string(ev_json, "reason", s->install_error,
                                    sizeof(s->install_error));
                     if (!s->install_error[0])
                         snprintf(s->install_error, sizeof(s->install_error),
@@ -1469,10 +1490,10 @@ main(int argc, char *argv[])
                     char reason[64] = {0};
                     long long size = 0;
 
-                    json_str_field(ev_json, "status", status, sizeof(status));
-                    json_str_field(ev_json, "version", version, sizeof(version));
-                    json_str_field(ev_json, "reason", reason, sizeof(reason));
-                    size = json_ll_field(ev_json, "size", 0);
+                    json_util_get_string(ev_json, "status", status, sizeof(status));
+                    json_util_get_string(ev_json, "version", version, sizeof(version));
+                    json_util_get_string(ev_json, "reason", reason, sizeof(reason));
+                    (void)json_util_get_ll(ev_json, "size", &size);
 
                     if (strcmp(status, "error") == 0 &&
                         strcmp(reason, "no_network") == 0 &&
@@ -1504,19 +1525,21 @@ main(int argc, char *argv[])
                 }
                 else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_PROGRESS) == 0) {
                     char step[32] = {0};
-                    json_str_field(ev_json, "step", step, sizeof(step));
-                    shell_update_progress(&s->update_flow, step,
-                                          json_int_field(ev_json,
-                                                         "percent", -1));
+                    json_util_get_string(ev_json, "step", step, sizeof(step));
+                    {
+                        int pct = -1;
+                        (void)json_util_get_int(ev_json, "percent", &pct);
+                        shell_update_progress(&s->update_flow, step, pct);
+                    }
                 }
                 else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_DOWNLOAD_COMPLETE) == 0) {
                     char path[512] = {0};
                     char version[64] = {0};
                     long long size = 0;
 
-                    json_str_field(ev_json, "path", path, sizeof(path));
-                    json_str_field(ev_json, "version", version, sizeof(version));
-                    size = json_ll_field(ev_json, "size", 0);
+                    json_util_get_string(ev_json, "path", path, sizeof(path));
+                    json_util_get_string(ev_json, "version", version, sizeof(version));
+                    (void)json_util_get_ll(ev_json, "size", &size);
                     if (strncmp(path, "/data/updates/", 14) == 0) {
                         snprintf(s->update_bundle_path,
                                  sizeof(s->update_bundle_path), "%s", path);
@@ -1537,7 +1560,7 @@ main(int argc, char *argv[])
                     char reason[64] = {0};
                     char toast[192];
 
-                    json_str_field(ev_json, "reason", reason, sizeof(reason));
+                    json_util_get_string(ev_json, "reason", reason, sizeof(reason));
                     shell_update_error(&s->update_flow,
                                        reason[0] ? reason : "internal");
                     snprintf(toast, sizeof(toast), "Update failed: %.150s",
@@ -1566,6 +1589,7 @@ main(int argc, char *argv[])
         if (!s->is_suspended) {
             switch (s->current_screen) {
             case SCREEN_HOME:        screen_home_update(s);        break;
+            case SCREEN_LIBRARY:     screen_library_view_update(s); break;
             case SCREEN_GAME_DETAIL: screen_game_detail_update(s); break;
             case SCREEN_SETTINGS:    screen_settings_update(s);    break;
             case SCREEN_ABOUT:       screen_about_update(s);       break;
@@ -1574,6 +1598,8 @@ main(int argc, char *argv[])
             case SCREEN_RECOVERY:    screen_recovery_update(s);    break;
             case SCREEN_INSTALLER:   screen_installer_update(s);   break;
             case SCREEN_USERS:       screen_users_update(s);       break;
+            case SCREEN_NETWORK:     screen_network_view_update(s); break;
+            case SCREEN_SYSTEM:      screen_system_view_update(s); break;
             }
         }
 
@@ -1584,12 +1610,6 @@ main(int argc, char *argv[])
          * change. Modal/confirm flows, toasts and the installer hold all force
          * full rate. */
         if (!s->is_suspended) {
-            if (s->prev_screen != s->current_screen) {
-                s->prev_screen = s->current_screen;
-                s->screen_change_until =
-                    s->elapsed_time + PLAYOS_SCREEN_CHANGE_FULL_RATE_S;
-            }
-
             bool busy =
                 (s->elapsed_time - s->last_input_activity) < PLAYOS_INPUT_ACTIVE_S ||
                 s->elapsed_time < s->screen_change_until ||
@@ -1602,9 +1622,10 @@ main(int argc, char *argv[])
                 s->recovery_log_view ||
                 s->installer_confirm ||
                 s->installer_hold_start > 0.0 ||
-                media_bar_busy(s) ||
-                screen_home_busy(s) ||
-                screen_users_busy(s) ||
+                (s->current_screen == SCREEN_HOME &&
+                 screen_home_busy(s)) ||
+                (s->current_screen == SCREEN_USERS &&
+                 screen_users_busy(s)) ||
                 /* Diagnostics that must update live (stick/trigger readouts) */
                 (s->current_screen == SCREEN_SETTINGS &&
                  screen_settings_wants_full_rate(s));
@@ -1621,18 +1642,23 @@ main(int argc, char *argv[])
             if (!busy &&
                 (s->elapsed_time - s->last_draw_time) < PLAYOS_IDLE_FRAME_INTERVAL) {
                 /* Nothing changed and the idle interval has not elapsed: skip
-                 * the frame. Sleep briefly rather than spinning - raylib's frame
-                 * pacing happens inside EndDrawing(), so a skipped frame would
-                 * otherwise leave the loop to burn a core. 4 ms keeps a button
-                 * press (polled by shell_input_poll above) at single-digit ms
-                 * latency while the redraw itself waits for the idle interval. */
-                usleep(4000);
+                 * the frame and block on poll() until input or another event
+                 * arrives (or the idle tick is due). This replaces the old
+                 * 4 ms polling loop: no wakeups while idle, and a button press
+                 * wakes the shell immediately instead of waiting out a sleep. */
+                int wait_ms = (int)((PLAYOS_IDLE_FRAME_INTERVAL -
+                                     (s->elapsed_time - s->last_draw_time)) *
+                                    1000.0);
+                if (wait_ms < 1)
+                    wait_ms = 1;
+                shell_wait_for_events(s, shell_listener_fd, wait_ms);
             } else {
                 s->last_draw_time = s->elapsed_time;
                 shell_status_refresh(s);
 
                 switch (s->current_screen) {
                 case SCREEN_HOME:        screen_home_draw(s);        break;
+                case SCREEN_LIBRARY:     screen_library_view_draw(s); break;
                 case SCREEN_GAME_DETAIL: screen_game_detail_draw(s); break;
                 case SCREEN_SETTINGS:    screen_settings_draw(s);    break;
                 case SCREEN_ABOUT:       screen_about_draw(s);       break;
@@ -1641,12 +1667,21 @@ main(int argc, char *argv[])
                 case SCREEN_RECOVERY:    screen_recovery_draw(s);    break;
                 case SCREEN_INSTALLER:   screen_installer_draw(s);     break;
                 case SCREEN_USERS:       screen_users_draw(s);       break;
+                case SCREEN_NETWORK:     screen_network_view_draw(s); break;
+                case SCREEN_SYSTEM:      screen_system_view_draw(s); break;
                 }
-                net_link_tick();
+                net_link_tick(s);
+                bool hud_owned =
+                    (s->current_screen == SCREEN_HOME &&
+                     screen_home_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_LIBRARY &&
+                     screen_library_view_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_NETWORK &&
+                     screen_network_view_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_SYSTEM &&
+                     screen_system_view_hud_owns(s));
                 if (s->status_bar_mode != SHELL_STATUS_BAR_OFF &&
-                    s->current_screen != SCREEN_USERS &&
-                    !(s->current_screen == SCREEN_HOME &&
-                      screen_home_hud_owns(s)))
+                    s->current_screen != SCREEN_USERS && !hud_owned)
                     shell_status_bar_draw(s);
 
                 /* Captures are taken in the input section (they must also
@@ -1676,18 +1711,27 @@ main(int argc, char *argv[])
         s->elapsed_time = (frame_end.tv_sec - s->start_time.tv_sec) +
                           (frame_end.tv_nsec - s->start_time.tv_nsec) / 1e9;
 
-        if (frame_sample_n < (int)(sizeof(frame_samples) / sizeof(frame_samples[0])))
+        if (rendered_frame &&
+            frame_sample_n < (int)(sizeof(frame_samples) / sizeof(frame_samples[0])))
             frame_samples[frame_sample_n++] = s->frame_time * 1000.0;
 
         if (perf_on) {
             long long now_ms = monotonic_ms(&frame_end);
+            const char *scene = shell_perf_scene(s->current_screen);
+            const char *new_scene = scene ? scene : "";
+
+            if (strcmp(new_scene, perf_scene) != 0) {
+                perf_window_reset(&perf_win, now_ms);
+                snprintf(perf_scene, sizeof(perf_scene), "%s", new_scene);
+            }
             if (rendered_frame)
                 perf_window_add(&perf_win, now_ms);
             if (perf_window_tick(&perf_win, now_ms, &perf_st, &perf_window_ms)) {
                 char perf_line[1024];
-                int perf_len = perf_format_record(perf_line, sizeof(perf_line),
-                                                  "shell", "shell", now_ms,
-                                                  perf_window_ms, &perf_st);
+                int perf_len = perf_format_record_scene(
+                    perf_line, sizeof(perf_line), "shell", "shell",
+                    perf_scene[0] ? perf_scene : NULL, now_ms,
+                    perf_window_ms, &perf_st);
                 if (perf_len > 0) {
                     ssize_t wr = write(STDERR_FILENO, perf_line, (size_t)perf_len);
                     (void)wr;
@@ -1719,6 +1763,13 @@ main(int argc, char *argv[])
             frame_sample_n = 0;
             last_fps_time = frame_end;
         }
+
+        /* While a game is foreground the shell surface is occluded: block
+         * until input, lifecycle or init events arrive instead of spinning a
+         * full core (reserved-button taps and volume keys still wake on
+         * poll and are handled on the next iteration). */
+        if (s->is_suspended && s->running)
+            shell_wait_for_events(s, shell_listener_fd, 1000);
     }
 
     /* ── Cleanup ── */

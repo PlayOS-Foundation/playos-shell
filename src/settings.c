@@ -16,7 +16,8 @@
 
 #include "shell.h"
 #include "settings.h"
-#include "media_bar_theme.h"
+#include "shell_theme.h"
+#include "json_util.h"
 
 #include "timezone.h"
 #include "playos/playos_logging.h"
@@ -146,126 +147,28 @@ set_defaults(struct shell_settings *st)
     st->volume = -1;
 }
 
-/* ── Minimal JSON reader (flat object + favorites array) ───────────────── */
+/* ── Shared JSON reader helpers (Sprint 70) ───────────────────────────── */
 
-static const char *
-find_value(const char *json, const char *key)
+static int
+settings_version_ok(const char *json)
 {
-    char pat[48];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-
-    const char *p = strstr(json, pat);
-    if (!p)
-        return NULL;
-    p += strlen(pat);
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
-        p++;
-    if (*p != ':')
-        return NULL;
-    p++;
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
-        p++;
-    return p;
+    int v = 0;
+    return json_util_get_int(json, "v", &v) && v == SETTINGS_VERSION;
 }
 
 static int
-json_string(const char *json, const char *key, char *out, size_t out_sz)
+settings_parse_favorites(const char *json, struct shell_settings *st)
 {
-    const char *p = find_value(json, key);
-    size_t i = 0;
-
-    if (!p || *p != '"')
-        return -1;
-    p++;
-    while (*p && *p != '"') {
-        if (*p == '\\' && p[1])
-            p++;
-        if (i + 1 < out_sz)
-            out[i++] = *p;
-        p++;
-    }
-    if (*p != '"')
-        return -1;
-    out[i] = '\0';
-    return 0;
-}
-
-static int
-json_bool(const char *json, const char *key, bool *out)
-{
-    const char *p = find_value(json, key);
-    if (!p)
-        return -1;
-    if (strncmp(p, "true", 4) == 0) {
-        *out = true;
-        return 0;
-    }
-    if (strncmp(p, "false", 5) == 0) {
-        *out = false;
-        return 0;
-    }
-    return -1;
-}
-
-static int
-json_int(const char *json, const char *key, int *out)
-{
-    const char *p = find_value(json, key);
-    char *end = NULL;
-    long v;
-
-    if (!p || !out)
-        return -1;
-    errno = 0;
-    v = strtol(p, &end, 10);
-    if (errno != 0 || end == p)
-        return -1;
-    *out = (int)v;
-    return 0;
-}
-
-static int
-json_version_ok(const char *json)
-{
-    const char *vp = find_value(json, "v");
-    return vp && atoi(vp) == SETTINGS_VERSION;
-}
-
-static int
-json_favorites(const char *json, struct shell_settings *st)
-{
-    const char *p = find_value(json, "favorites");
     st->favorite_count = 0;
 
-    if (!p || *p != '[')
-        return 0;   /* optional */
-    p++;
-
-    while (*p) {
-        while (*p == ' ' || *p == ',' || *p == '\t' ||
-               *p == '\r' || *p == '\n')
-            p++;
-        if (*p == ']')
-            return 0;
-        if (*p != '"')
-            return -1;
-        p++;
-
+    for (int idx = 0; idx < SETTINGS_MAX_FAVORITES; idx++) {
         char id[SETTINGS_FAVORITE_LEN];
-        size_t i = 0;
-        while (*p && *p != '"') {
-            if (*p == '\\' && p[1])
-                p++;
-            if (i + 1 < sizeof(id))
-                id[i++] = *p;
-            p++;
-        }
-        if (*p != '"')
-            return -1;
-        id[i] = '\0';
-        p++;
-
-        if (id_valid(id) && st->favorite_count < SETTINGS_MAX_FAVORITES) {
+        if (!json_util_get_array_string(json, "favorites", idx,
+                                        id, sizeof(id)))
+            break;
+        if (!id_valid(id))
+            continue;
+        {
             int dup = 0;
             for (int k = 0; k < st->favorite_count; k++)
                 if (strcmp(st->favorites[k], id) == 0)
@@ -275,7 +178,7 @@ json_favorites(const char *json, struct shell_settings *st)
                          SETTINGS_FAVORITE_LEN, "%s", id);
         }
     }
-    return -1;
+    return 0;
 }
 
 static int
@@ -283,7 +186,7 @@ parse_system_fields(const char *json, struct shell_settings *st)
 {
     char tmp[32];
 
-    if (json_string(json, "hdmi_mode", tmp, sizeof(tmp)) == 0 &&
+    if (json_util_get_string(json, "hdmi_mode", tmp, sizeof(tmp)) &&
         (strcmp(tmp, "mirror") == 0 || strcmp(tmp, "external") == 0))
         snprintf(st->hdmi_mode, sizeof(st->hdmi_mode), "%.*s", (int)sizeof(st->hdmi_mode) - 1, tmp);
 
@@ -291,15 +194,15 @@ parse_system_fields(const char *json, struct shell_settings *st)
      * the UI then shows UTC — never a silent half-shift. */
     {
         char zone[40];
-        if (json_string(json, "time_zone", zone, sizeof(zone)) == 0 &&
+        if (json_util_get_string(json, "time_zone", zone, sizeof(zone)) &&
             tz_valid(zone))
             snprintf(st->time_zone, sizeof(st->time_zone), "%s", zone);
     }
     {
         int n;
-        if (json_int(json, "brightness", &n) == 0 && n >= 0 && n <= 100)
+        if (json_util_get_int(json, "brightness", &n) && n >= 0 && n <= 100)
             st->brightness = n;
-        if (json_int(json, "volume", &n) == 0 && n >= 0 && n <= 100)
+        if (json_util_get_int(json, "volume", &n) && n >= 0 && n <= 100)
             st->volume = n;
     }
     return 0;
@@ -310,24 +213,30 @@ parse_profile_fields(const char *json, struct shell_settings *st)
 {
     char tmp[32];
 
-    if (json_string(json, "theme", tmp, sizeof(tmp)) == 0 &&
+    if (json_util_get_string(json, "theme", tmp, sizeof(tmp)) &&
         in_list(tmp, k_themes, sizeof(k_themes) / sizeof(k_themes[0])))
         snprintf(st->theme, sizeof(st->theme), "%.*s", (int)sizeof(st->theme) - 1, tmp);
 
-    if (json_string(json, "accent", tmp, sizeof(tmp)) == 0 &&
+    if (json_util_get_string(json, "accent", tmp, sizeof(tmp)) &&
         in_list(tmp, k_accents, sizeof(k_accents) / sizeof(k_accents[0])))
         snprintf(st->accent, sizeof(st->accent), "%.*s", (int)sizeof(st->accent) - 1, tmp);
 
-    if (json_string(json, "status_bar", tmp, sizeof(tmp)) == 0 &&
+    if (json_util_get_string(json, "status_bar", tmp, sizeof(tmp)) &&
         (strcmp(tmp, "full") == 0 || strcmp(tmp, "compact") == 0 ||
          strcmp(tmp, "off") == 0))
         snprintf(st->status_bar, sizeof(st->status_bar), "%.*s", (int)sizeof(st->status_bar) - 1, tmp);
 
-    (void)json_bool(json, "screenshot", &st->screenshot);
-    (void)json_bool(json, "reduce_motion", &st->reduce_motion);
-    (void)json_bool(json, "ui_sounds", &st->ui_sounds);
+    {
+        int b = 0;
+        if (json_util_get_bool(json, "screenshot", &b))
+            st->screenshot = b != 0;
+        if (json_util_get_bool(json, "reduce_motion", &b))
+            st->reduce_motion = b != 0;
+        if (json_util_get_bool(json, "ui_sounds", &b))
+            st->ui_sounds = b != 0;
+    }
 
-    return json_favorites(json, st);
+    return settings_parse_favorites(json, st);
 }
 
 /* ── Legacy migration ─────────────────────────────────────────────────── */
@@ -578,7 +487,7 @@ save_json(const char *path, const char *json,
     close(fd);
 
     set_defaults(&check);
-    if (!json_version_ok(json) || verify(json, &check) != 0) {
+    if (!settings_version_ok(json) || verify(json, &check) != 0) {
         unlink(tmp);
         return -1;
     }
@@ -633,7 +542,7 @@ load_json(const char *path, char *json, size_t json_sz,
     n = fread(json, 1, json_sz - 1, f);
     fclose(f);
     json[n] = '\0';
-    if (!json_version_ok(json))
+    if (!settings_version_ok(json))
         goto corrupt;
     if (parse(json, st) != 0)
         goto corrupt;
@@ -652,7 +561,7 @@ corrupt:
         n = fread(json, 1, json_sz - 1, f);
         fclose(f);
         json[n] = '\0';
-        if (!json_version_ok(json) || parse(json, st) != 0)
+        if (!settings_version_ok(json) || parse(json, st) != 0)
             return -1;
         return 0;
     }
@@ -681,8 +590,8 @@ status_mode_to(int mode, char *out, size_t out_sz)
 static void
 apply_to_shell(struct playos_shell *s, const struct shell_settings *st)
 {
-    media_bar_theme_apply(st->theme);
-    media_bar_accent_apply(st->accent);
+    shell_theme_apply(st->theme);
+    shell_accent_apply(st->accent);
     s->status_bar_mode = status_mode_from(st->status_bar);
     snprintf(s->hdmi_mode, sizeof(s->hdmi_mode), "%s", st->hdmi_mode);
     (void)settings_write_hdmi_mode(s->hdmi_mode);
@@ -754,7 +663,7 @@ settings_apply(struct playos_shell *s)
         if (prof_rc != 0 && strcmp(g_profile_id, "default") == 0) {
             int migrated = 0;
             if (have_sys_json && strstr(sys_json, "\"theme\"") != NULL &&
-                json_version_ok(sys_json)) {
+                settings_version_ok(sys_json)) {
                 struct shell_settings old;
                 set_defaults(&old);
                 (void)parse_profile_fields(sys_json, &old);
@@ -797,8 +706,8 @@ static void
 capture_store(struct playos_shell *s, struct shell_settings *st)
 {
     set_defaults(st);
-    snprintf(st->theme, sizeof(st->theme), "%s", media_bar_theme_id());
-    snprintf(st->accent, sizeof(st->accent), "%s", media_bar_accent_id());
+    snprintf(st->theme, sizeof(st->theme), "%s", shell_theme_id());
+    snprintf(st->accent, sizeof(st->accent), "%s", shell_accent_id());
     status_mode_to(s->status_bar_mode, st->status_bar, sizeof(st->status_bar));
     snprintf(st->hdmi_mode, sizeof(st->hdmi_mode), "%s", s->hdmi_mode);
     st->screenshot = s->screenshot_enabled;

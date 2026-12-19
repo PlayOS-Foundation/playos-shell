@@ -45,6 +45,9 @@
 
 #include <stdlib.h>         // Required for: getenv()
 #include <string.h>         // Required for: strcmp()
+#include <errno.h>          // Required for: EINTR
+#include <poll.h>           // Required for: poll()
+#include <time.h>           // Required for: clock_gettime(), clock_nanosleep()
 
 #include <wayland-client.h> // Wayland client library
 #include <wayland-egl.h>    // Wayland EGL window (wl_egl_window)
@@ -104,6 +107,14 @@ typedef struct {
     bool configured;
     int  pending_width;
     int  pending_height;
+
+    // Optional frame-callback pacing (opt-in; the shell enables 60 fps).
+    // Other PlayOS raylib clients keep the unpaced eglSwapBuffers behaviour.
+    struct wl_callback *frame_cb;
+    bool   frame_cb_done;
+    bool   pacing_enabled;
+    double pacing_interval;
+    double pacing_deadline;
 } PlatformData;
 
 //----------------------------------------------------------------------------------
@@ -571,15 +582,149 @@ void DisableCursor(void)
     CORE.Input.Mouse.cursorHidden = true;
 }
 
+static double
+platform_now_s(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+
+static void
+platform_frame_cb_done(void *data, struct wl_callback *cb, uint32_t time_ms)
+{
+    (void)data;
+    (void)time_ms;
+    platform.frame_cb_done = true;
+    if (platform.frame_cb == cb)
+        platform.frame_cb = NULL;
+    wl_callback_destroy(cb);
+}
+
+static const struct wl_callback_listener platform_frame_cb_listener = {
+    .done = platform_frame_cb_done,
+};
+
+static void
+platform_sleep_until(double deadline)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    double now = (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+    double rem = deadline - now;
+    if (rem <= 0.0005)
+        return;
+
+    long add_ns = (long)(rem * 1e9);
+    ts.tv_nsec += add_ns;
+    while (ts.tv_nsec >= 1000000000L)
+    {
+        ts.tv_nsec -= 1000000000L;
+        ts.tv_sec += 1;
+    }
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) == EINTR)
+        ;
+}
+
+// Wait for the compositor's frame callback, but never past the pacing
+// deadline. A hidden or stalled surface may never deliver the callback; the
+// timeout fallback still lands the frame on schedule instead of deadlocking.
+static void
+platform_wait_for_frame_cb(double deadline)
+{
+    if (platform.wl_display == NULL || platform.frame_cb == NULL)
+        return;
+
+    while (!platform.frame_cb_done && platform.frame_cb != NULL)
+    {
+        double now = platform_now_s();
+        double rem = deadline - now;
+        if (rem <= 0.0005)
+            break;
+
+        int timeout_ms = (int)(rem * 1000.0);
+        if (timeout_ms < 1)
+            timeout_ms = 1;
+
+        if (wl_display_flush(platform.wl_display) < 0)
+            break;
+
+        while (wl_display_prepare_read(platform.wl_display) != 0)
+        {
+            if (wl_display_dispatch_pending(platform.wl_display) < 0)
+                return;
+        }
+
+        struct pollfd pfd;
+        pfd.fd = wl_display_get_fd(platform.wl_display);
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+
+        int pr = poll(&pfd, 1, timeout_ms);
+        if (pr > 0)
+        {
+            if (wl_display_read_events(platform.wl_display) < 0)
+                return;
+            wl_display_dispatch_pending(platform.wl_display);
+        }
+        else
+        {
+            wl_display_cancel_read(platform.wl_display);
+            break;
+        }
+    }
+}
+
+// Opt-in frame pacing for the shell (default off so the overlay and
+// installer, which drive their own cadence, are unchanged).
+RLAPI void platform_playos_set_frame_pacing(int enabled, double target_fps)
+{
+    platform.pacing_enabled = (enabled != 0) && (target_fps > 0.0);
+    platform.pacing_interval = platform.pacing_enabled ? (1.0 / target_fps) : 0.0;
+    platform.pacing_deadline = 0.0;
+}
+
 // Swap back buffer with front buffer (screen drawing)
 void SwapScreenBuffer(void)
 {
-    // No wl_surface_frame pacing here: the compositor presents at its own
-    // vsync, and blocking on a frame callback can deadlock when frame-done
-    // delivery stalls (an unmapped or already-committed surface never fires
-    // the callback). eglSwapInterval(0) keeps eglSwapBuffers non-blocking;
-    // Wayland events are pumped non-blockingly in PollInputEvents().
+    if (!platform.pacing_enabled || platform.wl_surface == NULL ||
+        platform.wl_display == NULL)
+    {
+        // Unpaced path (overlay/installer): eglSwapInterval(0) keeps
+        // eglSwapBuffers non-blocking; PollInputEvents pumps Wayland events.
+        eglSwapBuffers(platform.egl_display, platform.egl_surface);
+        return;
+    }
+
+    double now = platform_now_s();
+    if (platform.pacing_deadline <= 0.0 ||
+        now - platform.pacing_deadline > 0.25 ||
+        platform.pacing_deadline - now > platform.pacing_interval + 0.05)
+        platform.pacing_deadline = now + platform.pacing_interval;
+
+    // Request the next-frame callback BEFORE the swap commits the surface, so
+    // it fires at the first compositor frame after this buffer.
+    if (platform.frame_cb != NULL)
+    {
+        wl_callback_destroy(platform.frame_cb);
+        platform.frame_cb = NULL;
+    }
+    platform.frame_cb_done = false;
+    platform.frame_cb = wl_surface_frame(platform.wl_surface);
+    if (platform.frame_cb != NULL)
+        wl_callback_add_listener(platform.frame_cb, &platform_frame_cb_listener, NULL);
+
     eglSwapBuffers(platform.egl_display, platform.egl_surface);
+
+    // Align to the compositor's next frame, then land on the absolute 60 Hz
+    // deadline (on a 120 Hz panel that is every second vblank).
+    platform_wait_for_frame_cb(platform.pacing_deadline);
+    platform_sleep_until(platform.pacing_deadline);
+
+    now = platform_now_s();
+    platform.pacing_deadline += platform.pacing_interval;
+    if (platform.pacing_deadline < now)
+        platform.pacing_deadline = now + platform.pacing_interval;
 }
 
 //----------------------------------------------------------------------------------

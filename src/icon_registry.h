@@ -45,7 +45,7 @@ const char *icon_registry_name(int id);
 int icon_registry_category(int id);
 int icon_registry_fallback(int id);
 int icon_registry_valid(void);
-int icon_registry_category_for_icon(int media_bar_category);
+int icon_registry_category_for_icon(int slot);
 void icon_registry_paths(int id, char *installed, size_t icap,
                          char *repo, size_t rcap);
 

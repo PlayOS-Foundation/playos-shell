@@ -1,5 +1,6 @@
 /**
- * media_bar_background.c — themed XMB-inspired animated background (S60)
+ * shell_background.c — themed XMB-inspired animated background (S60; moved
+ * from media_bar_background.c in Sprint 71)
  *
  * Vertical theme gradient + flowing translucent ribbon bands + soft corner
  * glows. The animation phase (`bg_anim_time`) is advanced by the main loop
@@ -10,9 +11,9 @@
  */
 
 #include "shell.h"
-#include "media_bar.h"
-#include "media_bar_theme.h"
-#include "ui_tokens.h"
+#include "shell_background.h"
+#include "shell_theme.h"
+#include "shell_tokens.h"
 
 #include <math.h>
 #include <string.h>
@@ -73,7 +74,7 @@ shell_background_static_draw(struct playos_shell *s)
     int h = s->output_height;
     if (w <= 0 || h <= 0 || !s)
         return;
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float r0 = clamp01(t->bg_r * 1.50f + t->accent_r * 0.06f);
     float g0 = clamp01(t->bg_g * 1.50f + t->accent_g * 0.06f);
     float b0 = clamp01(t->bg_b * 1.50f + t->accent_b * 0.06f);
@@ -86,7 +87,7 @@ shell_background_static_draw(struct playos_shell *s)
 }
 
 void
-media_bar_background_draw(struct playos_shell *s)
+shell_background_draw(struct playos_shell *s)
 {
     int w = s->output_width;
     int h = s->output_height;
@@ -94,11 +95,11 @@ media_bar_background_draw(struct playos_shell *s)
     if (w <= 0 || h <= 0 || !s)
         return;
 
-    const struct media_bar_theme *t = media_bar_theme_get();
-    const bool hc = strcmp(media_bar_theme_id(), "high-contrast") == 0;
-    const bool oled = strcmp(media_bar_theme_id(), "oled") == 0;
-    const bool subdued = strcmp(media_bar_theme_id(), "dark") == 0 ||
-                         strcmp(media_bar_theme_id(), "midnight") == 0;
+    const struct shell_theme *t = shell_theme_get();
+    const bool hc = strcmp(shell_theme_id(), "high-contrast") == 0;
+    const bool oled = strcmp(shell_theme_id(), "oled") == 0;
+    const bool subdued = strcmp(shell_theme_id(), "dark") == 0 ||
+                         strcmp(shell_theme_id(), "midnight") == 0;
 
     shell_background_static_draw(s);
 

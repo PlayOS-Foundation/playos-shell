@@ -10,9 +10,9 @@
  */
 
 #include "shell.h"
-#include "media_bar.h"
-#include "media_bar_theme.h"
-#include "ui_tokens.h"
+#include "shell_background.h"
+#include "shell_theme.h"
+#include "shell_tokens.h"
 #include "ui_chrome.h"
 #include "layout_math.h"
 #include "gallery_scan.h"
@@ -27,41 +27,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define GALLERY_MAX      512
-#define GALLERY_PER_PAGE 6
-#define GALLERY_MAX_ALBUMS 64
+#define GALLERY_MAX        SHELL_GALLERY_MAX
+#define GALLERY_PER_PAGE   SHELL_GALLERY_PER_PAGE
+#define GALLERY_MAX_ALBUMS SHELL_GALLERY_MAX_ALBUMS
 
-static char g_gallery_dir[360] = "/data/screenshots";
-
-struct gallery_state {
-    struct gallery_entry entries[GALLERY_MAX];
-    int  count;
-    int  cursor;
-    int  truncated;
-    int  viewing;
-
-    char scope[GALLERY_ALBUM_NAME_MAX];       /* "" = All Screenshots */
-    char albums[GALLERY_MAX_ALBUMS][GALLERY_ALBUM_NAME_MAX];
-    int  album_count;
-
-    int  modal;              /* 0 none, 1 albums, 2 move */
-    int  album_cursor;
-    int  move_cursor;
-    char album_target[GALLERY_ALBUM_NAME_MAX];
-    int  confirm_kind;       /* 0 none, 1 screenshot, 2 album */
-
-    int  osk_open;
-    int  osk_purpose;        /* 1 create, 2 rename, 3 move+create */
-    int  osk_then_move;
-    char osk_text[PLAYOS_TEXT_MAX];
-
-    char message[160];
-    double message_until;
-
+struct gallery_resources {
     Texture2D thumb[GALLERY_PER_PAGE];
     bool      thumb_ok[GALLERY_PER_PAGE];
-    int       thumb_page;      /* -1 = empty */
-
+    int       thumb_page;
     Texture2D full;
     bool      full_ok;
     int       full_index;
@@ -80,112 +53,113 @@ enum {
     OSK_MOVE_CREATE
 };
 
-static struct gallery_state g;
+static struct gallery_resources s_res;
 
 static void
 show_message(struct playos_shell *s, const char *msg, double secs)
 {
-    snprintf(g.message, sizeof(g.message), "%s", msg ? msg : "");
-    g.message_until = s->elapsed_time + secs;
+    snprintf(s->gallery.message, sizeof(s->gallery.message), "%s", msg ? msg : "");
+    s->gallery.message_until = s->elapsed_time + secs;
 }
 
 static void
-entry_path(const struct gallery_entry *e, char *out, size_t out_sz)
+entry_path(const struct playos_shell *s, const struct gallery_entry *e,
+           char *out, size_t out_sz)
 {
     if (e->album[0])
-        snprintf(out, out_sz, "%s/%s/%s", g_gallery_dir, e->album, e->name);
+        snprintf(out, out_sz, "%s/%s/%s", s->gallery.dir, e->album, e->name);
     else
-        snprintf(out, out_sz, "%s/%s", g_gallery_dir, e->name);
+        snprintf(out, out_sz, "%s/%s", s->gallery.dir, e->name);
 }
 
 static void
 unload_thumbs(void)
 {
     for (int i = 0; i < GALLERY_PER_PAGE; i++) {
-        if (g.thumb_ok[i])
-            UnloadTexture(g.thumb[i]);
-        g.thumb_ok[i] = false;
+        if (s_res.thumb_ok[i])
+            UnloadTexture(s_res.thumb[i]);
+        s_res.thumb_ok[i] = false;
     }
-    g.thumb_page = -1;
+    s_res.thumb_page = -1;
 }
 
 static void
-load_page(void)
+load_page(struct playos_shell *s)
 {
-    int page = gallery_page_for(g.cursor);
+    int page = gallery_page_for(s->gallery.cursor);
 
-    if (page == g.thumb_page)
+    if (page == s_res.thumb_page)
         return;
     unload_thumbs();
 
     for (int i = 0; i < GALLERY_PER_PAGE; i++) {
         int idx = page * GALLERY_PER_PAGE + i;
-        if (idx >= g.count)
+        if (idx >= s->gallery.count)
             break;
 
         char path[512];
-        entry_path(&g.entries[idx], path, sizeof(path));
-        g.thumb[i] = LoadTexture(path);
-        g.thumb_ok[i] = IsTextureValid(g.thumb[i]);
+        entry_path(s, &s->gallery.entries[idx], path, sizeof(path));
+        s_res.thumb[i] = LoadTexture(path);
+        s_res.thumb_ok[i] = IsTextureValid(s_res.thumb[i]);
     }
-    g.thumb_page = page;
+    s_res.thumb_page = page;
 }
 
 static void
 unload_full(void)
 {
-    if (g.full_ok)
-        UnloadTexture(g.full);
-    g.full_ok = false;
-    g.full_index = -1;
+    if (s_res.full_ok)
+        UnloadTexture(s_res.full);
+    s_res.full_ok = false;
+    s_res.full_index = -1;
 }
 
 static void
-load_full(int index)
+load_full(struct playos_shell *s, int index)
 {
-    if (index < 0 || index >= g.count)
+    if (index < 0 || index >= s->gallery.count)
         return;
-    if (g.full_ok && g.full_index == index)
+    if (s_res.full_ok && s_res.full_index == index)
         return;
 
     unload_full();
     char path[512];
-    entry_path(&g.entries[index], path, sizeof(path));
-    g.full = LoadTexture(path);
-    g.full_ok = IsTextureValid(g.full);
-    g.full_index = index;
+    entry_path(s, &s->gallery.entries[index], path, sizeof(path));
+    s_res.full = LoadTexture(path);
+    s_res.full_ok = IsTextureValid(s_res.full);
+    s_res.full_index = index;
 }
 
 static void
-refresh_albums(void)
+refresh_albums(struct playos_shell *s)
 {
-    g.album_count = gallery_list_albums(g_gallery_dir, g.albums,
+    s->gallery.album_count = gallery_list_albums(s->gallery.dir, s->gallery.albums,
                                         GALLERY_MAX_ALBUMS);
-    if (g.scope[0]) {
+    if (s->gallery.scope[0]) {
         int found = 0;
-        for (int i = 0; i < g.album_count; i++)
-            if (strcmp(g.albums[i], g.scope) == 0)
+        for (int i = 0; i < s->gallery.album_count; i++)
+            if (strcmp(s->gallery.albums[i], s->gallery.scope) == 0)
                 found = 1;
         if (!found)
-            g.scope[0] = '\0';
+            s->gallery.scope[0] = '\0';
     }
 }
 
 static void
-rescan(void)
+rescan(struct playos_shell *s)
 {
-    if (g.scope[0])
-        g.count = gallery_scan_album(g_gallery_dir, g.scope, g.entries,
-                                     GALLERY_MAX, &g.truncated);
+    if (s->gallery.scope[0])
+        s->gallery.count = gallery_scan_album(s->gallery.dir, s->gallery.scope, s->gallery.entries,
+                                     GALLERY_MAX, &s->gallery.truncated);
     else
-        g.count = gallery_scan(g_gallery_dir, g.entries, GALLERY_MAX,
-                               &g.truncated);
-    if (g.count < 0)
-        g.count = 0;
-    g.cursor = gallery_clamp(g.cursor, g.count);
+        s->gallery.count = gallery_scan(s->gallery.dir, s->gallery.entries, GALLERY_MAX,
+                               &s->gallery.truncated);
+    if (s->gallery.count < 0)
+        s->gallery.count = 0;
+    s->gallery.cursor = gallery_clamp(s->gallery.cursor, s->gallery.count);
     unload_thumbs();
-    if (g.count > 0)
-        load_page();
+    if (s->gallery.count > 0)
+        load_page(s);
 }
 
 static void
@@ -218,12 +192,12 @@ move_entry_to(struct playos_shell *s, const struct gallery_entry *e,
     if (strcmp(e->album, dest_album) == 0)
         return 1;
 
-    entry_path(e, src, sizeof(src));
+    entry_path(s, e, src, sizeof(src));
     if (dest_album[0])
-        snprintf(dst, sizeof(dst), "%s/%s/%s", g_gallery_dir,
+        snprintf(dst, sizeof(dst), "%s/%s/%s", s->gallery.dir,
                  dest_album, e->name);
     else
-        snprintf(dst, sizeof(dst), "%s/%s", g_gallery_dir, e->name);
+        snprintf(dst, sizeof(dst), "%s/%s", s->gallery.dir, e->name);
 
     if (stat(dst, &st) == 0) {
         show_message(s, "Move failed: name already exists", 3.0);
@@ -233,7 +207,7 @@ move_entry_to(struct playos_shell *s, const struct gallery_entry *e,
         show_message(s, "Move failed", 3.0);
         return 0;
     }
-    rescan();
+    rescan(s);
     return 1;
 }
 
@@ -254,27 +228,27 @@ open_osk(struct playos_shell *s, int purpose, int then_move)
     default: prompt = "Album name"; break;
     }
 
-    g.osk_text[0] = '\0';
-    g.osk_open = 1;
-    g.osk_purpose = purpose;
-    g.osk_then_move = then_move;
+    s->gallery.osk_text[0] = '\0';
+    s->gallery.osk_open = 1;
+    s->gallery.osk_purpose = purpose;
+    s->gallery.osk_then_move = then_move;
     memset(&req, 0, sizeof(req));
     req.prompt = prompt;
     req.max_len = GALLERY_ALBUM_MAX_LEN;
     req.masked = 0;
     if (playos_input_request_text(&req) != 0) {
-        g.osk_open = 0;
-        g.osk_purpose = OSK_NONE;
+        s->gallery.osk_open = 0;
+        s->gallery.osk_purpose = OSK_NONE;
         show_message(s, "On-screen keyboard unavailable", 3.0);
     }
 }
 
 static int
-album_dir_exists(const char *name)
+album_dir_exists(const struct playos_shell *s, const char *name)
 {
     char path[512];
     struct stat st;
-    snprintf(path, sizeof(path), "%s/%s", g_gallery_dir, name);
+    snprintf(path, sizeof(path), "%s/%s", s->gallery.dir, name);
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
@@ -290,52 +264,52 @@ osk_committed(struct playos_shell *s, const char *raw)
         return;
     }
 
-    if (g.osk_purpose == OSK_CREATE || g.osk_purpose == OSK_MOVE_CREATE) {
-        if (album_dir_exists(name)) {
+    if (s->gallery.osk_purpose == OSK_CREATE || s->gallery.osk_purpose == OSK_MOVE_CREATE) {
+        if (album_dir_exists(s, name)) {
             show_message(s, "Album already exists", 3.0);
             return;
         }
-        snprintf(path, sizeof(path), "%s/%s", g_gallery_dir, name);
+        snprintf(path, sizeof(path), "%s/%s", s->gallery.dir, name);
         if (mkdir(path, 0755) != 0) {
             show_message(s, "Could not create album", 3.0);
             return;
         }
-        refresh_albums();
-        if (g.osk_purpose == OSK_MOVE_CREATE && g.osk_then_move &&
-            g.count > 0) {
-            struct gallery_entry e = g.entries[g.cursor];
+        refresh_albums(s);
+        if (s->gallery.osk_purpose == OSK_MOVE_CREATE && s->gallery.osk_then_move &&
+            s->gallery.count > 0) {
+            struct gallery_entry e = s->gallery.entries[s->gallery.cursor];
             if (move_entry_to(s, &e, name))
                 show_message(s, "Moved to new album", 3.0);
         } else {
-            snprintf(g.scope, sizeof(g.scope), "%s", name);
-            g.cursor = 0;
-            rescan();
+            snprintf(s->gallery.scope, sizeof(s->gallery.scope), "%s", name);
+            s->gallery.cursor = 0;
+            rescan(s);
             show_message(s, "Album created", 3.0);
         }
-        g.modal = GK_NONE;
+        s->gallery.modal = GK_NONE;
         return;
     }
 
-    if (g.osk_purpose == OSK_RENAME && g.album_target[0]) {
+    if (s->gallery.osk_purpose == OSK_RENAME && s->gallery.album_target[0]) {
         char oldpath[512], newpath[512];
         struct stat st;
-        if (strcmp(name, g.album_target) == 0)
+        if (strcmp(name, s->gallery.album_target) == 0)
             return;
-        if (album_dir_exists(name)) {
+        if (album_dir_exists(s, name)) {
             show_message(s, "Album already exists", 3.0);
             return;
         }
-        snprintf(oldpath, sizeof(oldpath), "%s/%s", g_gallery_dir,
-                 g.album_target);
-        snprintf(newpath, sizeof(newpath), "%s/%s", g_gallery_dir, name);
+        snprintf(oldpath, sizeof(oldpath), "%s/%s", s->gallery.dir,
+                 s->gallery.album_target);
+        snprintf(newpath, sizeof(newpath), "%s/%s", s->gallery.dir, name);
         if (stat(newpath, &st) == 0 || rename(oldpath, newpath) != 0) {
             show_message(s, "Rename failed", 3.0);
             return;
         }
-        if (strcmp(g.scope, g.album_target) == 0)
-            snprintf(g.scope, sizeof(g.scope), "%s", name);
-        refresh_albums();
-        rescan();
+        if (strcmp(s->gallery.scope, s->gallery.album_target) == 0)
+            snprintf(s->gallery.scope, sizeof(s->gallery.scope), "%s", name);
+        refresh_albums(s);
+        rescan(s);
         show_message(s, "Album renamed", 3.0);
     }
 }
@@ -345,7 +319,7 @@ delete_album(struct playos_shell *s, const char *name)
 {
     struct gallery_entry entries[GALLERY_MAX];
     int trunc = 0;
-    int n = gallery_scan_album(g_gallery_dir, name, entries, GALLERY_MAX,
+    int n = gallery_scan_album(s->gallery.dir, name, entries, GALLERY_MAX,
                                &trunc);
     char dir[512];
 
@@ -357,59 +331,60 @@ delete_album(struct playos_shell *s, const char *name)
         struct gallery_entry e = entries[i];
         char src[512], dst[512];
         struct stat st;
-        entry_path(&e, src, sizeof(src));
-        snprintf(dst, sizeof(dst), "%s/%s", g_gallery_dir, e.name);
+        entry_path(s, &e, src, sizeof(src));
+        snprintf(dst, sizeof(dst), "%s/%s", s->gallery.dir, e.name);
         if (stat(dst, &st) == 0 || rename(src, dst) != 0) {
             show_message(s, "Delete failed", 3.0);
-            rescan();
+            rescan(s);
             return;
         }
     }
-    snprintf(dir, sizeof(dir), "%s/%s", g_gallery_dir, name);
+    snprintf(dir, sizeof(dir), "%s/%s", s->gallery.dir, name);
     if (rmdir(dir) != 0) {
         show_message(s, "Delete failed", 3.0);
-        rescan();
+        rescan(s);
         return;
     }
-    if (strcmp(g.scope, name) == 0)
-        g.scope[0] = '\0';
-    refresh_albums();
-    rescan();
+    if (strcmp(s->gallery.scope, name) == 0)
+        s->gallery.scope[0] = '\0';
+    refresh_albums(s);
+    rescan(s);
     show_message(s, "Album deleted", 3.0);
 }
 
 static void
 open_move_modal(struct playos_shell *s)
 {
-    if (g.count <= 0)
+    if (s->gallery.count <= 0)
         return;
-    g.modal = GK_MOVE;
-    g.move_cursor = 0;
+    s->gallery.modal = GK_MOVE;
+    s->gallery.move_cursor = 0;
     (void)s;
 }
 
 void
 screen_gallery_enter(struct playos_shell *s)
 {
-    if (shell_profile_subdir(s, "screenshots", g_gallery_dir,
-                             sizeof(g_gallery_dir)) != 0)
-        snprintf(g_gallery_dir, sizeof(g_gallery_dir), "/data/screenshots");
-
     unload_thumbs();
     unload_full();
-    memset(&g, 0, sizeof(g));
-    g.thumb_page = -1;
-    g.full_index = -1;
+    memset(&s_res, 0, sizeof(s_res));
+    s_res.thumb_page = -1;
+    s_res.full_index = -1;
 
-    refresh_albums();
-    rescan();
-    g.cursor = 0;
-    if (g.count > 0)
-        load_page();
+    shell_gallery_state_reset(&s->gallery);
+    if (shell_profile_subdir(s, "screenshots", s->gallery.dir,
+                             sizeof(s->gallery.dir)) != 0)
+        snprintf(s->gallery.dir, sizeof(s->gallery.dir), "/data/screenshots");
+
+    refresh_albums(s);
+    rescan(s);
+    s->gallery.cursor = 0;
+    if (s->gallery.count > 0)
+        load_page(s);
 
     PLAYOS_LOG_I("gallery", "opened: %d screenshot(s), %d album(s)%s",
-                 g.count, g.album_count,
-                 g.truncated ? " (truncated)" : "");
+                 s->gallery.count, s->gallery.album_count,
+                 s->gallery.truncated ? " (truncated)" : "");
 }
 
 static void
@@ -419,19 +394,19 @@ gallery_handle_osk(struct playos_shell *s)
 
     while (playos_input_poll_text(&ev)) {
         if (ev.type == PLAYOS_TEXT_EVENT_CHANGED) {
-            snprintf(g.osk_text, sizeof(g.osk_text), "%.*s",
-                     (int)sizeof(g.osk_text) - 1, ev.text);
+            snprintf(s->gallery.osk_text, sizeof(s->gallery.osk_text), "%.*s",
+                     (int)sizeof(s->gallery.osk_text) - 1, ev.text);
         } else if (ev.type == PLAYOS_TEXT_EVENT_COMMITTED) {
-            g.osk_open = 0;
-            snprintf(g.osk_text, sizeof(g.osk_text), "%.*s",
-                     (int)sizeof(g.osk_text) - 1, ev.text);
-            osk_committed(s, g.osk_text);
-            g.osk_purpose = OSK_NONE;
-            g.osk_then_move = 0;
+            s->gallery.osk_open = 0;
+            snprintf(s->gallery.osk_text, sizeof(s->gallery.osk_text), "%.*s",
+                     (int)sizeof(s->gallery.osk_text) - 1, ev.text);
+            osk_committed(s, s->gallery.osk_text);
+            s->gallery.osk_purpose = OSK_NONE;
+            s->gallery.osk_then_move = 0;
         } else {
-            g.osk_open = 0;
-            g.osk_purpose = OSK_NONE;
-            g.osk_then_move = 0;
+            s->gallery.osk_open = 0;
+            s->gallery.osk_purpose = OSK_NONE;
+            s->gallery.osk_then_move = 0;
         }
     }
 }
@@ -444,112 +419,112 @@ screen_gallery_update(struct playos_shell *s)
     if (s->is_suspended)
         return;
 
-    if (g.osk_open) {
+    if (s->gallery.osk_open) {
         gallery_handle_osk(s);
         return;
     }
 
-    if (g.confirm_kind == 1) {
+    if (s->gallery.confirm_kind == 1) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
             char path[512];
-            entry_path(&g.entries[g.cursor], path, sizeof(path));
+            entry_path(s, &s->gallery.entries[s->gallery.cursor], path, sizeof(path));
             if (unlink(path) == 0) {
                 show_message(s, "Screenshot deleted", 3.0);
-                g.confirm_kind = 0;
-                rescan();
+                s->gallery.confirm_kind = 0;
+                rescan(s);
             } else {
                 show_message(s, "Delete failed", 3.0);
-                g.confirm_kind = 0;
+                s->gallery.confirm_kind = 0;
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            g.confirm_kind = 0;
+            s->gallery.confirm_kind = 0;
         }
         return;
     }
 
-    if (g.confirm_kind == 2) {
+    if (s->gallery.confirm_kind == 2) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            g.confirm_kind = 0;
-            delete_album(s, g.album_target);
+            s->gallery.confirm_kind = 0;
+            delete_album(s, s->gallery.album_target);
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            g.confirm_kind = 0;
+            s->gallery.confirm_kind = 0;
         }
         return;
     }
 
-    if (g.modal == GK_ALBUMS) {
-        album_rows = g.album_count + 2;
+    if (s->gallery.modal == GK_ALBUMS) {
+        album_rows = s->gallery.album_count + 2;
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) &&
-            g.album_cursor > 0)
-            g.album_cursor--;
+            s->gallery.album_cursor > 0)
+            s->gallery.album_cursor--;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
-                 g.album_cursor + 1 < album_rows)
-            g.album_cursor++;
+                 s->gallery.album_cursor + 1 < album_rows)
+            s->gallery.album_cursor++;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST))
-            g.modal = GK_NONE;
+            s->gallery.modal = GK_NONE;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            if (g.album_cursor == 0) {
-                g.scope[0] = '\0';
-                g.modal = GK_NONE;
-                g.cursor = 0;
-                rescan();
-            } else if (g.album_cursor <= g.album_count) {
-                snprintf(g.scope, sizeof(g.scope), "%s",
-                         g.albums[g.album_cursor - 1]);
-                g.modal = GK_NONE;
-                g.cursor = 0;
-                rescan();
+            if (s->gallery.album_cursor == 0) {
+                s->gallery.scope[0] = '\0';
+                s->gallery.modal = GK_NONE;
+                s->gallery.cursor = 0;
+                rescan(s);
+            } else if (s->gallery.album_cursor <= s->gallery.album_count) {
+                snprintf(s->gallery.scope, sizeof(s->gallery.scope), "%s",
+                         s->gallery.albums[s->gallery.album_cursor - 1]);
+                s->gallery.modal = GK_NONE;
+                s->gallery.cursor = 0;
+                rescan(s);
             } else {
                 open_osk(s, OSK_CREATE, 0);
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH) &&
-                   g.album_cursor >= 1 &&
-                   g.album_cursor <= g.album_count) {
-            snprintf(g.album_target, sizeof(g.album_target), "%s",
-                     g.albums[g.album_cursor - 1]);
+                   s->gallery.album_cursor >= 1 &&
+                   s->gallery.album_cursor <= s->gallery.album_count) {
+            snprintf(s->gallery.album_target, sizeof(s->gallery.album_target), "%s",
+                     s->gallery.albums[s->gallery.album_cursor - 1]);
             open_osk(s, OSK_RENAME, 0);
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_START) &&
-                   g.album_cursor >= 1 &&
-                   g.album_cursor <= g.album_count) {
-            snprintf(g.album_target, sizeof(g.album_target), "%s",
-                     g.albums[g.album_cursor - 1]);
-            g.confirm_kind = 2;
+                   s->gallery.album_cursor >= 1 &&
+                   s->gallery.album_cursor <= s->gallery.album_count) {
+            snprintf(s->gallery.album_target, sizeof(s->gallery.album_target), "%s",
+                     s->gallery.albums[s->gallery.album_cursor - 1]);
+            s->gallery.confirm_kind = 2;
         }
         return;
     }
 
-    if (g.modal == GK_MOVE) {
-        int has_remove = g.count > 0 && g.entries[g.cursor].album[0] != '\0';
-        int rows = g.album_count + 1 + (has_remove ? 1 : 0);
+    if (s->gallery.modal == GK_MOVE) {
+        int has_remove = s->gallery.count > 0 && s->gallery.entries[s->gallery.cursor].album[0] != '\0';
+        int rows = s->gallery.album_count + 1 + (has_remove ? 1 : 0);
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) &&
-            g.move_cursor > 0)
-            g.move_cursor--;
+            s->gallery.move_cursor > 0)
+            s->gallery.move_cursor--;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
-                 g.move_cursor + 1 < rows)
-            g.move_cursor++;
+                 s->gallery.move_cursor + 1 < rows)
+            s->gallery.move_cursor++;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST))
-            g.modal = GK_NONE;
+            s->gallery.modal = GK_NONE;
         else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH) &&
-                 g.count > 0) {
-            struct gallery_entry e = g.entries[g.cursor];
-            int row = g.move_cursor;
+                 s->gallery.count > 0) {
+            struct gallery_entry e = s->gallery.entries[s->gallery.cursor];
+            int row = s->gallery.move_cursor;
             if (has_remove) {
                 if (row == 0) {
                     if (move_entry_to(s, &e, ""))
                         show_message(s, "Removed from album", 3.0);
-                    g.modal = GK_NONE;
+                    s->gallery.modal = GK_NONE;
                     return;
                 }
                 row--;
             }
-            if (row < g.album_count) {
-                const char *dest = g.albums[row];
+            if (row < s->gallery.album_count) {
+                const char *dest = s->gallery.albums[row];
                 if (move_entry_to(s, &e, dest)) {
                     char msg[96];
                     snprintf(msg, sizeof(msg), "Moved to %.60s", dest);
                     show_message(s, msg, 3.0);
                 }
-                g.modal = GK_NONE;
+                s->gallery.modal = GK_NONE;
             } else {
                 open_osk(s, OSK_MOVE_CREATE, 1);
             }
@@ -557,21 +532,21 @@ screen_gallery_update(struct playos_shell *s)
         return;
     }
 
-    if (g.viewing) {
+    if (s->gallery.viewing) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT) &&
-            g.cursor > 0) {
-            g.cursor--;
-            load_full(g.cursor);
+            s->gallery.cursor > 0) {
+            s->gallery.cursor--;
+            load_full(s, s->gallery.cursor);
         }
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT) &&
-            g.cursor + 1 < g.count) {
-            g.cursor++;
-            load_full(g.cursor);
+            s->gallery.cursor + 1 < s->gallery.count) {
+            s->gallery.cursor++;
+            load_full(s, s->gallery.cursor);
         }
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            g.viewing = 0;
+            s->gallery.viewing = 0;
             unload_full();
-            load_page();
+            load_page(s);
         }
         return;
     }
@@ -584,55 +559,55 @@ screen_gallery_update(struct playos_shell *s)
     }
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST)) {
-        g.modal = GK_ALBUMS;
-        g.album_cursor = 0;
-        if (g.scope[0]) {
-            for (int i = 0; i < g.album_count; i++)
-                if (strcmp(g.albums[i], g.scope) == 0)
-                    g.album_cursor = i + 1;
+        s->gallery.modal = GK_ALBUMS;
+        s->gallery.album_cursor = 0;
+        if (s->gallery.scope[0]) {
+            for (int i = 0; i < s->gallery.album_count; i++)
+                if (strcmp(s->gallery.albums[i], s->gallery.scope) == 0)
+                    s->gallery.album_cursor = i + 1;
         }
         return;
     }
 
-    if (shell_input_button_pressed(s, PLAYOS_BUTTON_START) && g.count > 0) {
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_START) && s->gallery.count > 0) {
         open_move_modal(s);
         return;
     }
 
-    if (g.count <= 0)
+    if (s->gallery.count <= 0)
         return;
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
-        g.cursor = gallery_clamp(g.cursor - 1, g.count);
-        load_page();
+        s->gallery.cursor = gallery_clamp(s->gallery.cursor - 1, s->gallery.count);
+        load_page(s);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
-        g.cursor = gallery_clamp(g.cursor + 1, g.count);
-        load_page();
+        s->gallery.cursor = gallery_clamp(s->gallery.cursor + 1, s->gallery.count);
+        load_page(s);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-        g.cursor = gallery_clamp(g.cursor - 3, g.count);
-        load_page();
+        s->gallery.cursor = gallery_clamp(s->gallery.cursor - 3, s->gallery.count);
+        load_page(s);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
-        g.cursor = gallery_clamp(g.cursor + 3, g.count);
-        load_page();
+        s->gallery.cursor = gallery_clamp(s->gallery.cursor + 3, s->gallery.count);
+        load_page(s);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_L1)) {
-        if (gallery_page_for(g.cursor) > 0)
-            g.cursor = (gallery_page_for(g.cursor) - 1) * GALLERY_PER_PAGE;
-        load_page();
+        if (gallery_page_for(s->gallery.cursor) > 0)
+            s->gallery.cursor = (gallery_page_for(s->gallery.cursor) - 1) * GALLERY_PER_PAGE;
+        load_page(s);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_R1)) {
-        int pages = gallery_page_count(g.count);
-        int page = gallery_page_for(g.cursor);
+        int pages = gallery_page_count(s->gallery.count);
+        int page = gallery_page_for(s->gallery.cursor);
         if (page + 1 < pages)
-            g.cursor = (page + 1) * GALLERY_PER_PAGE;
-        load_page();
+            s->gallery.cursor = (page + 1) * GALLERY_PER_PAGE;
+        load_page(s);
     }
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-        g.viewing = 1;
-        load_full(g.cursor);
+        s->gallery.viewing = 1;
+        load_full(s, s->gallery.cursor);
     }
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH))
-        g.confirm_kind = 1;
+        s->gallery.confirm_kind = 1;
 }
 
 /* ── Drawing ───────────────────────────────────────────────────────────── */
@@ -640,23 +615,22 @@ screen_gallery_update(struct playos_shell *s)
 static void
 draw_grid(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
-    float base = h / 240.0f * s->dpi_scale;
     float margin = w * 0.06f;
     float cell_w = w * 0.26f;
     float cell_h = cell_w * 9.0f / 16.0f;
     float gap_x = (w - margin * 2.0f - cell_w * 3.0f) * 0.5f;
     float gap_y = h * 0.035f;
     float top = h * 0.21f;
-    int page = gallery_page_for(g.cursor);
+    int page = gallery_page_for(s->gallery.cursor);
     char page_text[64];
     float safe_y = layout_top_inset(h, s->status_bar_mode)
                    + h * UI_CONTENT_PAD_FRAC;
     float meta_scale = ui_font_scale(h, UI_FONT_META_FRAC);
     snprintf(page_text, sizeof(page_text), "Page %d/%d%s", page + 1,
-             gallery_page_count(g.count), g.truncated ? "  (newest 512)" : "");
+             gallery_page_count(s->gallery.count), s->gallery.truncated ? "  (newest 512)" : "");
     render_draw_text(page_text, w - margin -
                      render_text_width(page_text, meta_scale),
                      safe_y, meta_scale,
@@ -664,32 +638,35 @@ draw_grid(struct playos_shell *s)
 
     for (int i = 0; i < GALLERY_PER_PAGE; i++) {
         int idx = page * GALLERY_PER_PAGE + i;
-        if (idx >= g.count)
+        if (idx >= s->gallery.count)
             break;
 
         int col = i % 3;
         int row = i / 3;
         float x = margin + (float)col * (cell_w + gap_x);
         float y = top + (float)row * (cell_h + gap_y);
-        bool focused = (idx == g.cursor);
+        bool focused = (idx == s->gallery.cursor);
 
         render_draw_rect(x - 2.0f, y - 2.0f, cell_w + 4.0f, cell_h + 4.0f,
                          t->dim_r, t->dim_g, t->dim_b, 0.35f);
 
-        if (g.thumb_ok[i]) {
-            DrawTexturePro(g.thumb[i],
-                           (Rectangle){ 0, 0, (float)g.thumb[i].width,
-                                        (float)g.thumb[i].height },
+        if (s_res.thumb_ok[i]) {
+            DrawTexturePro(s_res.thumb[i],
+                           (Rectangle){ 0, 0, (float)s_res.thumb[i].width,
+                                        (float)s_res.thumb[i].height },
                            (Rectangle){ x, y, cell_w, cell_h },
                            (Vector2){ 0, 0 }, 0.0f, WHITE);
         } else {
-            render_draw_rect(x, y, cell_w, cell_h, 0.10f, 0.12f, 0.18f, 1.0f);
+            render_draw_rect(x, y, cell_w, cell_h,
+                             SHELL_COLOR_SURFACE_R, SHELL_COLOR_SURFACE_G,
+                             SHELL_COLOR_SURFACE_B, 1.0f);
             render_draw_text("?", x + cell_w * 0.45f, y + cell_h * 0.35f,
-                             base * 0.8f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
+                             meta_scale * 1.5f, t->dim_r, t->dim_g, t->dim_b,
+                             1.0f);
         }
 
-        if (!g.scope[0] && g.entries[idx].album[0]) {
-            const char *badge = g.entries[idx].album;
+        if (!s->gallery.scope[0] && s->gallery.entries[idx].album[0]) {
+            const char *badge = s->gallery.entries[idx].album;
             float bs = ui_font_scale(h, UI_FONT_META_FRAC) * 0.78f;
             float bpx = (float)render_font_size(bs);
             float bw = render_text_width(badge, bs) + bpx * 0.8f;
@@ -697,18 +674,19 @@ draw_grid(struct playos_shell *s)
             render_draw_rect_rounded(x + bpx * 0.35f,
                                      y + cell_h - bh - bpx * 0.35f,
                                      bw, bh, bh * 0.5f,
-                                     0.0f, 0.0f, 0.0f, 0.66f);
+                                     SHELL_COLOR_SCRIM_R, SHELL_COLOR_SCRIM_G,
+                                     SHELL_COLOR_SCRIM_B, 0.66f);
             render_draw_text_clipped(badge,
                                      x + bpx * 0.35f + bpx * 0.4f,
                                      y + cell_h - bh - bpx * 0.35f
                                          + (bh - bpx) * 0.42f,
                                      bs, bw - bpx * 0.8f,
-                                     1.0f, 1.0f, 1.0f, 0.95f);
+                                     t->text_r, t->text_g, t->text_b, 0.95f);
         }
 
         if (focused) {
             float ar, ag, ab;
-            media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &ar, &ag, &ab);
+            shell_accent_rgb(SHELL_THEME_SLOT_SYSTEM, &ar, &ag, &ab);
             render_draw_rect_rounded_lines(x - 3.0f, y - 3.0f,
                                            cell_w + 6.0f, cell_h + 6.0f,
                                            h * UI_CARD_RADIUS_FRAC * 0.5f,
@@ -722,31 +700,31 @@ draw_grid(struct playos_shell *s)
 static void
 draw_viewer(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
-    float base = h / 240.0f * s->dpi_scale;
+    float name_scale = ui_font_scale(h, UI_FONT_META_FRAC);
 
     render_begin_frame(0.0f, 0.0f, 0.0f, 1.0f);
 
-    if (g.full_ok) {
-        float sx = w / (float)g.full.width;
-        float sy = h / (float)g.full.height;
+    if (s_res.full_ok) {
+        float sx = w / (float)s_res.full.width;
+        float sy = h / (float)s_res.full.height;
         float sc = sx < sy ? sx : sy;
-        float dw = (float)g.full.width * sc;
-        float dh = (float)g.full.height * sc;
-        DrawTexturePro(g.full,
-                       (Rectangle){ 0, 0, (float)g.full.width,
-                                    (float)g.full.height },
+        float dw = (float)s_res.full.width * sc;
+        float dh = (float)s_res.full.height * sc;
+        DrawTexturePro(s_res.full,
+                       (Rectangle){ 0, 0, (float)s_res.full.width,
+                                    (float)s_res.full.height },
                        (Rectangle){ (w - dw) * 0.5f, (h - dh) * 0.5f, dw, dh },
                        (Vector2){ 0, 0 }, 0.0f, WHITE);
     } else {
         shell_draw_empty_state(s, "Cannot load screenshot", "", "");
     }
 
-    if (g.count > 0)
-        render_draw_text_clipped(g.entries[g.cursor].name, w * 0.04f,
-                                 h * 0.04f, base * 0.42f, w * 0.72f,
+    if (s->gallery.count > 0)
+        render_draw_text_clipped(s->gallery.entries[s->gallery.cursor].name, w * 0.04f,
+                                 h * 0.04f, name_scale, w * 0.72f,
                                  t->text_r, t->text_g, t->text_b, 0.9f);
 
     {
@@ -755,13 +733,12 @@ draw_viewer(struct playos_shell *s)
         };
         ui_hint_bar_draw(s, hints, 2);
     }
-    (void)base;
 }
 
 static void
 draw_confirm(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     char line[192];
@@ -773,8 +750,8 @@ draw_confirm(struct playos_shell *s)
     ui_glass_modal_backdrop(w, h);
     ui_glass_panel(bx, by, bw, bh, h * UI_CARD_RADIUS_FRAC * 1.8f,
                    true, 1.0f);
-    if (g.confirm_kind == 2) {
-        snprintf(line, sizeof(line), "Delete album %.60s?", g.album_target);
+    if (s->gallery.confirm_kind == 2) {
+        snprintf(line, sizeof(line), "Delete album %.60s?", s->gallery.album_target);
         render_draw_text_bold_clipped(line, bx + bw * 0.07f, by + bh * 0.20f,
                                       ts, bw * 0.86f,
                                       t->text_r, t->text_g, t->text_b, 1.0f);
@@ -783,9 +760,9 @@ draw_confirm(struct playos_shell *s)
             bx + bw * 0.07f, by + bh * 0.42f, ss, bw * 0.86f,
             t->dim_r, t->dim_g, t->dim_b, 0.9f);
     } else {
-        if (g.count > 0)
+        if (s->gallery.count > 0)
             snprintf(line, sizeof(line), "Delete %.60s?",
-                     g.entries[g.cursor].name);
+                     s->gallery.entries[s->gallery.cursor].name);
         else
             snprintf(line, sizeof(line), "Delete screenshot?");
         render_draw_text_bold_clipped(line, bx + bw * 0.08f, by + bh * 0.32f,
@@ -803,17 +780,17 @@ draw_confirm(struct playos_shell *s)
 static void
 draw_row_highlight(float x, float y, float w, float h, float hh)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     render_draw_rect_rounded(x, y, w, h, hh * UI_CARD_RADIUS_FRAC,
                              t->focus_r, t->focus_g, t->focus_b, 0.24f);
     render_draw_rect_rounded(x, y, hh * 0.08f, h, hh * 0.04f,
-                             1.0f, 1.0f, 1.0f, 0.88f);
+                             t->text_r, t->text_g, t->text_b, 0.88f);
 }
 
 static void
 draw_albums_modal(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     float bw = w * 0.52f, bh = h * 0.64f;
@@ -821,7 +798,7 @@ draw_albums_modal(struct playos_shell *s)
     float ts = ui_font_scale(h, UI_FONT_HEADER_FRAC);
     float rs = ui_font_scale(h, UI_FONT_BODY_FRAC);
     float ss = ui_font_scale(h, UI_FONT_META_FRAC);
-    int rows = g.album_count + 2;
+    int rows = s->gallery.album_count + 2;
     int vis = 6;
     float row_h = h * 0.062f;
     float rh = h * 0.060f;
@@ -834,7 +811,7 @@ draw_albums_modal(struct playos_shell *s)
     render_draw_text_bold("Albums", bx + bw * 0.06f, by + bh * 0.05f,
                           ts, t->text_r, t->text_g, t->text_b, 1.0f);
 
-    int top_row = g.album_cursor - vis / 2;
+    int top_row = s->gallery.album_cursor - vis / 2;
     if (top_row < 0)
         top_row = 0;
     if (top_row + vis > rows)
@@ -845,15 +822,15 @@ draw_albums_modal(struct playos_shell *s)
     for (int i = 0; i < vis && top_row + i < rows; i++) {
         int row = top_row + i;
         float ry = by + bh * 0.19f + (float)i * row_h;
-        bool sel = (row == g.album_cursor);
+        bool sel = (row == s->gallery.album_cursor);
         const char *label;
         const char *sub = "";
         if (row == 0) {
             label = "All Screenshots";
             sub = "Every capture";
-        } else if (row <= g.album_count) {
-            label = g.albums[row - 1];
-            sub = strcmp(g.scope, label) == 0 ? "Current" : "";
+        } else if (row <= s->gallery.album_count) {
+            label = s->gallery.albums[row - 1];
+            sub = strcmp(s->gallery.scope, label) == 0 ? "Current" : "";
         } else {
             label = "Create New Album...";
             sub = "On-screen keyboard";
@@ -863,9 +840,9 @@ draw_albums_modal(struct playos_shell *s)
         render_draw_text_bold_clipped(label, rx + h * 0.02f,
                                       ry + (rh - (float)render_font_size(rs)) * 0.28f,
                                       rs, rw * 0.68f,
-                                      sel ? 1.0f : 0.82f,
-                                      sel ? 1.0f : 0.86f,
-                                      sel ? 1.0f : 0.92f, 0.98f);
+                                      sel ? t->text_r : t->dim_r,
+                                      sel ? t->text_g : t->dim_g,
+                                      sel ? t->text_b : t->dim_b, 0.98f);
         if (sub[0]) {
             float sw = render_text_width(sub, ss);
             render_draw_text(sub, rx + rw - sw - h * 0.018f,
@@ -885,7 +862,7 @@ draw_albums_modal(struct playos_shell *s)
 static void
 draw_move_modal(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     float bw = w * 0.52f, bh = h * 0.58f;
@@ -893,8 +870,8 @@ draw_move_modal(struct playos_shell *s)
     float ts = ui_font_scale(h, UI_FONT_HEADER_FRAC);
     float rs = ui_font_scale(h, UI_FONT_BODY_FRAC);
     float ss = ui_font_scale(h, UI_FONT_META_FRAC);
-    int has_remove = g.count > 0 && g.entries[g.cursor].album[0] != '\0';
-    int rows = g.album_count + 1 + (has_remove ? 1 : 0);
+    int has_remove = s->gallery.count > 0 && s->gallery.entries[s->gallery.cursor].album[0] != '\0';
+    int rows = s->gallery.album_count + 1 + (has_remove ? 1 : 0);
     int vis = 5;
     float row_h = h * 0.065f;
     float rh = h * 0.060f;
@@ -906,13 +883,13 @@ draw_move_modal(struct playos_shell *s)
                    true, 1.0f);
     render_draw_text_bold("Move to Album", bx + bw * 0.06f, by + bh * 0.06f,
                           ts, t->text_r, t->text_g, t->text_b, 1.0f);
-    if (g.count > 0)
-        render_draw_text_clipped(g.entries[g.cursor].name,
+    if (s->gallery.count > 0)
+        render_draw_text_clipped(s->gallery.entries[s->gallery.cursor].name,
                                  bx + bw * 0.06f, by + bh * 0.15f,
                                  ss, bw * 0.86f,
                                  t->dim_r, t->dim_g, t->dim_b, 0.85f);
 
-    int top_row = g.move_cursor - vis / 2;
+    int top_row = s->gallery.move_cursor - vis / 2;
     if (top_row < 0)
         top_row = 0;
     if (top_row + vis > rows)
@@ -923,7 +900,7 @@ draw_move_modal(struct playos_shell *s)
     for (int i = 0; i < vis && top_row + i < rows; i++) {
         int row = top_row + i;
         float ry = by + bh * 0.25f + (float)i * row_h;
-        bool sel = (row == g.move_cursor);
+        bool sel = (row == s->gallery.move_cursor);
         const char *label;
         int r = row;
         if (has_remove) {
@@ -935,8 +912,8 @@ draw_move_modal(struct playos_shell *s)
             }
         }
         if (r >= 0) {
-            if (r < g.album_count)
-                label = g.albums[r];
+            if (r < s->gallery.album_count)
+                label = s->gallery.albums[r];
             else
                 label = "New Album...";
         }
@@ -945,9 +922,9 @@ draw_move_modal(struct playos_shell *s)
         render_draw_text_bold_clipped(label, rx + h * 0.02f,
                                       ry + (rh - (float)render_font_size(rs)) * 0.28f,
                                       rs, rw * 0.90f,
-                                      sel ? 1.0f : 0.82f,
-                                      sel ? 1.0f : 0.86f,
-                                      sel ? 1.0f : 0.92f, 0.98f);
+                                      sel ? t->text_r : t->dim_r,
+                                      sel ? t->text_g : t->dim_g,
+                                      sel ? t->text_b : t->dim_b, 0.98f);
     }
     {
         struct ui_hint hints[2] = {
@@ -960,25 +937,25 @@ draw_move_modal(struct playos_shell *s)
 void
 screen_gallery_draw(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
 
     if (w <= 0 || h <= 0)
         return;
 
-    if (g.viewing && !g.modal && g.confirm_kind == 0) {
+    if (s->gallery.viewing && !s->gallery.modal && s->gallery.confirm_kind == 0) {
         draw_viewer(s);
         return;
     }
 
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
-    media_bar_background_draw(s);
-    ui_header_draw(s, "Screenshots", g.scope[0] ? g.scope
+    shell_background_draw(s);
+    ui_header_draw(s, "Screenshots", s->gallery.scope[0] ? s->gallery.scope
                                                  : "All Screenshots");
 
-    if (g.count <= 0) {
-        if (g.scope[0]) {
+    if (s->gallery.count <= 0) {
+        if (s->gallery.scope[0]) {
             shell_draw_empty_state(s, "No screenshots in this album",
                                    "Press START and choose this album to move captures here.",
                                    "");
@@ -990,40 +967,43 @@ screen_gallery_draw(struct playos_shell *s)
         draw_grid(s);
     }
 
-    if (g.message[0] && s->elapsed_time < g.message_until) {
+    if (s->gallery.message[0] && s->elapsed_time < s->gallery.message_until) {
         float ms = ui_font_scale(h, UI_FONT_BODY_FRAC) * 0.90f;
-        float mw = render_text_width(g.message, ms);
+        float mw = render_text_width(s->gallery.message, ms);
         float mpx = (float)render_font_size(ms);
         float ph = mpx * 1.85f;
         float pw = mw + ph * 1.1f;
         float py = h * 0.155f;
         render_draw_rect_rounded((w - pw) * 0.5f, py, pw, ph,
-                                 ph * 0.5f, 0.0f, 0.0f, 0.0f, 0.70f);
-        render_draw_text_clipped(g.message, (w - mw) * 0.5f,
+                                 ph * 0.5f, SHELL_COLOR_SCRIM_R,
+                                 SHELL_COLOR_SCRIM_G, SHELL_COLOR_SCRIM_B,
+                                 0.70f);
+        render_draw_text_clipped(s->gallery.message, (w - mw) * 0.5f,
                                  py + (ph - mpx) * 0.42f, ms, pw * 0.92f,
-                                 1.0f, 1.0f, 1.0f, 1.0f);
+                                 t->text_r, t->text_g, t->text_b, 1.0f);
     }
 
-    if (g.osk_open) {
-        render_draw_rect(0.0f, 0.0f, w, h, 0.0f, 0.0f, 0.0f, 0.42f);
-        if (g.osk_text[0]) {
+    if (s->gallery.osk_open) {
+        ui_glass_modal_backdrop(w, h);
+        if (s->gallery.osk_text[0]) {
             float scale = ui_font_scale(h, UI_FONT_BODY_FRAC);
-            float tw = render_text_width_bold(g.osk_text, scale);
-            render_draw_text_bold_clipped(g.osk_text,
+            float tw = render_text_width_bold(s->gallery.osk_text, scale);
+            render_draw_text_bold_clipped(s->gallery.osk_text,
                                           (w - tw) * 0.5f, h * 0.76f,
                                           scale, w * 0.8f,
-                                          1.0f, 1.0f, 1.0f, 0.96f);
+                                          t->text_r, t->text_g, t->text_b,
+                                          0.96f);
         }
-    } else if (g.confirm_kind != 0) {
+    } else if (s->gallery.confirm_kind != 0) {
         draw_confirm(s);
-    } else if (g.modal == GK_ALBUMS) {
+    } else if (s->gallery.modal == GK_ALBUMS) {
         draw_albums_modal(s);
-    } else if (g.modal == GK_MOVE) {
+    } else if (s->gallery.modal == GK_MOVE) {
         draw_move_modal(s);
     } else {
         struct ui_hint hints[7];
         int n = 0;
-        if (g.count <= 0) {
+        if (s->gallery.count <= 0) {
             hints[n++] = (struct ui_hint){ "X", "Albums" };
             hints[n++] = (struct ui_hint){ "B", "Back" };
         } else {

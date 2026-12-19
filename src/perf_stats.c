@@ -42,6 +42,18 @@ perf_window_init(perf_window_t *w, long long now_ms)
 }
 
 void
+perf_window_reset(perf_window_t *w, long long now_ms)
+{
+    if (!w)
+        return;
+    w->n = 0;
+    w->initialized = 1;
+    w->window_start_ms = now_ms;
+    w->last_ts_ms = 0;
+    w->have_last = 0;
+}
+
+void
 perf_window_add(perf_window_t *w, long long ts_ms)
 {
     if (!w)
@@ -149,15 +161,51 @@ perf_window_tick(perf_window_t *w, long long now_ms,
     return emitted;
 }
 
-int
-perf_format_record(char *buf, size_t bufsize,
-                   const char *origin, const char *role,
-                   long long ts_ms, long long window_ms,
-                   const perf_stats_t *st)
+static int
+perf_scene_valid(const char *scene)
 {
+    if (!scene || !scene[0])
+        return 0;
+    for (size_t i = 0; scene[i]; i++) {
+        char c = scene[i];
+        int ok;
+
+        if (i >= 32)
+            return 0;
+        ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+             (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+        if (!ok)
+            return 0;
+    }
+    return 1;
+}
+
+int
+perf_format_record_scene(char *buf, size_t bufsize,
+                         const char *origin, const char *role,
+                         const char *scene,
+                         long long ts_ms, long long window_ms,
+                         const perf_stats_t *st)
+{
+    int len;
+
     if (!buf || bufsize == 0 || !origin || !role || !st)
         return -1;
-    int len = snprintf(buf, bufsize,
+    if (perf_scene_valid(scene)) {
+        len = snprintf(buf, bufsize,
+                       "PERF {\"v\":1,\"kind\":\"perf\",\"ts_ms\":%lld,"
+                       "\"origin\":\"%s\",\"role\":\"%s\",\"scene\":\"%s\","
+                       "\"window_ms\":%lld,"
+                       "\"frames\":%d,\"fps_avg\":%.2f,"
+                       "\"frame_ms\":{\"avg\":%.2f,\"p50\":%.2f,\"p95\":%.2f,"
+                       "\"p99\":%.2f,\"max\":%.2f},"
+                       "\"lows\":{\"fps_1pct\":%.2f,\"fps_0_1pct\":%.2f}}\n",
+                       ts_ms, origin, role, scene, window_ms, st->frames,
+                       st->fps_avg, st->avg_ms, st->p50_ms, st->p95_ms,
+                       st->p99_ms, st->max_ms, st->fps_1pct_low,
+                       st->fps_0_1pct_low);
+    } else {
+        len = snprintf(buf, bufsize,
                        "PERF {\"v\":1,\"kind\":\"perf\",\"ts_ms\":%lld,"
                        "\"origin\":\"%s\",\"role\":\"%s\",\"window_ms\":%lld,"
                        "\"frames\":%d,\"fps_avg\":%.2f,"
@@ -168,7 +216,18 @@ perf_format_record(char *buf, size_t bufsize,
                        st->fps_avg, st->avg_ms, st->p50_ms, st->p95_ms,
                        st->p99_ms, st->max_ms, st->fps_1pct_low,
                        st->fps_0_1pct_low);
+    }
     if (len < 0 || (size_t)len >= bufsize)
         return -1;
     return len;
+}
+
+int
+perf_format_record(char *buf, size_t bufsize,
+                   const char *origin, const char *role,
+                   long long ts_ms, long long window_ms,
+                   const perf_stats_t *st)
+{
+    return perf_format_record_scene(buf, bufsize, origin, role, NULL,
+                                    ts_ms, window_ms, st);
 }

@@ -12,6 +12,7 @@
 #include "playos/playos.h"
 #include "playos/playos_storage.h"
 #include "playos/playos_logging.h"
+#include "json_util.h"
 #include "raylib.h"
 
 #include <stdio.h>
@@ -28,86 +29,6 @@ static void playtime_scan(struct playos_shell *s);
 /* ── Per-game icon textures (GPU side) ─────────────────────────────────── */
 static Texture2D s_game_icons[64];
 static bool     s_game_icons_loaded[64];
-
-/* ── Minimal JSON string extractor ──────────────────────────────────────
- * Extracts a quoted string value for a given key from a simple JSON object.
- * Handles the constrained format used by PlayOS game manifests.
- * Returns the number of characters written to out (excluding null), or 0. */
-static int
-json_get_string(const char *json, const char *key,
-                char *out, size_t out_sz)
-{
-    if (!json || !key || !out || out_sz == 0)
-        return 0;
-
-    /* Search for "key" */
-    char search[256];
-    snprintf(search, sizeof(search), "\"%s\"", key);
-
-    const char *pos = strstr(json, search);
-    if (!pos)
-        return 0;
-
-    /* Move past "key": */
-    pos += strlen(search);
-    while (*pos == ' ' || *pos == ':' || *pos == '\t' || *pos == '\n')
-        pos++;
-
-    if (*pos != '"')
-        return 0;
-    pos++; /* Skip opening quote */
-
-    /* Copy until closing quote */
-    size_t i = 0;
-    while (*pos && *pos != '"' && i < out_sz - 1) {
-        /* Handle simple escape sequences */
-        if (*pos == '\\' && *(pos + 1)) {
-            pos++;
-            switch (*pos) {
-            case '"':  out[i++] = '"';  break;
-            case '\\': out[i++] = '\\'; break;
-            case 'n':  out[i++] = '\n'; break;
-            case 't':  out[i++] = '\t'; break;
-            default:   out[i++] = *pos; break;
-            }
-        } else {
-            out[i++] = *pos;
-        }
-        pos++;
-    }
-    out[i] = '\0';
-    return (int)i;
-}
-
-/* Minimal JSON integer extractor for game manifests. Returns 1 on success. */
-static int
-json_get_int(const char *json, const char *key, int *out)
-{
-    if (!json || !key || !out)
-        return 0;
-
-    char search[256];
-    snprintf(search, sizeof(search), "\"%s\"", key);
-
-    const char *pos = strstr(json, search);
-    if (!pos)
-        return 0;
-
-    pos += strlen(search);
-    while (*pos == ' ' || *pos == ':' || *pos == '\t' || *pos == '\n')
-        pos++;
-
-    if (!(*pos == '-' || (*pos >= '0' && *pos <= '9')))
-        return 0;
-
-    char *end = NULL;
-    long v = strtol(pos, &end, 10);
-    if (end == pos)
-        return 0;
-
-    *out = (int)v;
-    return 1;
-}
 
 /* Architecture of the host binary the shell was compiled for. */
 static const char *
@@ -176,28 +97,28 @@ validate_and_load_manifest(struct playos_shell *s, int index,
     int  api_version     = 0;
 
     int ok = 1;
-    if (json_get_string(json, "id", id, sizeof(id)) <= 0) {
+    if (!json_util_get_string(json, "id", id, sizeof(id)) || !id[0]) {
         PLAYOS_LOG_W("shell", "library: skip %s (missing id)", dir_name);
         ok = 0;
     }
-    if (json_get_string(json, "name", name, sizeof(name)) <= 0) {
+    if (!json_util_get_string(json, "name", name, sizeof(name)) || !name[0]) {
         PLAYOS_LOG_W("shell", "library: skip %s (missing name)", dir_name);
         ok = 0;
     }
-    if (json_get_string(json, "version", version, sizeof(version)) <= 0) {
+    if (!json_util_get_string(json, "version", version, sizeof(version)) || !version[0]) {
         PLAYOS_LOG_W("shell", "library: skip %s (missing version)", dir_name);
         ok = 0;
     }
-    if (json_get_string(json, "executable", executable, sizeof(executable)) <= 0) {
+    if (!json_util_get_string(json, "executable", executable, sizeof(executable)) || !executable[0]) {
         PLAYOS_LOG_W("shell", "library: skip %s (missing executable)", dir_name);
         ok = 0;
     }
-    if (json_get_string(json, "architecture", architecture,
-                        sizeof(architecture)) <= 0) {
+    if (!json_util_get_string(json, "architecture", architecture,
+                             sizeof(architecture)) || !architecture[0]) {
         PLAYOS_LOG_W("shell", "library: skip %s (missing architecture)", dir_name);
         ok = 0;
     }
-    if (!json_get_int(json, "api_version", &api_version)) {
+    if (!json_util_get_int(json, "api_version", &api_version)) {
         PLAYOS_LOG_W("shell", "library: skip %s (missing api_version)", dir_name);
         ok = 0;
     }
@@ -253,7 +174,7 @@ validate_and_load_manifest(struct playos_shell *s, int index,
     s->game_versions[index][sizeof(s->game_versions[0]) - 1] = '\0';
 
     char description[256] = {0};
-    json_get_string(json, "description", description, sizeof(description));
+    (void)json_util_get_string(json, "description", description, sizeof(description));
     strncpy(s->game_descriptions[index], description,
             sizeof(s->game_descriptions[0]) - 1);
     s->game_descriptions[index][sizeof(s->game_descriptions[0]) - 1] = '\0';
@@ -436,7 +357,7 @@ screen_library_load(struct playos_shell *s, bool force)
                  s->game_count, games_path);
 }
 
-/* ── Media Bar icon access (Sprint 28) ────────────────────────────────── */
+/* ── Game icon access (Sprint 28) ─────────────────────────────────────── */
 
 bool
 screen_library_draw_icon(struct playos_shell *s, int index,
@@ -551,11 +472,6 @@ library_view_rebuild(struct playos_shell *s)
     const char *names[LIBRARY_MAX_GAMES];
     const char *favs[LIBRARY_MAX_FAVORITES];
     struct library_view_input in;
-    int focus_game = s->selected_game_index;
-    char focus_id[128] = {0};
-
-    if (focus_game >= 0 && focus_game < s->game_count)
-        snprintf(focus_id, sizeof(focus_id), "%s", s->game_ids[focus_game]);
 
     for (int i = 0; i < s->game_count; i++) {
         ids[i] = s->game_ids[i];
@@ -573,21 +489,6 @@ library_view_rebuild(struct playos_shell *s)
     in.favorite_ids = favs;
 
     library_view_build(&s->library, &in);
-
-    int row = -1;
-    if (focus_id[0]) {
-        for (int i = 0; i < s->game_count; i++) {
-            if (strcmp(s->game_ids[i], focus_id) == 0) {
-                row = library_view_row_for_game(&s->library, i);
-                break;
-            }
-        }
-    }
-    if (row < 0)
-        row = library_view_first_game_row(&s->library);
-    if (row < 0 && s->library.count > 0)
-        row = 0;
-    s->media_bar.item = row >= 0 ? row : 0;
 }
 
 void

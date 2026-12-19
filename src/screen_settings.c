@@ -1,16 +1,16 @@
 /**
- * screen_settings.c — Settings panel for the Media Bar (Sprint 29)
+ * screen_settings.c — Settings panel (Sprint 29)
  *
  * Five tabs: Display, Audio, Power, Input, Appearance. The tab strip is gone:
- * the Media Bar Settings column selects the tab before entering this panel.
+ * Home's Settings pill opens this panel with the pending tab selected.
  *
  * SPDX-License-Identifier: MIT
  */
 
 #include "shell.h"
-#include "media_bar.h"
-#include "media_bar_theme.h"
-#include "ui_tokens.h"
+#include "shell_background.h"
+#include "shell_theme.h"
+#include "shell_tokens.h"
 #include "ui_chrome.h"
 #include "layout_math.h"
 #include "settings.h"
@@ -267,6 +267,21 @@ screen_settings_wants_full_rate(const struct playos_shell *s)
     return s->settings_tab == TAB_INPUT;
 }
 
+static void
+settings_select_tab(struct playos_shell *s, int tab)
+{
+    if (tab < 0 || tab >= TAB_COUNT || tab == s->settings_tab)
+        return;
+    s->settings_tab = tab;
+    s->settings_content_scroll = 0.0f;
+    s->settings_tab_scroll = 0.0f;
+    if (tab == TAB_APPEARANCE)
+        s->settings_appearance_cursor = 0;
+    if (tab == TAB_DISPLAY)
+        s->settings_display_cursor = 0;
+    shell_ui_tone_play(s, SHELL_TONE_MOVE);
+}
+
 void
 screen_settings_enter(struct playos_shell *s)
 {
@@ -290,6 +305,15 @@ screen_settings_update(struct playos_shell *s)
 {
     if (s->power_confirm || s->update_restart_confirm) {
         screen_system_update_modal(s);
+        return;
+    }
+
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_L1)) {
+        settings_select_tab(s, (s->settings_tab + TAB_COUNT - 1) % TAB_COUNT);
+        return;
+    }
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_R1)) {
+        settings_select_tab(s, (s->settings_tab + 1) % TAB_COUNT);
         return;
     }
 
@@ -363,12 +387,6 @@ screen_settings_update(struct playos_shell *s)
             }
         }
     } else if (s->settings_tab == TAB_APPEARANCE) {
-        static const char *const palettes[5] = {
-            "blue", "dark", "high-contrast", "oled", "midnight"
-        };
-        static const char *const accents[5] = {
-            "auto", "blue", "teal", "amber", "violet"
-        };
         int *cursor = &s->settings_appearance_cursor;
         bool left = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT);
         bool right = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT);
@@ -380,20 +398,18 @@ screen_settings_update(struct playos_shell *s)
             (*cursor)++;
 
         if (*cursor == 0 && (left || right || south)) {
-            int idx = 0;
-            for (int i = 0; i < 5; i++)
-                if (strcmp(media_bar_theme_id(), palettes[i]) == 0)
-                    idx = i;
-            idx = (idx + (left ? 4 : 1)) % 5;
-            media_bar_theme_apply(palettes[idx]);
+            int count = shell_palette_count();
+            int idx = shell_palette_index();
+            idx = (idx + (left ? count - 1 : 1)) % count;
+            if (shell_palette_at(idx))
+                shell_theme_apply(shell_palette_at(idx)->id);
             settings_mark_dirty(s);
         } else if (*cursor == 1 && (left || right || south)) {
-            int idx = 0;
-            for (int i = 0; i < 5; i++)
-                if (strcmp(media_bar_accent_id(), accents[i]) == 0)
-                    idx = i;
-            idx = (idx + (left ? 4 : 1)) % 5;
-            media_bar_accent_apply(accents[idx]);
+            int count = shell_accent_count();
+            int idx = shell_accent_index();
+            idx = (idx + (left ? count - 1 : 1)) % count;
+            if (shell_accent_at(idx))
+                shell_accent_apply(shell_accent_at(idx)->id);
             settings_mark_dirty(s);
         } else if (*cursor == 2 && (left || right || south)) {
             int mode = s->status_bar_mode;
@@ -420,8 +436,7 @@ screen_settings_update(struct playos_shell *s)
     }
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-        s->current_screen = SCREEN_HOME;
-        screen_home_enter(s);
+        shell_switch_screen(s, SCREEN_HOME);
     }
 }
 
@@ -436,26 +451,29 @@ static void
 draw_info(struct playos_shell *s, const char *label, const char *value,
           float x, float *y, float scale)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     int w = s->output_width;
+    float px = (float)render_font_size(scale);
+
     render_draw_text(label, x, *y, scale, t->dim_r, t->dim_g, t->dim_b, 1.0f);
     if (value && value[0]) {
         float vw = render_text_width(value, scale);
         render_draw_text(value, (float)w - x - vw, *y, scale,
                          t->text_r, t->text_g, t->text_b, 1.0f);
     }
-    *y += scale * 11.0f;
+    *y += px * 1.55f;
 }
 
 static void
 draw_display_row(struct playos_shell *s, const char *label, const char *value,
                  float x, float y, float scale, bool selected)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     int w = s->output_width;
+    float px = (float)render_font_size(scale);
 
     if (selected)
-        render_draw_text(">", x - scale * 12.0f, y, scale,
+        render_draw_text(">", x - px * 1.0f, y, scale,
                          t->accent_r, t->accent_g, t->accent_b, 1.0f);
 
     render_draw_text(label, x, y, scale,
@@ -473,25 +491,29 @@ draw_display_row(struct playos_shell *s, const char *label, const char *value,
 static void
 draw_display_tab(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     int w = s->output_width;
     int h = s->output_height;
-    float base = (float)h / 240.0f * s->dpi_scale;
+    float body = ui_font_scale((float)h, UI_FONT_BODY_FRAC);
+    float meta = ui_font_scale((float)h, UI_FONT_META_FRAC);
+    float body_px = (float)render_font_size(body);
+    float meta_px = (float)render_font_size(meta);
     float x = (float)w * 0.12f;
     float y = (float)h * 0.28f;
-    float scale = base * 0.58f;
     int cursor = s->settings_display_cursor;
     char val[32];
     int p = s->display_brightness_valid ? s->display_brightness : -1;
 
     snprintf(val, sizeof(val), "%d%%", p >= 0 ? p : 0);
     draw_display_row(s, "Brightness", p >= 0 ? val : "unavailable",
-                     x, y, scale, cursor == 0);
+                     x, y, body, cursor == 0);
 
     float bar_x = x;
-    float bar_y = y + scale * 11.0f + base * 0.8f;
+    float bar_y = y + body_px * 1.55f;
     float bar_w = (float)w * 0.62f;
-    float bar_h = base * 1.2f;
+    float bar_h = meta_px * 0.55f;
+    if (bar_h < 6.0f)
+        bar_h = 6.0f;
     render_draw_rect(bar_x, bar_y, bar_w, bar_h,
                      t->dim_r * 0.4f, t->dim_g * 0.4f, t->dim_b * 0.4f, 0.9f);
     if (p >= 0)
@@ -501,37 +523,41 @@ draw_display_tab(struct playos_shell *s)
     const char *mode = strcmp(s->hdmi_mode, "external") == 0
         ? "External Only" : "Mirror";
     draw_display_row(s, "HDMI Output", mode, x,
-                     bar_y + bar_h + base * 2.4f, scale, cursor == 1);
-
+                     bar_y + bar_h + body_px * 1.4f, body, cursor == 1);
 }
 
 static void
 draw_audio_tab(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     int w = s->output_width;
     int h = s->output_height;
-    float base = (float)h / 240.0f * s->dpi_scale;
+    float body = ui_font_scale((float)h, UI_FONT_BODY_FRAC);
+    float meta = ui_font_scale((float)h, UI_FONT_META_FRAC);
+    float meta_px = (float)render_font_size(meta);
     float x = (float)w * 0.12f;
     float y = (float)h * 0.28f;
 
-    draw_info(s, "Output", "ALSA (miniaudio)", x, &y, base * 0.58f);
-    draw_info(s, "Mixer", "Hardware volume keys", x, &y, base * 0.58f);
+    draw_info(s, "Output", "ALSA (miniaudio)", x, &y, body);
+    draw_info(s, "Mixer", "Hardware volume keys", x, &y, body);
     render_draw_text("In-game audio is controlled by the game;",
-                     x, y + base * 3.0f, base * 0.46f,
+                     x, y + meta_px * 0.9f, meta,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
     render_draw_text("the shell does not mix over a running title.",
-                     x, y + base * 7.0f, base * 0.46f,
+                     x, y + meta_px * 2.4f, meta,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }
 
 static void
 draw_power_tab(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     int w = s->output_width;
     int h = s->output_height;
-    float base = (float)h / 240.0f * s->dpi_scale;
+    float body = ui_font_scale((float)h, UI_FONT_BODY_FRAC);
+    float meta = ui_font_scale((float)h, UI_FONT_META_FRAC);
+    float body_px = (float)render_font_size(body);
+    float meta_px = (float)render_font_size(meta);
     float x = (float)w * 0.12f;
     float y = (float)h * 0.28f;
     char batt[64], temp[96], prof[64];
@@ -556,43 +582,45 @@ draw_power_tab(struct playos_shell *s)
     snprintf(prof, sizeof(prof), "%s", profile);
 
     draw_info(s, "Battery", s->power_info.battery_percent >= 0 ? batt : "--",
-              x, &y, base * 0.58f);
-    draw_info(s, "Temperatures", temp, x, &y, base * 0.58f);
-    draw_display_row(s, "Performance", prof, x, y, base * 0.58f, true);
-    y += base * 0.58f * 7.0f;
+              x, &y, body);
+    draw_info(s, "Temperatures", temp, x, &y, body);
+    draw_display_row(s, "Performance", prof, x, y, body, true);
+    y += body_px * 1.55f;
 
     render_draw_text("Left/Right or A: change performance",
-                     x, y, base * 0.46f,
+                     x, y, meta,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
     if (s->power_info.thermal_state >= PLAYOS_THERMAL_HOT)
         render_draw_text("Thermal limit: performance may be refused",
-                         x, y + base * 3.2f, base * 0.46f,
+                         x, y + meta_px * 1.5f, meta,
                          t->accent_r, t->accent_g, t->accent_b, 0.9f);
 }
 
 static void
 draw_input_tab(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     int w = s->output_width;
     int h = s->output_height;
-    float base = (float)h / 240.0f * s->dpi_scale;
+    float body = ui_font_scale((float)h, UI_FONT_BODY_FRAC);
+    float meta = ui_font_scale((float)h, UI_FONT_META_FRAC);
+    float meta_px = (float)render_font_size(meta);
     float x = (float)w * 0.12f;
     float y = (float)h * 0.28f;
     char buf[128];
 
     snprintf(buf, sizeof(buf), "0x%08x", (unsigned)s->controller.buttons);
-    draw_info(s, "Buttons", buf, x, &y, base * 0.54f);
+    draw_info(s, "Buttons", buf, x, &y, body);
     snprintf(buf, sizeof(buf), "%+.2f  %+.2f",
              s->controller.axes[PLAYOS_AXIS_LEFT_X],
              s->controller.axes[PLAYOS_AXIS_LEFT_Y]);
-    draw_info(s, "Left stick", buf, x, &y, base * 0.54f);
+    draw_info(s, "Left stick", buf, x, &y, body);
     snprintf(buf, sizeof(buf), "%+.2f  %+.2f",
              s->controller.axes[PLAYOS_AXIS_RIGHT_X],
              s->controller.axes[PLAYOS_AXIS_RIGHT_Y]);
-    draw_info(s, "Right stick", buf, x, &y, base * 0.54f);
+    draw_info(s, "Right stick", buf, x, &y, body);
     render_draw_text("Live input diagnostic; animations keep full rate.",
-                     x, y + base * 3.0f, base * 0.46f,
+                     x, y + meta_px * 0.9f, meta,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }
 
@@ -601,24 +629,24 @@ draw_theme_card(struct playos_shell *s, float x, float y, float cw, float ch,
                 const char *label, float br, float bg, float bb,
                 float ar, float ag, float ab, int active)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
-    float base = (float)s->output_height / 240.0f * s->dpi_scale;
-    float lw = render_text_width(label, base * 0.42f);
+    const struct shell_theme *t = shell_theme_get();
+    float scale = ui_font_scale((float)s->output_height, UI_FONT_META_FRAC);
+    float px = (float)render_font_size(scale);
+    float lw = render_text_width(label, scale);
+    float pad = px * 0.25f;
 
     render_draw_rect(x, y, cw, ch, br, bg, bb, 0.98f);
-    render_draw_rect(x, y, cw, base * 0.35f, ar, ag, ab,
+    render_draw_rect(x, y, cw, px * 0.30f, ar, ag, ab,
                      active ? 1.0f : 0.35f);
     render_draw_text(label, x + (cw - lw) * 0.5f,
-                     y + ch - base * 2.4f, base * 0.42f,
+                     y + ch - px * 1.5f, scale,
                      t->text_r, t->text_g, t->text_b, 1.0f);
 
     if (active) {
-        render_draw_rect(x - base * 0.35f, y - base * 0.35f,
-                         cw + base * 0.7f, ch + base * 0.7f,
-                         1.0f, 1.0f, 1.0f, 0.10f);
-        render_draw_rect(x - base * 0.35f, y - base * 0.35f,
-                         cw + base * 0.7f, base * 0.16f,
-                         1.0f, 1.0f, 1.0f, 0.85f);
+        render_draw_rect(x - pad, y - pad, cw + pad * 2.0f, ch + pad * 2.0f,
+                         t->focus_r, t->focus_g, t->focus_b, 0.10f);
+        render_draw_rect(x - pad, y - pad, cw + pad * 2.0f, px * 0.12f,
+                         t->focus_r, t->focus_g, t->focus_b, 0.85f);
     }
 }
 
@@ -627,45 +655,47 @@ draw_accent_swatch(struct playos_shell *s, float cx, float cy,
                    const char *label, float r, float g, float b,
                    int active)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
-    float base = (float)s->output_height / 240.0f * s->dpi_scale;
-    float radius = base * 1.15f;
-    float lw = render_text_width(label, base * 0.36f);
+    const struct shell_theme *t = shell_theme_get();
+    float scale = ui_font_scale((float)s->output_height, UI_FONT_META_FRAC);
+    float px = (float)render_font_size(scale);
+    float radius = px * 0.50f;
+    float lw = render_text_width(label, scale);
 
     render_draw_circle(cx, cy, radius, r, g, b, 1.0f);
     if (active)
-        render_draw_circle_lines(cx, cy, radius + base * 0.22f,
-                                 1.0f, 1.0f, 1.0f, 0.95f);
-    render_draw_text(label, cx - lw * 0.5f, cy + radius + base * 0.55f,
-                     base * 0.36f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
+        render_draw_circle_lines(cx, cy, radius + px * 0.12f,
+                                 t->focus_r, t->focus_g, t->focus_b, 0.95f);
+    render_draw_text(label, cx - lw * 0.5f, cy + radius + px * 0.35f,
+                     scale, t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }
 
 static void
 draw_toggle_row(struct playos_shell *s, const char *label, const char *state,
                 bool on, float y, int selected)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     int w = s->output_width;
-    float base = (float)s->output_height / 240.0f * s->dpi_scale;
+    float scale = ui_font_scale((float)s->output_height, UI_FONT_BODY_FRAC);
+    float px = (float)render_font_size(scale);
     float edge = (float)w * 0.10f;
     float row_w = (float)w * 0.80f;
-    float sw = render_text_width(state, base * 0.54f);
+    float sw = render_text_width(state, scale);
 
     if (selected) {
         float ar, ag, ab;
-        media_bar_accent_rgb(MEDIA_BAR_SETTINGS, &ar, &ag, &ab);
-        render_draw_rect(edge - base * 0.6f, y - base * 0.7f,
-                         row_w + base, base * 5.0f, ar, ag, ab, 0.14f);
-        render_draw_rect(edge - base * 0.6f, y - base * 0.7f,
-                         base * 0.18f, base * 5.0f, ar, ag, ab, 1.0f);
+        shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &ar, &ag, &ab);
+        render_draw_rect(edge - px * 0.5f, y - px * 0.25f,
+                         row_w + px, px * 1.5f, ar, ag, ab, 0.14f);
+        render_draw_rect(edge - px * 0.5f, y - px * 0.25f,
+                         px * 0.12f, px * 1.5f, ar, ag, ab, 1.0f);
     }
 
-    render_draw_text(label, edge, y, base * 0.54f,
+    render_draw_text(label, edge, y, scale,
                      t->text_r, t->text_g, t->text_b, 1.0f);
     {
         float ar, ag, ab;
-        media_bar_accent_rgb(MEDIA_BAR_SETTINGS, &ar, &ag, &ab);
-        render_draw_text(state, edge + row_w - sw, y, base * 0.54f,
+        shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &ar, &ag, &ab);
+        render_draw_text(state, edge + row_w - sw, y, scale,
                          on ? ar : t->dim_r,
                          on ? ag : t->dim_g,
                          on ? ab : t->dim_b, 1.0f);
@@ -675,72 +705,67 @@ draw_toggle_row(struct playos_shell *s, const char *label, const char *state,
 static void
 draw_appearance_tab(struct playos_shell *s)
 {
-    static const struct {
-        const char *id, *label;
-        float br, bg, bb, ar, ag, ab;
-    } palettes[5] = {
-        { "blue",          "Blue",     0.03f, 0.05f, 0.10f, 0.30f, 0.60f, 1.00f },
-        { "dark",          "Dark",     0.025f,0.025f,0.035f,0.91f, 0.70f, 0.35f },
-        { "high-contrast", "Contrast", 0.00f, 0.00f, 0.00f, 1.00f, 0.85f, 0.20f },
-        { "oled",          "OLED",     0.00f, 0.00f, 0.00f, 0.30f, 0.60f, 1.00f },
-        { "midnight",      "Midnight", 0.02f, 0.04f, 0.31f, 0.35f, 0.75f, 0.95f },
-    };
-    static const struct {
-        const char *id, *label;
-        float r, g, b;
-    } accents[5] = {
-        { "auto",   "Auto",   0, 0, 0 },
-        { "blue",   "Blue",   0.24f, 0.62f, 0.95f },
-        { "teal",   "Teal",   0.20f, 0.75f, 0.65f },
-        { "amber",  "Amber",  0.95f, 0.68f, 0.25f },
-        { "violet", "Violet", 0.65f, 0.45f, 0.95f },
-    };
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     int w = s->output_width;
     int h = s->output_height;
-    float base = (float)h / 240.0f * s->dpi_scale;
+    float meta = ui_font_scale((float)h, UI_FONT_META_FRAC);
+    float px = (float)render_font_size(meta);
     float edge = (float)w * 0.10f;
     float cw = (float)w * 0.15f;
     float ch = (float)h * 0.14f;
     int cursor = s->settings_appearance_cursor;
+    int palette_count = shell_palette_count();
+    int accent_count = shell_accent_count();
 
     /* Palette row */
-    render_draw_text("Palette", edge, (float)h * 0.245f, base * 0.50f,
+    render_draw_text("Palette", edge, (float)h * 0.245f, meta,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
     if (cursor == 0) {
         float ar, ag, ab;
-        media_bar_accent_rgb(MEDIA_BAR_SETTINGS, &ar, &ag, &ab);
-        render_draw_rect(edge - base * 0.6f, (float)h * 0.235f,
-                         base * 0.18f, base * 1.1f, ar, ag, ab, 1.0f);
+        shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &ar, &ag, &ab);
+        render_draw_rect(edge - px * 0.5f, (float)h * 0.235f,
+                         px * 0.12f, px * 0.9f, ar, ag, ab, 1.0f);
     }
 
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < palette_count; i++) {
+        const struct shell_palette_desc *d = shell_palette_at(i);
         float x = (float)w * 0.10f + (float)i * (float)w * 0.16f;
+        if (!d)
+            continue;
         draw_theme_card(s, x, (float)h * 0.29f, cw, ch,
-                        palettes[i].label, palettes[i].br, palettes[i].bg,
-                        palettes[i].bb, palettes[i].ar, palettes[i].ag,
-                        palettes[i].ab,
-                        strcmp(media_bar_theme_id(), palettes[i].id) == 0);
+                        d->label,
+                        d->colors.bg_r, d->colors.bg_g, d->colors.bg_b,
+                        d->colors.accent_r, d->colors.accent_g,
+                        d->colors.accent_b,
+                        strcmp(shell_theme_id(), d->id) == 0);
     }
 
     /* Accent row */
-    render_draw_text("Accent", edge, (float)h * 0.455f, base * 0.50f,
+    render_draw_text("Accent", edge, (float)h * 0.455f, meta,
                      t->dim_r, t->dim_g, t->dim_b, 1.0f);
     if (cursor == 1) {
         float ar, ag, ab;
-        media_bar_accent_rgb(MEDIA_BAR_SETTINGS, &ar, &ag, &ab);
-        render_draw_rect(edge - base * 0.6f, (float)h * 0.445f,
-                         base * 0.18f, base * 1.1f, ar, ag, ab, 1.0f);
+        shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &ar, &ag, &ab);
+        render_draw_rect(edge - px * 0.5f, (float)h * 0.445f,
+                         px * 0.12f, px * 0.9f, ar, ag, ab, 1.0f);
     }
 
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < accent_count; i++) {
+        const struct shell_accent_desc *a = shell_accent_at(i);
         float cx = (float)w * 0.13f + (float)i * (float)w * 0.15f;
         float cy = (float)h * 0.505f;
-        float r = accents[i].r, g = accents[i].g, b = accents[i].b;
-        if (strcmp(accents[i].id, "auto") == 0)
-            media_bar_accent_rgb(MEDIA_BAR_SETTINGS, &r, &g, &b);
-        draw_accent_swatch(s, cx, cy, accents[i].label, r, g, b,
-                           strcmp(media_bar_accent_id(), accents[i].id) == 0);
+        float r, g, b;
+        if (!a)
+            continue;
+        if (a->is_auto)
+            shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &r, &g, &b);
+        else {
+            r = a->r;
+            g = a->g;
+            b = a->b;
+        }
+        draw_accent_swatch(s, cx, cy, a->label, r, g, b,
+                           strcmp(shell_accent_id(), a->id) == 0);
     }
 
     draw_toggle_row(s, "Status bar",
@@ -751,22 +776,21 @@ draw_appearance_tab(struct playos_shell *s)
                     s->reduce_motion, (float)h * 0.66f, cursor == 3);
     draw_toggle_row(s, "UI sounds", s->ui_sounds ? "On" : "Off",
                     s->ui_sounds, (float)h * 0.72f, cursor == 4);
-
 }
 
 void
 screen_settings_draw(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
-    struct ui_hint hints[4];
+    struct ui_hint hints[5];
     int n = 0;
 
     if (s->output_width <= 0 || s->output_height <= 0)
         return;
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
-    media_bar_background_draw(s);
+    shell_background_draw(s);
     draw_heading(s, tab_names[s->settings_tab]);
 
     ui_glass_panel(w * 0.07f, h * 0.21f, w * 0.86f, h * 0.69f,
@@ -781,6 +805,7 @@ screen_settings_draw(struct playos_shell *s)
     default: break;
     }
 
+    hints[n++] = (struct ui_hint){ "L1/R1", "Tab" };
     switch (s->settings_tab) {
     case TAB_DISPLAY:
         hints[n++] = (struct ui_hint){ "D-PAD", "Select" };

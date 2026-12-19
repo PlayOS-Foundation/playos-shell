@@ -15,9 +15,9 @@
  */
 #define _DEFAULT_SOURCE 1
 #include "shell.h"
-#include "media_bar.h"
-#include "media_bar_theme.h"
-#include "ui_tokens.h"
+#include "shell_background.h"
+#include "shell_theme.h"
+#include "shell_tokens.h"
 #include "ui_chrome.h"
 #include "layout_math.h"
 #include "playos-runtime/trusted_control.h"
@@ -208,7 +208,7 @@ installer_scan_disks(struct playos_shell *s)
 
 /* ── Screen hooks ─────────────────────────────────────────────────────── */
 
-/* The hold-to-confirm action, shared with the Media Bar installer view:
+/* The hold-to-confirm action for the installer screen:
  * validate the target, start the screen-less worker, and move into the
  * progress stage (or the error card). */
 void
@@ -246,8 +246,7 @@ installer_confirm_start(struct playos_shell *s)
     }
 #else
     shell_set_toast(s, "Installer unavailable (no trusted IPC)");
-    s->current_screen = SCREEN_SETTINGS;
-    screen_settings_enter(s);
+    shell_switch_screen(s, SCREEN_SETTINGS);
 #endif
 }
 
@@ -294,8 +293,7 @@ screen_installer_update(struct playos_shell *s)
     }
     if (s->installer_count <= 0) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            s->current_screen = SCREEN_SETTINGS;
-            screen_settings_enter(s);
+            shell_switch_screen(s, SCREEN_SETTINGS);
         }
         return;
     }
@@ -351,8 +349,7 @@ screen_installer_update(struct playos_shell *s)
                 return;
 #else
                 shell_set_toast(s, "Installer unavailable (no trusted IPC)");
-                s->current_screen = SCREEN_SETTINGS;
-                screen_settings_enter(s);
+                shell_switch_screen(s, SCREEN_SETTINGS);
                 return;
 #endif
             }
@@ -377,8 +374,7 @@ screen_installer_update(struct playos_shell *s)
         s->installer_confirm = true;
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-        s->current_screen = SCREEN_SETTINGS;
-        screen_settings_enter(s);
+        shell_switch_screen(s, SCREEN_SETTINGS);
     }
 }
 
@@ -386,12 +382,16 @@ screen_installer_update(struct playos_shell *s)
 static void
 installer_draw_stage(struct playos_shell *s, float w, float h)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     float ar, ag, ab;
     const char *title;
-    float title_scale = 9.0f;
+    float title_scale = ui_font_scale(h, UI_FONT_DISPLAY_FRAC);
+    float body_scale = ui_font_scale(h, UI_FONT_BODY_FRAC);
+    float meta_scale = ui_font_scale(h, UI_FONT_META_FRAC);
+    float body_px = (float)render_font_size(body_scale);
+    float meta_px = (float)render_font_size(meta_scale);
 
-    media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &ar, &ag, &ab);
+    shell_accent_rgb(SHELL_THEME_SLOT_SYSTEM, &ar, &ag, &ab);
 
     if (s->install_stage == SHELL_INSTALL_COMPLETE)
         title = "Installation complete";
@@ -408,11 +408,13 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
                           t->text_b, 1.0f);
 
     float bar_w = w * 0.6f;
-    float bar_h = 26.0f;
+    float bar_h = body_px * 1.10f;
     float bar_x = (w - bar_w) * 0.5f;
     float bar_y = h * 0.62f;
     float progress = (s->install_stage == SHELL_INSTALL_COMPLETE)
                      ? 1.0f : (float)s->install_percent / 100.0f;
+    if (bar_h < 12.0f)
+        bar_h = 12.0f;
     if (progress < 0.0f) progress = 0.0f;
     if (progress > 1.0f) progress = 1.0f;
 
@@ -422,10 +424,11 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
                      ar, ag, ab, 1.0f);
 
     if (s->install_stage == SHELL_INSTALL_ERROR) {
-        float ms = 3.6f;
         render_draw_text(s->install_error,
-                         (w - render_text_width(s->install_error, ms)) * 0.5f,
-                         h * 0.45f, ms, 1.0f, 0.6f, 0.6f, 1.0f);
+                         (w - render_text_width(s->install_error, body_scale)) * 0.5f,
+                         h * 0.45f, body_scale,
+                         SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
+                         SHELL_COLOR_DANGER_B, 1.0f);
         {
             struct ui_hint hints[1] = { { "A/B", "Back to the disk picker" } };
             ui_hint_bar_draw(s, hints, 1);
@@ -435,17 +438,19 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
 
     if (s->install_stage == SHELL_INSTALL_COMPLETE) {
         const char *ok = "Installation successful";
-        float oks = 4.6f;
-        render_draw_text(ok, (w - render_text_width(ok, oks)) * 0.5f, h * 0.40f,
-                         oks, 0.5f, 1.0f, 0.5f, 1.0f);
+        float ok_scale = ui_font_scale(h, UI_FONT_HEADER_FRAC);
+        render_draw_text(ok, (w - render_text_width(ok, ok_scale)) * 0.5f,
+                         h * 0.40f, ok_scale,
+                         SHELL_COLOR_SUCCESS_R, SHELL_COLOR_SUCCESS_G,
+                         SHELL_COLOR_SUCCESS_B, 1.0f);
 
         /* The reboot boots whatever the firmware prefers, and the stick is
          * usually still attached and first: say so, or the install looks like it
          * did nothing. */
         const char *msg = "Remove the USB stick, then reboot to start it.";
-        float ms = 3.2f;
-        render_draw_text(msg, (w - render_text_width(msg, ms)) * 0.5f, h * 0.48f,
-                         ms, 0.9f, 0.9f, 0.9f, 1.0f);
+        render_draw_text(msg, (w - render_text_width(msg, body_scale)) * 0.5f,
+                         h * 0.48f, body_scale,
+                         t->text_r, t->text_g, t->text_b, 0.90f);
 
         {
             struct ui_hint hints[2] = {
@@ -459,7 +464,6 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
     /* Progress: which step, its name, and how far along. */
     {
         char line[128];
-        float ls = 3.2f;
         int elapsed = 0;
         if (s->install_stage_since > 0.0)
             elapsed = (int)(s->elapsed_time - s->install_stage_since);
@@ -470,11 +474,14 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
                  s->install_count > 0 ? s->install_count : 8,
                  s->install_percent < 0 ? 0 : s->install_percent,
                  elapsed / 60, elapsed % 60);
-        render_draw_text(line, (w - render_text_width(line, ls)) * 0.5f,
-                         bar_y - 60.0f, ls, 0.9f, 0.9f, 0.9f, 1.0f);
+        render_draw_text(line, (w - render_text_width(line, meta_scale)) * 0.5f,
+                         bar_y - meta_px * 2.2f, meta_scale,
+                         t->dim_r, t->dim_g, t->dim_b, 1.0f);
         render_draw_text(s->install_step_name,
-                         (w - render_text_width(s->install_step_name, ls)) * 0.5f,
-                         bar_y + bar_h + 28.0f, ls, 1.0f, 1.0f, 1.0f, 1.0f);
+                         (w - render_text_width(s->install_step_name,
+                                                body_scale)) * 0.5f,
+                         bar_y + bar_h + meta_px * 1.2f, body_scale,
+                         t->text_r, t->text_g, t->text_b, 1.0f);
         {
             struct ui_hint hints[1] = {
                 { "INFO", "Do not remove the USB stick" }
@@ -490,12 +497,18 @@ screen_installer_draw(struct playos_shell *s)
     /* Every screen owns a full-frame clear: the shell's renderer keeps the
      * previous frame's pixels, so without this the Settings screen stayed
      * visible underneath and the two overlapped (seen on hardware). */
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
     shell_background_static_draw(s);
 
     float w = (float)s->output_width;
     float h = (float)s->output_height;
+    float title_scale = ui_font_scale(h, UI_FONT_DISPLAY_FRAC);
+    float header_scale = ui_font_scale(h, UI_FONT_HEADER_FRAC);
+    float body_scale = ui_font_scale(h, UI_FONT_BODY_FRAC);
+    float meta_scale = ui_font_scale(h, UI_FONT_META_FRAC);
+    float body_px = (float)render_font_size(body_scale);
+    float meta_px = (float)render_font_size(meta_scale);
 
     /* S14.5-T4: the worker's stages take over the screen entirely. */
     if (s->install_stage != SHELL_INSTALL_IDLE) {
@@ -505,17 +518,16 @@ screen_installer_draw(struct playos_shell *s)
 
     float safe_top = layout_top_inset(h, s->status_bar_mode)
                      + h * UI_CONTENT_PAD_FRAC;
-    float title_scale = 9.0f;
     float title_w = render_text_width("Install PlayOS", title_scale);
     render_draw_text("Install PlayOS", (w - title_w) * 0.5f, safe_top,
-                     title_scale, 1.0f, 1.0f, 1.0f, 1.0f);
+                     title_scale, t->text_r, t->text_g, t->text_b, 1.0f);
 
     if (s->installer_count <= 0) {
         const char *msg = "No suitable internal disk found.";
-        float ms = 4.0f;
-        float mw = render_text_width(msg, ms);
-        render_draw_text(msg, (w - mw) * 0.5f, h * 0.45f, ms,
-                         1.0f, 0.6f, 0.6f, 1.0f);
+        float mw = render_text_width(msg, body_scale);
+        render_draw_text(msg, (w - mw) * 0.5f, h * 0.45f, body_scale,
+                         SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
+                         SHELL_COLOR_DANGER_B, 1.0f);
         {
             struct ui_hint hints[1] = { { "B", "Back" } };
             ui_hint_bar_draw(s, hints, 1);
@@ -526,34 +538,39 @@ screen_installer_draw(struct playos_shell *s)
     if (s->installer_confirm) {
         const char *path = s->installer_path[s->installer_cursor];
         char line[256];
-        float ls = 5.0f;
+        float ls = header_scale;
         float x;
         ui_glass_panel(w * 0.08f, h * 0.20f, w * 0.84f, h * 0.58f,
                        h * UI_CARD_RADIUS_FRAC, true, 1.0f);
 
         snprintf(line, sizeof(line), "Install to %s?", path);
         x = (w - render_text_width(line, ls)) * 0.5f;
-        render_draw_text(line, x, h * 0.30f, ls, 1.0f, 1.0f, 1.0f, 1.0f);
+        render_draw_text(line, x, h * 0.30f, ls,
+                         t->text_r, t->text_g, t->text_b, 1.0f);
 
         {
             const char *warn1 =
                 "This erases the internal disk, including games, saves,";
             const char *warn2 = "screenshots and settings.";
-            float ws = 3.2f;
-            float wy = h * 0.30f + ls * 9.0f;
-            x = (w - render_text_width(warn1, ws)) * 0.5f;
-            render_draw_text(warn1, x, wy, ws, 1.0f, 0.45f, 0.45f, 1.0f);
-            x = (w - render_text_width(warn2, ws)) * 0.5f;
-            render_draw_text(warn2, x, wy + ws * 9.0f, ws,
-                             1.0f, 0.45f, 0.45f, 1.0f);
+            float wy = h * 0.30f + (float)render_font_size(ls) * 1.5f;
+            x = (w - render_text_width(warn1, meta_scale)) * 0.5f;
+            render_draw_text(warn1, x, wy, meta_scale,
+                             SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
+                             SHELL_COLOR_DANGER_B, 1.0f);
+            x = (w - render_text_width(warn2, meta_scale)) * 0.5f;
+            render_draw_text(warn2, x, wy + meta_px * 1.5f, meta_scale,
+                             SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
+                             SHELL_COLOR_DANGER_B, 1.0f);
         }
 
         /* Hold progress bar. */
         float bar_w = w * 0.45f;
-        float bar_h = 22.0f;
+        float bar_h = body_px * 0.95f;
         float bar_x = (w - bar_w) * 0.5f;
         float bar_y = h * 0.52f;
         float progress = 0.0f;
+        if (bar_h < 10.0f)
+            bar_h = 10.0f;
         if (s->installer_hold_start > 0.0) {
             progress = (float)((s->elapsed_time - s->installer_hold_start) /
                                INSTALLER_HOLD_SECONDS);
@@ -562,7 +579,7 @@ screen_installer_draw(struct playos_shell *s)
         }
         {
             float xr, xg, xb;
-            media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &xr, &xg, &xb);
+            shell_accent_rgb(SHELL_THEME_SLOT_SYSTEM, &xr, &xg, &xb);
             render_draw_rect(bar_x, bar_y, bar_w, bar_h,
                              t->dim_r, t->dim_g, t->dim_b, 0.35f);
             render_draw_rect(bar_x, bar_y, bar_w * progress, bar_h,
@@ -571,10 +588,10 @@ screen_installer_draw(struct playos_shell *s)
 
         {
             const char *prompt = "Hold A to erase and install";
-            float ps = 3.0f;
-            x = (w - render_text_width(prompt, ps)) * 0.5f;
-            render_draw_text(prompt, x, bar_y + bar_h + 24.0f, ps,
-                             0.9f, 0.9f, 0.9f, 1.0f);
+            x = (w - render_text_width(prompt, meta_scale)) * 0.5f;
+            render_draw_text(prompt, x, bar_y + bar_h + meta_px * 1.2f,
+                             meta_scale,
+                             t->dim_r, t->dim_g, t->dim_b, 1.0f);
         }
         {
             struct ui_hint hints[1] = { { "B", "Cancel" } };
@@ -586,37 +603,41 @@ screen_installer_draw(struct playos_shell *s)
     /* Target list. */
     {
         const char *sub = "Choose the internal disk PlayOS will be installed to.";
-        float ss = 3.2f;
-        float x = (w - render_text_width(sub, ss)) * 0.5f;
-        render_draw_text(sub, x, 150.0f, ss, 0.75f, 0.75f, 0.80f, 1.0f);
+        float x = (w - render_text_width(sub, meta_scale)) * 0.5f;
+        render_draw_text(sub, x, h * 0.14f, meta_scale,
+                         t->dim_r, t->dim_g, t->dim_b, 1.0f);
     }
     {
         const char *warn = "Existing data on the chosen disk will be destroyed.";
-        float ws = 3.0f;
-        float x = (w - render_text_width(warn, ws)) * 0.5f;
-        render_draw_text(warn, x, 190.0f, ws, 1.0f, 0.55f, 0.55f, 1.0f);
+        float x = (w - render_text_width(warn, meta_scale)) * 0.5f;
+        render_draw_text(warn, x, h * 0.18f, meta_scale,
+                         SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
+                         SHELL_COLOR_DANGER_B, 1.0f);
     }
 
-    float item_scale = 4.5f;
-    float item_step = item_scale * 12.0f;
-    float menu_top = h * 0.34f;
-    for (int i = 0; i < s->installer_count; i++) {
-        int sel = (i == s->installer_cursor);
-        char row[200];
-        snprintf(row, sizeof(row), "%s  %s", s->installer_path[i],
-                 s->installer_label[i]);
-        float tw = render_text_width(row, item_scale);
-        render_draw_text(row, (w - tw) * 0.5f, menu_top + i * item_step,
-                         item_scale,
-                         sel ? 1.00f : 0.60f,
-                         sel ? 0.75f : 0.60f,
-                         sel ? 0.20f : 0.60f,
-                         1.0f);
-        if (sel) {
-            float marker_w = render_text_width(">", item_scale);
-            render_draw_text(">", (w - tw) * 0.5f - marker_w * 1.6f,
-                             menu_top + i * item_step, item_scale,
-                             1.0f, 0.75f, 0.20f, 1.0f);
+    {
+        float item_step = body_px * 1.65f;
+        float menu_top = h * 0.34f;
+        for (int i = 0; i < s->installer_count; i++) {
+            int sel = (i == s->installer_cursor);
+            float ar, ag, ab;
+            char row[200];
+            snprintf(row, sizeof(row), "%s  %s", s->installer_path[i],
+                     s->installer_label[i]);
+            float tw = render_text_width(row, body_scale);
+            shell_accent_rgb(SHELL_THEME_SLOT_SYSTEM, &ar, &ag, &ab);
+            render_draw_text(row, (w - tw) * 0.5f, menu_top + i * item_step,
+                             body_scale,
+                             sel ? ar : t->dim_r,
+                             sel ? ag : t->dim_g,
+                             sel ? ab : t->dim_b,
+                             1.0f);
+            if (sel) {
+                float marker_w = render_text_width(">", body_scale);
+                render_draw_text(">", (w - tw) * 0.5f - marker_w * 1.6f,
+                                 menu_top + i * item_step, body_scale,
+                                 ar, ag, ab, 1.0f);
+            }
         }
     }
 

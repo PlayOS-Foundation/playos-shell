@@ -122,12 +122,81 @@ test_format(void)
     CHECK(perf_format_record(line, 16, "shell", "shell", 1, 5000, &st) == -1);
 }
 
+static void
+test_scene_format(void)
+{
+    perf_stats_t st;
+    char line[1024];
+    double v[] = {16, 16, 17, 20, 100};
+    perf_stats_compute(v, 5, &st);
+
+    int len = perf_format_record_scene(line, sizeof(line), "shell", "shell",
+                                       "home", 123456, 5002, &st);
+    CHECK(len > 0);
+    CHECK((size_t)len < sizeof(line));
+    CHECK(strncmp(line, "PERF {\"v\":1,", 12) == 0);
+    CHECK(strstr(line, "\"role\":\"shell\",\"scene\":\"home\",\"window_ms\":5002")
+          != NULL);
+    CHECK(line[len - 1] == '\n');
+    CHECK(perf_format_record_scene(line, sizeof(line), "shell", "shell",
+                                   NULL, 123456, 5002, &st) > 0);
+    CHECK(strstr(line, "\"scene\":") == NULL);
+    CHECK(perf_format_record_scene(line, sizeof(line), "shell", "shell",
+                                   "", 123456, 5002, &st) > 0);
+    CHECK(strstr(line, "\"scene\":") == NULL);
+    CHECK(perf_format_record_scene(line, sizeof(line), "shell", "shell",
+                                   "bad scene", 123456, 5002, &st) > 0);
+    CHECK(strstr(line, "\"scene\":") == NULL);
+    CHECK(perf_format_record_scene(line, sizeof(line), "shell", "shell",
+                                   "bad\"quote", 123456, 5002, &st) > 0);
+    CHECK(strstr(line, "\"scene\":") == NULL);
+    CHECK(perf_format_record_scene(line, sizeof(line), "shell", "shell",
+                                   "123456789012345678901234567890123", 1,
+                                   5000, &st) > 0);
+    CHECK(strstr(line, "\"scene\":") == NULL);
+    CHECK(perf_format_record_scene(line, sizeof(line), "shell", "shell",
+                                   "12345678901234567890123456789012", 1,
+                                   5000, &st) > 0);
+    CHECK(strstr(line, "\"scene\":\"12345678901234567890123456789012\"")
+          != NULL);
+    CHECK(perf_format_record(line, sizeof(line), "shell", "shell",
+                             123456, 5002, &st) > 0);
+    CHECK(strstr(line, "\"scene\":") == NULL);
+    CHECK(perf_format_record_scene(line, 16, "shell", "shell", "home",
+                                   1, 5000, &st) == -1);
+}
+
+static void
+test_scene_reset(void)
+{
+    perf_window_t w;
+    perf_stats_t st;
+    long long wms = 0;
+
+    perf_window_init(&w, 1000);
+    perf_window_add(&w, 1000);
+    for (int i = 1; i <= 10; i++)
+        perf_window_add(&w, 1000 + (long long)i * 16);
+    /* Scene changes before the 5 s window closes: drop partial old scene. */
+    perf_window_reset(&w, 5000);
+    CHECK(w.n == 0 && !w.have_last && w.window_start_ms == 5000);
+    perf_window_add(&w, 5000); /* first new-scene frame creates no interval */
+    perf_window_add(&w, 5016);
+    CHECK(perf_window_tick(&w, 9999, &st, &wms) == 0);
+    CHECK(perf_window_tick(&w, 10000, &st, &wms) == 1);
+    CHECK(wms == 5000);
+    CHECK(st.frames == 1);
+    CHECK(near(st.max_ms, 16.00));
+}
+
 int
 main(void)
 {
     test_vectors();
     test_window();
     test_format();
+    test_scene_format();
+    test_scene_reset();
     if (failures)
         return 1;
     printf("PASS: perf_stats golden vectors and window/format checks\n");

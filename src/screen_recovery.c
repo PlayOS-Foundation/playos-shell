@@ -8,9 +8,9 @@
  */
 #define _DEFAULT_SOURCE 1
 #include "shell.h"
-#include "media_bar.h"
-#include "media_bar_theme.h"
-#include "ui_tokens.h"
+#include "shell_background.h"
+#include "shell_theme.h"
+#include "shell_tokens.h"
 #include "ui_chrome.h"
 #include "layout_math.h"
 #include "playos-runtime/trusted_control.h"
@@ -74,7 +74,7 @@ recovery_log_load(struct playos_shell *s)
 }
 
 /* Read the tail of s->recovery_log_path into out (last 8KB, last 16 lines,
- * NUL-terminated) so the Media Bar content view can show it in one label.
+ * NUL-terminated) so the recovery log view can show it.
  * Returns 0 on success, -1 when the file cannot be opened. */
 int
 recovery_log_tail(struct playos_shell *s, char *out, size_t out_sz)
@@ -141,13 +141,14 @@ recovery_log_tail(struct playos_shell *s, char *out, size_t out_sz)
 static void
 recovery_draw_log_list(struct playos_shell *s)
 {
+    const struct shell_theme *t = shell_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     float x = w * 0.12f;
     float y = h * 0.24f;
-    float header_scale = 5.0f;
-    float entry_scale = 4.0f;
-    float step = entry_scale * 10.0f;
+    float scale = ui_font_scale(h, UI_FONT_BODY_FRAC);
+    float px = (float)render_font_size(scale);
+    float step = px * 1.65f;
 
     ui_header_draw(s, "System logs", "/data/log");
     {
@@ -156,20 +157,22 @@ recovery_draw_log_list(struct playos_shell *s)
         };
         ui_hint_bar_draw(s, hints, 2);
     }
-    (void)header_scale;
 
     if (s->recovery_log_count == 0) {
-        render_draw_text("No logs available", x, y, entry_scale,
-                         0.8f, 0.4f, 0.4f, 1.0f);
+        render_draw_text("No logs available", x, y, scale,
+                         SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
+                         SHELL_COLOR_DANGER_B, 1.0f);
         return;
     }
 
     for (int i = 0; i < s->recovery_log_count && i < 16; i++) {
         int sel = (i == s->recovery_log_cursor);
-        render_draw_text(s->recovery_log_files[i], x, y, entry_scale,
-                         sel ? 1.0f : 0.6f,
-                         sel ? 0.8f : 0.6f,
-                         sel ? 0.3f : 0.6f,
+        float ar, ag, ab;
+        shell_accent_rgb(SHELL_THEME_SLOT_SYSTEM, &ar, &ag, &ab);
+        render_draw_text(s->recovery_log_files[i], x, y, scale,
+                         sel ? ar : t->dim_r,
+                         sel ? ag : t->dim_g,
+                         sel ? ab : t->dim_b,
                          1.0f);
 
         if (s->recovery_log_sizes[i] >= 0) {
@@ -183,22 +186,22 @@ recovery_draw_log_list(struct playos_shell *s)
                 snprintf(sz, sizeof(sz), "%ld.%ld MB",
                          bytes / (1024 * 1024),
                          (bytes / (1024 * 102)) % 10);
-            render_draw_text(sz, w * 0.52f, y, entry_scale,
-                             0.6f, 0.6f, 0.6f, 1.0f);
+            render_draw_text(sz, w * 0.52f, y, scale,
+                             t->dim_r, t->dim_g, t->dim_b, 1.0f);
         }
 
         if (s->recovery_log_mtimes[i] > 0) {
             char when[32];
-            time_t t = (time_t)s->recovery_log_mtimes[i];
+            time_t tm_val = (time_t)s->recovery_log_mtimes[i];
             struct tm tm;
-            if (localtime_r(&t, &tm))
+            if (localtime_r(&tm_val, &tm))
                 snprintf(when, sizeof(when), "%02d-%02d %02d:%02d",
                          tm.tm_mon + 1, tm.tm_mday,
                          tm.tm_hour, tm.tm_min);
             else
                 snprintf(when, sizeof(when), "--");
-            render_draw_text(when, w * 0.68f, y, entry_scale,
-                             0.55f, 0.55f, 0.55f, 1.0f);
+            render_draw_text(when, w * 0.68f, y, scale,
+                             t->dim_r, t->dim_g, t->dim_b, 1.0f);
         }
         y += step;
     }
@@ -207,10 +210,12 @@ recovery_draw_log_list(struct playos_shell *s)
 static void
 recovery_draw_log_content(struct playos_shell *s)
 {
-    float x = 60.0f;
+    const struct shell_theme *t = shell_theme_get();
+    float w = (float)s->output_width;
+    float x = w * 0.04f;
     float y = (float)s->output_height * 0.22f;
-    float scale = 3.0f;
-    float step = scale * 9.0f;
+    float scale = ui_font_scale((float)s->output_height, UI_FONT_META_FRAC);
+    float step = (float)render_font_size(scale) * 1.35f;
 
     ui_header_draw(s, s->recovery_log_path, "Log tail (last 8 KB)");
     {
@@ -221,7 +226,8 @@ recovery_draw_log_content(struct playos_shell *s)
     FILE *f = fopen(s->recovery_log_path, "r");
     if (!f) {
         render_draw_text("Cannot open log", x, y, scale,
-                         0.8f, 0.4f, 0.4f, 1.0f);
+                         SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
+                         SHELL_COLOR_DANGER_B, 1.0f);
         return;
     }
 
@@ -254,7 +260,8 @@ recovery_draw_log_content(struct playos_shell *s)
     int start_idx = line_count < RECOVERY_CONTENT_LINES ? 0 : idx;
     for (int i = 0; i < line_count; i++) {
         int pos = (start_idx + i) % RECOVERY_CONTENT_LINES;
-        render_draw_text(lines[pos], x, y, scale, 0.85f, 0.85f, 0.85f, 1.0f);
+        render_draw_text(lines[pos], x, y, scale,
+                         t->text_r, t->text_g, t->text_b, 0.90f);
         y += step;
     }
 }
@@ -431,7 +438,7 @@ screen_recovery_draw(struct playos_shell *s)
 {
     /* A screen always clears the frame first (same class of bug as the
      * installer screen): the renderer keeps the previous frame's pixels. */
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
     shell_background_static_draw(s);
 
@@ -442,7 +449,11 @@ screen_recovery_draw(struct playos_shell *s)
 
     float w = (float)s->output_width;
     float h = (float)s->output_height;
-    float top = layout_top_inset(h, s->status_bar_mode) + h * UI_CONTENT_PAD_FRAC;
+    float title_scale = ui_font_scale(h, UI_FONT_DISPLAY_FRAC);
+    float body_scale = ui_font_scale(h, UI_FONT_BODY_FRAC);
+    float meta_scale = ui_font_scale(h, UI_FONT_META_FRAC);
+    float title_px = (float)render_font_size(title_scale);
+    float body_px = (float)render_font_size(body_scale);
 
     if (s->recovery_confirm) {
         const char *title = (s->recovery_hold_item == 1)
@@ -450,37 +461,41 @@ screen_recovery_draw(struct playos_shell *s)
         const char *warn = (s->recovery_hold_item == 1)
             ? "Reboots into the other system slot."
             : "Erases games, saves, screenshots and settings.";
-        float cs = 6.0f;
-        float hs = 3.0f;
-        float cw = render_text_width_bold(title, cs);
+        float cw = render_text_width_bold(title, title_scale);
         float pw = w * 0.60f, ph = h * 0.42f;
         float px = (w - pw) * 0.5f, py = (h - ph) * 0.5f;
 
         ui_glass_modal_backdrop(w, h);
         ui_glass_panel(px, py, pw, ph, h * UI_CARD_RADIUS_FRAC * 1.8f,
                        true, 1.0f);
-        render_draw_text_bold(title, (w - cw) * 0.5f, py + ph * 0.16f, cs,
-                              t->text_r, t->text_g, t->text_b, 1.0f);
+        render_draw_text_bold(title, (w - cw) * 0.5f, py + ph * 0.16f,
+                              title_scale, t->text_r, t->text_g, t->text_b,
+                              1.0f);
         render_draw_text(warn,
-                         (w - render_text_width(warn, hs)) * 0.5f,
-                         py + ph * 0.16f + cs * 8.0f, hs,
-                         0.9f, 0.55f, 0.55f, 1.0f);
+                         (w - render_text_width(warn, meta_scale)) * 0.5f,
+                         py + ph * 0.16f + title_px * 1.35f, meta_scale,
+                         SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
+                         SHELL_COLOR_DANGER_B, 1.0f);
 
         {
             float bar_w = pw * 0.66f;
-            float bar_h = 20.0f;
+            float bar_h = body_px * 0.80f;
             float bx = (w - bar_w) * 0.5f;
             float by = py + ph * 0.52f;
             float progress = 0.0f;
+            if (bar_h < 12.0f)
+                bar_h = 12.0f;
             if (s->recovery_hold_start > 0.0) {
                 progress = (float)((s->elapsed_time - s->recovery_hold_start)
                                    / 1.5);
                 if (progress > 1.0f) progress = 1.0f;
             }
             render_draw_rect_rounded(bx, by, bar_w, bar_h, bar_h * 0.5f,
-                                     0.16f, 0.16f, 0.20f, 1.0f);
+                                     t->dim_r, t->dim_g, t->dim_b, 0.35f);
             render_draw_rect_rounded(bx, by, bar_w * progress, bar_h,
-                                     bar_h * 0.5f, 0.85f, 0.40f, 0.35f, 1.0f);
+                                     bar_h * 0.5f, SHELL_COLOR_DANGER_R,
+                                     SHELL_COLOR_DANGER_G,
+                                     SHELL_COLOR_DANGER_B, 1.0f);
         }
 
         {
@@ -494,23 +509,25 @@ screen_recovery_draw(struct playos_shell *s)
 
     ui_header_draw(s, "Recovery Mode", "System recovery tools");
 
-    /* Menu items (shell text scale: actual px = scale * 7) */
-    float item_scale = 5.0f;
-    float item_step = item_scale * 11.0f;
-    float menu_top = h * 0.30f;
-    for (int i = 0; i < RECOVERY_ITEMS; i++) {
-        int sel = (i == s->recovery_cursor);
-        const char *label = recovery_items[i];
-        float tw = render_text_width(label, item_scale);
-        {
-            float ar = t->text_r, ag = t->text_g, ab = t->text_b;
-            if (sel)
-                media_bar_accent_rgb(MEDIA_BAR_SYSTEM, &ar, &ag, &ab);
-            render_draw_text(label, (w - tw) * 0.5f,
-                             menu_top + i * item_step, item_scale,
-                             sel ? ar : t->dim_r,
-                             sel ? ag : t->dim_g,
-                             sel ? ab : t->dim_b, 1.0f);
+    {
+        float item_scale = ui_font_scale(h, UI_FONT_FOCUS_FRAC);
+        float item_px = (float)render_font_size(item_scale);
+        float item_step = item_px * 1.65f;
+        float menu_top = h * 0.30f;
+        for (int i = 0; i < RECOVERY_ITEMS; i++) {
+            int sel = (i == s->recovery_cursor);
+            const char *label = recovery_items[i];
+            float tw = render_text_width(label, item_scale);
+            {
+                float ar = t->text_r, ag = t->text_g, ab = t->text_b;
+                if (sel)
+                    shell_accent_rgb(SHELL_THEME_SLOT_SYSTEM, &ar, &ag, &ab);
+                render_draw_text(label, (w - tw) * 0.5f,
+                                 menu_top + i * item_step, item_scale,
+                                 sel ? ar : t->dim_r,
+                                 sel ? ag : t->dim_g,
+                                 sel ? ab : t->dim_b, 1.0f);
+            }
         }
     }
 
@@ -520,5 +537,4 @@ screen_recovery_draw(struct playos_shell *s)
         };
         ui_hint_bar_draw(s, hints, 3);
     }
-    (void)top;
 }

@@ -1,10 +1,9 @@
 /**
- * screen_network.c — Wi-Fi panel for the Settings screen (Sprint 16, T6)
+ * screen_network.c — Wi-Fi model, actions and OSK flow (Sprint 16 T6;
+ * state ownership in Sprint 71)
  *
- * Lives inside Settings → Network. Shows the radio's state, the scan list with
- * signal + security, and a passphrase entry via an on-screen keyboard.
- *
- * Every action goes over the trusted control socket:
+ * Consumed by the OpenXMB Network screen (screen_network_view.c) and the HUD
+ * status chip. Every action goes over the trusted control socket:
  *   shell → control.sock → playos-init → playos-net → wpa_supplicant
  * The shell never talks to wpa_supplicant, and never opens the bridge socket.
  *
@@ -16,6 +15,7 @@
  */
 #include "shell.h"
 #include "playos/playos_logging.h"
+#include "json_util.h"
 #include "playos/playos_input.h"
 
 #ifdef PLAYOS_TRUSTED_IPC
@@ -27,6 +27,7 @@
 #include <fcntl.h>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,60 +38,8 @@
 #define NET_MAX_AP    32
 #define NET_SSID_MAX  64
 #define NET_PASS_MAX  63
-#define NET_JSON_MAX  16384
 #define NET_RESCAN_S  20.0      /* idle refresh */
 #define NET_STATUS_S  3.0       /* link-state poll */
-#define NET_VISIBLE   6         /* rows shown at once (leave room for header) */
-
-typedef struct {
-    char ssid[NET_SSID_MAX];
-    char security[16];
-    int  dbm;
-    int  saved;             /* S48: a stored profile exists for this SSID */
-} net_ap;
-
-static struct {
-    net_ap ap[NET_MAX_AP];
-    int    count;
-    int    cursor;
-    int    top;                 /* first visible row */
-
-    int    scanning;
-    int    have_scanned;
-    double next_scan;
-
-    /* link state, polled from NetworkStatus */
-    char   state[24];
-    char   ssid[NET_SSID_MAX];
-    char   ip[64];        /* Wi-Fi address, from NetworkStatus */
-    char   lan_ip[64];    /* wired address, read from the kernel */
-    double next_status;
-
-    /* passphrase entry (Sprint 17: the system OSK owns the keyboard) */
-    int    kb_open;
-    int    osk_req;             /* a text request is in flight */
-    char   pass[NET_PASS_MAX + 1];
-    int    pass_len;
-
-    char   message[96];
-    char   last_message[96];
-    double message_at;
-    int    message_error;
-
-    /* Connect attempt (Sprint 33 hotfix): a wrong PSK makes wpa_supplicant
-     * cycle ASSOCIATING/4WAY_HANDSHAKE indefinitely, so the UI used to show
-     * "connecting" forever. Track the attempt and fail it with a reason. */
-    int    attempt_active;
-    int    attempt_failed;
-    int    attempt_got_connecting;
-    double attempt_started;
-    double attempt_deadline;
-    char   attempt_ssid[NET_SSID_MAX];
-
-    /* Rows the list can actually show, recomputed every draw from the real
-     * viewport height (a fixed count put the cursor off the bottom). */
-    int    visible;
-} g;
 
 static int has_wireless_iface(void);
 
@@ -103,135 +52,53 @@ static double now_s(void)
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
-/* Copy "key":"value" out of a flat JSON object. */
-/* Scan results carry "saved" as a JSON boolean, not a string — using json_str()
- * on it silently always failed, so every saved network still asked for its key
- * (S48, found on device). */
-static int json_bool_field(const char *json, const char *key)
-{
-    char pat[48];
-    const char *p;
-
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-    p = strstr(json, pat);
-    if (!p)
-        return 0;
-    p = strchr(p + strlen(pat), ':');
-    if (!p)
-        return 0;
-    p++;
-    while (*p == ' ' || *p == '\t')
-        p++;
-    return strncmp(p, "true", 4) == 0;
-}
-
-static int json_str(const char *json, const char *key, char *out, size_t out_sz)
-{
-    char pat[64];
-    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
-
-    const char *p = strstr(json, pat);
-    if (!p)
-        return -1;
-    p += strlen(pat);
-
-    size_t j = 0;
-    while (*p && *p != '"' && j + 1 < out_sz) {
-        if (*p == '\\' && p[1])
-            p++;
-        out[j++] = *p++;
-    }
-    out[j] = '\0';
-    return 0;
-}
-
-static int json_int(const char *json, const char *key, int *out)
-{
-    char pat[64];
-    snprintf(pat, sizeof(pat), "\"%s\":", key);
-
-    const char *p = strstr(json, pat);
-    if (!p)
-        return -1;
-    *out = atoi(p + strlen(pat));
-    return 0;
-}
-
 /* Parse {"v":1,"type":"ScanResults","networks":[{...},...]}. */
-static void parse_networks(const char *json)
+static void parse_networks(struct shell_network_state *n, const char *json)
 {
-    int n = 0;
-    const char *p = strstr(json, "\"networks\"");
-    if (!p)
-        return;
+    int count = 0;
+    char obj[512];
 
-    p = strchr(p, '[');
-    if (!p)
-        return;
-    p++;
-
-    while (*p && n < NET_MAX_AP) {
-        if (*p == ']')
-            break;
-        if (*p != '{') {
-            p++;
-            continue;
-        }
-
-        const char *end = strchr(p, '}');
-        if (!end)
-            break;
-
-        char obj[256];
-        size_t len = (size_t)(end - p) + 1;
-        if (len >= sizeof(obj))
-            len = sizeof(obj) - 1;
-        memcpy(obj, p, len);
-        obj[len] = '\0';
-
+    for (int idx = 0; count < NET_MAX_AP; idx++) {
         char ssid[NET_SSID_MAX] = {0};
         char sec[16] = {0};
         int dbm = 0;
         int saved = 0;
 
-        json_str(obj, "ssid", ssid, sizeof(ssid));
-        json_str(obj, "security", sec, sizeof(sec));
-        json_int(obj, "signal_dbm", &dbm);
-        saved = json_bool_field(obj, "saved");
+        if (!json_util_get_array_object(json, "networks", idx,
+                                        obj, sizeof(obj)))
+            break;
+        (void)json_util_get_string(obj, "ssid", ssid, sizeof(ssid));
+        (void)json_util_get_string(obj, "security", sec, sizeof(sec));
+        (void)json_util_get_int(obj, "signal_dbm", &dbm);
+        (void)json_util_get_bool(obj, "saved", &saved);
 
         if (ssid[0]) {
-            snprintf(g.ap[n].ssid, sizeof(g.ap[n].ssid), "%s", ssid);
-            snprintf(g.ap[n].security, sizeof(g.ap[n].security), "%s",
-                     sec[0] ? sec : "open");
-            g.ap[n].dbm = dbm;
-            g.ap[n].saved = saved;
-            n++;
+            snprintf(n->ap[count].ssid, sizeof(n->ap[count].ssid), "%s",
+                     ssid);
+            snprintf(n->ap[count].security, sizeof(n->ap[count].security),
+                     "%s", sec[0] ? sec : "open");
+            n->ap[count].dbm = dbm;
+            n->ap[count].saved = saved;
+            count++;
         }
-
-        p = end + 1;
     }
 
-    g.count = n;
-    if (g.cursor >= g.count)
-        g.cursor = g.count > 0 ? g.count - 1 : 0;
-    if (g.top > g.cursor)
-        g.top = g.cursor;
+    n->count = count;
+    if (n->cursor >= n->count)
+        n->cursor = n->count > 0 ? n->count - 1 : 0;
+    if (n->view_cursor >= n->count)
+        n->view_cursor = n->count > 0 ? n->count - 1 : 0;
 }
 
 /* ── requests (control.sock, via init's relay) ────────────────────────── */
 
-static pid_t g_scan_pid = -1;
-static int   g_scan_fd = -1;
-static char  g_scan_buf[NET_JSON_MAX];
-static size_t g_scan_len;
-
-static void scan_start(void)
+static void scan_start(struct shell_network_state *n)
 {
-    if (g.scanning || g_scan_pid > 0)
+    if (n->scanning || n->scan_pid > 0)
         return;
 
-    g_scan_buf[0] = '\0';
-    g_scan_len = 0;
+    n->scan_buf[0] = '\0';
+    n->scan_len = 0;
 
     int pfd[2];
     if (pipe(pfd) != 0)
@@ -259,9 +126,9 @@ static void scan_start(void)
          * length made every successful scan look like a failure. */
         int rc = -1;
 #ifdef PLAYOS_TRUSTED_IPC
-        rc = playos_trusted_scan_networks(-1, g_scan_buf, sizeof(g_scan_buf));
+        rc = playos_trusted_scan_networks(-1, n->scan_buf, sizeof(n->scan_buf));
 #endif
-        size_t len = (rc >= 0) ? strlen(g_scan_buf) : 0;
+        size_t len = (rc >= 0) ? strlen(n->scan_buf) : 0;
 
         char hdr[48];
         int hl = snprintf(hdr, sizeof(hdr), "rc=%d len=%zu\n", rc, len);
@@ -270,7 +137,7 @@ static void scan_start(void)
             (void)w;
         }
         if (len > 0) {
-            ssize_t w = write(pfd[1], g_scan_buf, len);
+            ssize_t w = write(pfd[1], n->scan_buf, len);
             (void)w;
         }
 
@@ -278,43 +145,43 @@ static void scan_start(void)
     }
 
     close(pfd[1]);
-    g_scan_fd = pfd[0];
-    fcntl(g_scan_fd, F_SETFL, O_NONBLOCK);
-    g_scan_pid = pid;
-    g.scanning = 1;
+    n->scan_fd = pfd[0];
+    fcntl(n->scan_fd, F_SETFL, O_NONBLOCK);
+    n->scan_pid = pid;
+    n->scanning = 1;
 }
 
 /* Non-blocking: collect the child's JSON, then reap it. */
-static void scan_poll(void)
+static void scan_poll(struct shell_network_state *n)
 {
-    if (g_scan_pid <= 0)
+    if (n->scan_pid <= 0)
         return;
 
     for (;;) {
         char tmp[1024];
-        ssize_t n = read(g_scan_fd, tmp, sizeof(tmp));
+        ssize_t got = read(n->scan_fd, tmp, sizeof(tmp));
 
-        if (n > 0) {
-            if (g_scan_len + (size_t)n < sizeof(g_scan_buf)) {
-                memcpy(g_scan_buf + g_scan_len, tmp, (size_t)n);
-                g_scan_len += (size_t)n;
-                g_scan_buf[g_scan_len] = '\0';
+        if (got > 0) {
+            if (n->scan_len + (size_t)got < sizeof(n->scan_buf)) {
+                memcpy(n->scan_buf + n->scan_len, tmp, (size_t)got);
+                n->scan_len += (size_t)got;
+                n->scan_buf[n->scan_len] = '\0';
             }
             continue;
         }
 
-        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+        if (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
             return;                     /* still running */
         break;                          /* EOF or error */
     }
 
     int status = 0;
-    waitpid(g_scan_pid, &status, 0);
-    close(g_scan_fd);
-    g_scan_fd = -1;
-    g_scan_pid = -1;
-    g.scanning = 0;
-    g.next_scan = now_s() + NET_RESCAN_S;
+    waitpid(n->scan_pid, &status, 0);
+    close(n->scan_fd);
+    n->scan_fd = -1;
+    n->scan_pid = -1;
+    n->scanning = 0;
+    n->next_scan = now_s() + NET_RESCAN_S;
 
     if (WIFSIGNALED(status))
         PLAYOS_LOG_W("net", "scan child killed by signal %d", WTERMSIG(status));
@@ -326,31 +193,31 @@ static void scan_poll(void)
      * message on screen. */
     int ret = -1;
     size_t blen = 0;
-    char *body = strchr(g_scan_buf, '\n');
-    int have_hdr = (g_scan_len > 0 &&
-                    sscanf(g_scan_buf, "rc=%d len=%zu", &ret, &blen) == 2);
+    char *body = strchr(n->scan_buf, '\n');
+    int have_hdr = (n->scan_len > 0 &&
+                    sscanf(n->scan_buf, "rc=%d len=%zu", &ret, &blen) == 2);
 
     if (have_hdr)
         PLAYOS_LOG_I("net", "scan child: rc=%d, %zu byte body", ret, blen);
     else
         PLAYOS_LOG_W("net", "scan child: %zu bytes, no header (crashed?)",
-                     g_scan_len);
+                     n->scan_len);
 
     if (have_hdr && ret == 0 && body && body[1]) {
-        parse_networks(body + 1);
-        g.have_scanned = 1;
-        PLAYOS_LOG_I("net", "scan: %d network(s)", g.count);
-        g.message_error = 0;
-        snprintf(g.message, sizeof(g.message), "%d network(s)", g.count);
-    } else if (!have_hdr && g_scan_len == 0) {
-        g.message_error = 1;
-        snprintf(g.message, sizeof(g.message), "Scan helper died");
+        parse_networks(n, body + 1);
+        n->have_scanned = 1;
+        PLAYOS_LOG_I("net", "scan: %d network(s)", n->count);
+        n->message_error = 0;
+        snprintf(n->message, sizeof(n->message), "%d network(s)", n->count);
+    } else if (!have_hdr && n->scan_len == 0) {
+        n->message_error = 1;
+        snprintf(n->message, sizeof(n->message), "Scan helper died");
     } else if (!has_wireless_iface()) {
-        g.message_error = 1;
-        snprintf(g.message, sizeof(g.message), "No wireless interface");
+        n->message_error = 1;
+        snprintf(n->message, sizeof(n->message), "No wireless interface");
     } else {
-        g.message_error = 1;
-        snprintf(g.message, sizeof(g.message),
+        n->message_error = 1;
+        snprintf(n->message, sizeof(n->message),
                  "Scan failed (request returned %d)", ret);
     }
 }
@@ -358,11 +225,11 @@ static void scan_poll(void)
 /* The wired (LAN) address is kernel state, not playos-net state: dhcpcd owns
  * that interface, so read it directly. Wi-Fi names start with "wl"; any other
  * non-loopback interface that is up with an IPv4 is the wired link. */
-static void update_lan_ip(void)
+static void update_lan_ip(struct shell_network_state *n)
 {
     struct ifaddrs *ifs = NULL;
 
-    g.lan_ip[0] = '\0';
+    n->lan_ip[0] = '\0';
 
     if (getifaddrs(&ifs) != 0)
         return;
@@ -378,7 +245,7 @@ static void update_lan_ip(void)
             continue;   /* wireless: reported by NetworkStatus */
 
         sin = (const struct sockaddr_in *)ifa->ifa_addr;
-        if (inet_ntop(AF_INET, &sin->sin_addr, g.lan_ip, sizeof(g.lan_ip)))
+        if (inet_ntop(AF_INET, &sin->sin_addr, n->lan_ip, sizeof(n->lan_ip)))
             break;
     }
 
@@ -387,26 +254,33 @@ static void update_lan_ip(void)
 
 /* Fast requests: safe to run inline. */
 static void
-message_sync(void)
+message_sync(struct shell_network_state *n)
 {
-    if (strcmp(g.message, g.last_message) != 0) {
-        snprintf(g.last_message, sizeof(g.last_message), "%s", g.message);
-        g.message_at = now_s();
+    if (strcmp(n->message, n->last_message) != 0) {
+        snprintf(n->last_message, sizeof(n->last_message), "%s", n->message);
+        n->message_at = now_s();
     }
 }
 
 int
-net_message_is_error(void)
+net_message_is_error(const struct playos_shell *s)
 {
-    return g.message_error || g.attempt_failed;
+    if (!s)
+        return 0;
+    return s->network.message_error || s->network.attempt_failed;
 }
 
 double
-net_message_age(void)
+net_message_age(const struct playos_shell *s)
 {
-    if (!g.message[0] || g.message_at <= 0.0)
+    const struct shell_network_state *n;
+
+    if (!s)
         return 1.0e9;
-    return now_s() - g.message_at;
+    n = &s->network;
+    if (!n->message[0] || n->message_at <= 0.0)
+        return 1.0e9;
+    return now_s() - n->message_at;
 }
 
 static int
@@ -427,12 +301,12 @@ has_wireless_iface(void)
     return found;
 }
 
-static void attempt_fail(const char *why)
+static void attempt_fail(struct shell_network_state *n, const char *why)
 {
-    g.attempt_active = 0;
-    g.attempt_failed = 1;
-    g.message_error = 1;
-    snprintf(g.message, sizeof(g.message), "Connect failed: %s", why);
+    n->attempt_active = 0;
+    n->attempt_failed = 1;
+    n->message_error = 1;
+    snprintf(n->message, sizeof(n->message), "Connect failed: %s", why);
     PLAYOS_LOG_W("net", "connect attempt failed: %s", why);
 
 #ifdef PLAYOS_TRUSTED_IPC
@@ -442,12 +316,12 @@ static void attempt_fail(const char *why)
 #endif
 }
 
-static void status_poll(void)
+static void status_poll(struct shell_network_state *n)
 {
-    g.next_status = now_s()
-                  + (g.attempt_active ? 1.0 : NET_STATUS_S);
+    n->next_status = now_s()
+                   + (n->attempt_active ? 1.0 : NET_STATUS_S);
 
-    update_lan_ip();
+    update_lan_ip(n);
 
 #ifdef PLAYOS_TRUSTED_IPC
     static char buf[1024];
@@ -455,99 +329,103 @@ static void status_poll(void)
         return;
 
     char st[24] = {0}, ssid[NET_SSID_MAX] = {0}, ip[64] = {0};
-    json_str(buf, "state", st, sizeof(st));
-    json_str(buf, "ssid", ssid, sizeof(ssid));
-    json_str(buf, "ip", ip, sizeof(ip));
+    (void)json_util_get_string(buf, "state", st, sizeof(st));
+    (void)json_util_get_string(buf, "ssid", ssid, sizeof(ssid));
+    (void)json_util_get_string(buf, "ip", ip, sizeof(ip));
 
     if (st[0])
-        snprintf(g.state, sizeof(g.state), "%s", st);
-    snprintf(g.ssid, sizeof(g.ssid), "%s", ssid);
-    snprintf(g.ip, sizeof(g.ip), "%s", ip);
+        snprintf(n->state, sizeof(n->state), "%s", st);
+    snprintf(n->ssid, sizeof(n->ssid), "%s", ssid);
+    snprintf(n->ip, sizeof(n->ip), "%s", ip);
 
-    if (g.attempt_active) {
+    if (n->attempt_active) {
         double now = now_s();
 
-        if (strcmp(g.state, "connected") == 0) {
-            g.attempt_active = 0;
-            g.attempt_failed = 0;
-            snprintf(g.message, sizeof(g.message), "Connected to %.40s",
-                     g.ssid[0] ? g.ssid : g.attempt_ssid);
-        } else if (strcmp(g.state, "failed") == 0) {
-            attempt_fail("authentication rejected");
-        } else if (strcmp(g.state, "connecting") == 0) {
-            g.attempt_got_connecting = 1;
-        } else if (g.attempt_got_connecting &&
-                   now - g.attempt_started > 3.0) {
-            attempt_fail("wrong passphrase or out of range");
+        if (strcmp(n->state, "connected") == 0) {
+            n->attempt_active = 0;
+            n->attempt_failed = 0;
+            snprintf(n->message, sizeof(n->message), "Connected to %.40s",
+                     n->ssid[0] ? n->ssid : n->attempt_ssid);
+        } else if (strcmp(n->state, "failed") == 0) {
+            attempt_fail(n, "authentication rejected");
+        } else if (strcmp(n->state, "connecting") == 0) {
+            n->attempt_got_connecting = 1;
+        } else if (n->attempt_got_connecting &&
+                   now - n->attempt_started > 3.0) {
+            attempt_fail(n, "wrong passphrase or out of range");
         }
 
-        if (g.attempt_active && now > g.attempt_deadline)
-            attempt_fail("timed out");
+        if (n->attempt_active && now > n->attempt_deadline)
+            attempt_fail(n, "timed out");
     }
 #endif
 }
 
 /* Defined below; connect_to() falls back to it when no key is stored. */
-static void pass_request(const net_ap *ap);
+static void pass_request(struct shell_network_state *n,
+                         const struct shell_net_ap *ap);
 
-static void connect_to(const net_ap *ap, const char *psk)
+static void connect_to(struct shell_network_state *n,
+                       const struct shell_net_ap *ap, const char *psk)
 {
-    g.message_error = 0;
-    snprintf(g.message, sizeof(g.message), "Connecting to %.40s...", ap->ssid);
+    n->message_error = 0;
+    snprintf(n->message, sizeof(n->message), "Connecting to %.40s...",
+             ap->ssid);
 
 #ifdef PLAYOS_TRUSTED_IPC
     static char buf[1024];
     int rc = playos_trusted_connect_network(-1, ap->ssid, psk, ap->security,
                                             buf, sizeof(buf));
     if (rc < 0) {
-        g.message_error = 1;
-        snprintf(g.message, sizeof(g.message), "Connect request failed");
+        n->message_error = 1;
+        snprintf(n->message, sizeof(n->message), "Connect request failed");
         return;
     }
 
     if (strstr(buf, "ConnectNetworkError")) {
         char reason[48] = {0};
-        json_str(buf, "reason", reason, sizeof(reason));
+        (void)json_util_get_string(buf, "reason", reason, sizeof(reason));
 
         /* S48: the daemon has no stored key for this SSID — that is the one
          * case that should open the keyboard, and it is not an error. */
         if (strcmp(reason, "no_credentials") == 0) {
-            pass_request(ap);
+            pass_request(n, ap);
             return;
         }
 
-        g.message_error = 1;
-        snprintf(g.message, sizeof(g.message), "Failed: %s",
+        n->message_error = 1;
+        snprintf(n->message, sizeof(n->message), "Failed: %s",
                  reason[0] ? reason : "unknown");
         PLAYOS_LOG_W("net", "connect '%.40s' refused: %s", ap->ssid,
                      reason[0] ? reason : "unknown");
         return;
     }
 
-    g.attempt_active = 1;
-    g.attempt_failed = 0;
-    g.attempt_got_connecting = 0;
-    g.attempt_started = now_s();
-    g.attempt_deadline = g.attempt_started + 20.0;
-    snprintf(g.attempt_ssid, sizeof(g.attempt_ssid), "%s", ap->ssid);
-    g.next_status = 0.0;   /* poll the new state immediately */
+    n->attempt_active = 1;
+    n->attempt_failed = 0;
+    n->attempt_got_connecting = 0;
+    n->attempt_started = now_s();
+    n->attempt_deadline = n->attempt_started + 20.0;
+    snprintf(n->attempt_ssid, sizeof(n->attempt_ssid), "%s", ap->ssid);
+    n->next_status = 0.0;   /* poll the new state immediately */
 
     PLAYOS_LOG_I("shell", "net: connecting to '%.40s' (%s)", ap->ssid,
                  ap->security);
-    g.next_status = 0.0;        /* refresh the state line immediately */
 #endif
 }
 
-static void disconnect_radio(void)
+static void disconnect_radio(struct shell_network_state *n)
 {
 #ifdef PLAYOS_TRUSTED_IPC
     static char buf[512];
     playos_trusted_disconnect_network(-1, buf, sizeof(buf));
-    g.message_error = 0;
-    snprintf(g.message, sizeof(g.message), "Disconnected");
-    g.attempt_active = 0;
-    g.attempt_failed = 0;
-    g.next_status = 0.0;
+    n->message_error = 0;
+    snprintf(n->message, sizeof(n->message), "Disconnected");
+    n->attempt_active = 0;
+    n->attempt_failed = 0;
+    n->next_status = 0.0;
+#else
+    (void)n;
 #endif
 }
 
@@ -556,388 +434,118 @@ static void disconnect_radio(void)
 /* The shell no longer draws its own keyboard. It asks the compositor for the
  * system on-screen keyboard — rendered by the overlay, so an untrusted game
  * cannot present a fake one — and mirrors the text it returns into its field.
- * While the request is in flight the OSK owns the controller, so the shell
- * suspends its own input handling (see screen_network_update). */
-static void pass_request(const net_ap *ap)
+ * While the request is in flight the OSK owns the controller, so the network
+ * view suspends its own list input. The target AP is copied at request time so
+ * a rescan that reorders the list cannot redirect the passphrase. */
+static void pass_request(struct shell_network_state *n,
+                         const struct shell_net_ap *ap)
 {
     PlayOSTextRequest req;
 
-    g.pass_len = 0;
-    g.pass[0]  = '\0';
-    g.kb_open  = 1;
-    g.message_error = 0;
+    n->pass_len = 0;
+    n->pass[0]  = '\0';
+    n->pass_ap  = *ap;
+    n->kb_open  = 1;
+    n->message_error = 0;
 
     req.prompt  = ap->ssid;
     req.max_len = NET_PASS_MAX;
     req.masked  = 1;
 
-    g.osk_req = (playos_input_request_text(&req) == 0);
-    if (g.osk_req) {
-        snprintf(g.message, sizeof(g.message), "Passphrase for %.40s",
+    n->osk_req = (playos_input_request_text(&req) == 0);
+    if (n->osk_req) {
+        snprintf(n->message, sizeof(n->message), "Passphrase for %.40s",
                  ap->ssid);
     } else {
-        g.kb_open = 0;
-        snprintf(g.message, sizeof(g.message),
+        n->kb_open = 0;
+        snprintf(n->message, sizeof(n->message),
                  "On-screen keyboard unavailable");
     }
 }
 
-/* ── public API ───────────────────────────────────────────────────────── */
-
-void screen_network_enter(struct playos_shell *s)
+/* Cancel any in-flight scan child, reset the network state and start a scan. */
+void net_enter(struct playos_shell *s)
 {
-    (void)s;
+    struct shell_network_state *n = &s->network;
 
-    memset(&g, 0, sizeof(g));
-    snprintf(g.state, sizeof(g.state), "off");
-    scan_start();
+    if (n->scan_pid > 0) {
+        if (n->scan_fd >= 0)
+            close(n->scan_fd);
+        kill(n->scan_pid, SIGTERM);
+        while (waitpid(n->scan_pid, NULL, 0) < 0 && errno == EINTR)
+            ;
+    }
+    shell_network_state_reset(n);
+    snprintf(n->state, sizeof(n->state), "off");
+    scan_start(n);
 }
 
-void screen_network_update(struct playos_shell *s)
-{
-    /* Sprint 17: while the system OSK is up it owns the controller, so the
-     * shell suspends its own input handling and only mirrors the text the OSK
-     * returns. The compositor raised the overlay over this shell screen. */
-    if (g.osk_req) {
-        PlayOSTextEvent ev;
-
-        while (playos_input_poll_text(&ev)) {
-            if (ev.type == PLAYOS_TEXT_EVENT_CHANGED) {
-                snprintf(g.pass, sizeof(g.pass), "%.*s", (int)sizeof(g.pass) - 1, ev.text);
-                g.pass_len = (int)strlen(g.pass);
-            } else if (ev.type == PLAYOS_TEXT_EVENT_COMMITTED) {
-                snprintf(g.pass, sizeof(g.pass), "%.*s", (int)sizeof(g.pass) - 1, ev.text);
-                g.pass_len = (int)strlen(g.pass);
-                g.osk_req  = 0;
-                g.kb_open  = 0;
-                if (g.pass_len > 0 && g.count > 0)
-                    connect_to(&g.ap[g.cursor], g.pass);
-                else
-                    snprintf(g.message, sizeof(g.message), "Empty passphrase");
-            } else {
-                g.osk_req = 0;
-                g.kb_open = 0;
-                snprintf(g.message, sizeof(g.message), "Cancelled");
-            }
-        }
-
-        return;
-    }
-
-    scan_poll();
-
-    if (now_s() >= g.next_status)
-        status_poll();
-
-    if (!g.scanning && now_s() >= g.next_scan)
-        scan_start();
-
-    /* List navigation. */
-    if (g.count > 0) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-            if (g.cursor > 0)
-                g.cursor--;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
-            if (g.cursor + 1 < g.count)
-                g.cursor++;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            const net_ap *ap = &g.ap[g.cursor];
-            if (ap->saved || strcmp(ap->security, "open") == 0) {
-                connect_to(ap, "");   /* the daemon substitutes the stored key */
-            } else {
-                pass_request(ap);
-            }
-        }
-    }
-
-    if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
-        if (!g.scanning) {
-            snprintf(g.message, sizeof(g.message), "Scanning...");
-            scan_start();
-        }
-    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST)) {
-        disconnect_radio();
-    }
-
-    /* Keep the cursor inside the window the last draw could actually show. */
-    int vis = g.visible > 0 ? g.visible : NET_VISIBLE;
-    if (g.cursor < g.top)
-        g.top = g.cursor;
-    if (g.cursor >= g.top + vis)
-        g.top = g.cursor - vis + 1;
-}
-
-/* Signal strength → 0..4 bars. */
-static int bars_for(int dbm)
-{
-    if (dbm >= -55) return 4;
-    if (dbm >= -65) return 3;
-    if (dbm >= -75) return 2;
-    if (dbm >= -85) return 1;
-    return 0;
-}
-
-void screen_network_draw(struct playos_shell *s, float x, float *y,
-                         float label_scale, float value_scale)
-{
-    char line[160];
-
-    /* One text size for the whole panel, taken from the settings screen itself
-     * (value_scale is what every other tab uses for its values) so the Wi-Fi tab
-     * matches the rest of Settings instead of inventing its own scale — the
-     * screens had visibly different type sizes. fontSize = scale*7, so a row of
-     * 12*scale leaves the text filling ~58% of it. */
-    float header_scale = (float)s->output_height / 240.0f * s->dpi_scale;
-    float txt = value_scale;
-    float small = value_scale;
-    float row_h = txt * 12.0f;
-
-    /* Bottom of the scrolled viewport. Mirrors settings_content_bottom() in
-     * screen_settings.c: the panel gets the top of the content area (as *y)
-     * but not its bottom, so it has to know where to stop. */
-    float content_bottom = (float)s->output_height - header_scale * 22.0f;
-
-    /* ── Link state ────────────────────────────────────────────────── */
-    const char *state_txt = g.state[0] ? g.state : "off";
-    if (strcmp(state_txt, "connected") == 0 && g.ssid[0])
-        snprintf(line, sizeof(line), "Connected - %s", g.ssid);
-    else if (strcmp(state_txt, "connecting") == 0)
-        snprintf(line, sizeof(line), "Connecting...");
-    else
-        snprintf(line, sizeof(line), "Not connected");
-
-    render_draw_text("Wi-Fi", x, *y, small, 0.6f, 0.6f, 0.7f, 1.0f);
-    render_draw_text(line,
-                     (float)s->output_width - x -
-                         render_text_width(line, txt),
-                     *y, txt, 0.9f, 0.9f, 0.9f, 1.0f);
-    *y += row_h;
-
-    /* Wired LAN address, shown above the Wi-Fi one when a dock gives a lease.
-     * dhcpcd manages the wired link (metric 2000, so Wi-Fi still wins the
-     * default route), and the address is read from the kernel, not playos-net. */
-    if (g.lan_ip[0]) {
-        render_draw_text("LAN", x, *y, small, 0.6f, 0.6f, 0.7f, 1.0f);
-        render_draw_text(g.lan_ip,
-                         (float)s->output_width - x -
-                             render_text_width(g.lan_ip, txt),
-                         *y, txt, 0.9f, 0.9f, 0.9f, 1.0f);
-        *y += row_h;
-    }
-
-    if (g.ip[0]) {
-        render_draw_text("IP", x, *y, small, 0.6f, 0.6f, 0.7f, 1.0f);
-        render_draw_text(g.ip,
-                         (float)s->output_width - x -
-                             render_text_width(g.ip, txt),
-                         *y, txt, 0.9f, 0.9f, 0.9f, 1.0f);
-        *y += row_h;
-    }
-    *y += txt * 2.0f;
-
-    /* ── Passphrase entry ──────────────────────────────────────────── */
-    if (g.kb_open) {
-        /* Right-aligned like every other value row, so the mask can never be
-         * drawn over the label — at a fixed 12*txt offset it landed *inside*
-         * "PASSPHRASE" and rendered as "PAS****RASE". A trailing cursor shows
-         * where typing goes, and a lone dash means nothing typed yet. */
-        char masked[NET_PASS_MAX + 2];
-        for (int i = 0; i < g.pass_len; i++)
-            masked[i] = '*';
-
-        if (g.pass_len == 0) {
-            masked[0] = '-';
-            masked[1] = '\0';
-        } else {
-            masked[g.pass_len] = '_';
-            masked[g.pass_len + 1] = '\0';
-        }
-
-        render_draw_text("Passphrase", x, *y, small,
-                         0.6f, 0.6f, 0.7f, 1.0f);
-        render_draw_text(masked,
-                         (float)s->output_width - x -
-                             render_text_width(masked, txt),
-                         *y, txt, 0.95f, 0.95f, 0.6f, 1.0f);
-        *y += row_h * 1.2f;
-
-        /* Sprint 17: the keyboard is the overlay's system OSK, not a shell
-         * widget (an untrusted game cannot fake it, and one keyboard serves the
-         * shell and games). This field mirrors what the OSK returns. */
-        render_draw_text("Use the on-screen keyboard (touch or d-pad)",
-                         x, *y, small, 0.75f, 0.75f, 0.85f, 1.0f);
-        *y += row_h * 2.0f;
-        render_draw_text("Done commits   B cancels", x, *y, small,
-                         0.55f, 0.55f, 0.65f, 1.0f);
-        *y += row_h;
-        return;
-    }
-
-    /* ── Scan list ─────────────────────────────────────────────────── */
-    if (g.scanning && !g.have_scanned) {
-        render_draw_text("Scanning...", x, *y, txt, 0.8f, 0.8f, 0.8f, 1.0f);
-        *y += row_h;
-    } else if (g.count == 0) {
-        render_draw_text(g.have_scanned ? "No networks found"
-                                        : "Press Y to scan",
-                         x, *y, txt, 0.8f, 0.8f, 0.8f, 1.0f);
-        *y += row_h;
-    } else {
-        /* Fit the list into the space actually left. THREE rows are reserved:
-         * the count line, the message line and the button hints — reserving two
-         * drew the hint line below the viewport, where it was cut off mid-glyph.
-         * Rows shrink (but only to 60% of the pitch) so at least four stay
-         * visible. */
-        float list_avail = content_bottom - *y - row_h * 3.0f;
-        float rh = row_h;
-        if (list_avail > 0.0f && list_avail / 4.0f < rh)
-            rh = list_avail / 4.0f;
-        if (rh < row_h * 0.6f)
-            rh = row_h * 0.6f;
-
-        int visible = (list_avail > 0.0f) ? (int)(list_avail / rh) : 1;
-        if (visible < 1)
-            visible = 1;
-        if (visible > NET_MAX_AP)
-            visible = NET_MAX_AP;
-        g.visible = visible;
-
-        /* One size for the panel's text, same as every other tab. */
-        float rscale = txt;
-
-        int last = g.top + visible;
-        if (last > g.count)
-            last = g.count;
-
-        for (int i = g.top; i < last; i++) {
-            const net_ap *ap = &g.ap[i];
-
-            if (i == g.cursor)
-                render_draw_rect(x - 6.0f, *y - 3.0f,
-                                 (float)s->output_width - 2.0f * x + 12.0f,
-                                 rh, 0.20f, 0.45f, 0.85f, 0.55f);
-
-            /* Signal bars FIRST, then the SSID. Drawn to the right of the text
-             * they landed on top of long names ("MESSA|RITISNIKHOUSE"). */
-            int bars = bars_for(ap->dbm);
-            float bar_w = rh * 0.07f;
-            float bar_gap = rh * 0.10f;
-            for (int b = 0; b < 4; b++) {
-                float bh = (float)(b + 1) * rh * 0.13f;
-                render_draw_rect(x + (float)b * bar_gap,
-                                 *y + (rh * 0.58f - bh),
-                                 bar_w, bh,
-                                 b < bars ? 0.45f : 0.35f,
-                                 b < bars ? 0.95f : 0.35f,
-                                 b < bars ? 0.55f : 0.35f,
-                                 b < bars ? 1.0f : 0.5f);
-            }
-
-            render_draw_text(ap->ssid, x + 5.0f * bar_gap, *y, rscale,
-                             1.0f, 1.0f, 1.0f, 1.0f);
-
-            /* Security, right-aligned. The dBm number that used to share this
-             * edge overprinted it, and the bars already show the strength. */
-            float sw = render_text_width(ap->security, rscale * 0.9f);
-            render_draw_text(ap->security,
-                             (float)s->output_width - x - sw, *y,
-                             rscale * 0.9f, 0.6f, 0.8f, 1.0f, 1.0f);
-
-            *y += rh;
-        }
-
-        if (g.count > visible) {
-            int last_shown = g.top + visible;
-            if (last_shown > g.count)
-                last_shown = g.count;
-            snprintf(line, sizeof(line), "%s%d-%d of %d%s",
-                     g.top > 0 ? "^ " : "", g.top + 1, last_shown, g.count,
-                     last_shown < g.count ? " v" : "");
-        } else {
-            snprintf(line, sizeof(line), "%d networks", g.count);
-        }
-        *y += txt;
-        render_draw_text(line, x, *y, small, 0.55f, 0.55f, 0.65f, 1.0f);
-        *y += row_h;
-    }
-
-    /* ── Message + controls ────────────────────────────────────────── */
-    if (g.message[0]) {
-        render_draw_text(g.message, x, *y, small,
-                         0.95f, 0.85f, 0.45f, 1.0f);
-        *y += row_h;
-    }
-
-    render_draw_text("A connect   Y rescan   X disconnect", x, *y,
-                     small, 0.55f, 0.55f, 0.65f, 1.0f);
-    *y += row_h;
-}
-
-int screen_network_keyboard_open(void)
-{
-    return g.kb_open;
-}
-
-/* ── View API (Sprint 28) ────────────────────────────────────────────────
- * The Media Bar Network panel drives the same logic state; these accessors
- * and actions keep the scan/status/connect/OSK behaviour in this one file. */
+/* ── View API ──────────────────────────────────────────────────────────── */
 
 int
-net_ap_count(void)
+net_ap_count(struct playos_shell *s)
 {
-    return g.count;
+    return s ? s->network.count : 0;
 }
 
 int
-net_current_saved(void)
+net_current_saved(struct playos_shell *s)
 {
-    const char *ssid = net_ssid();
+    const char *ssid;
 
+    if (!s)
+        return 0;
+    ssid = net_ssid(s);
     if (!ssid || !ssid[0])
         return 0;
-    for (int i = 0; i < g.count; i++)
-        if (g.ap[i].saved && strcmp(g.ap[i].ssid, ssid) == 0)
+    for (int i = 0; i < s->network.count; i++)
+        if (s->network.ap[i].saved && strcmp(s->network.ap[i].ssid, ssid) == 0)
             return 1;
     return 0;
 }
 
 /* Forget is destructive — it deletes the key, and the only way back is typing
  * it again — so it takes two presses inside a short window. */
-static char   g_forget_pending[NET_SSID_MAX];
-static double g_forget_deadline;
-
 int
-net_forget_pending(void)
+net_forget_pending(struct playos_shell *s)
 {
-    const char *ssid = net_ssid();
+    struct shell_network_state *n;
+    const char *ssid;
 
-    if (!ssid || !ssid[0] || g_forget_pending[0] == '\0')
+    if (!s)
         return 0;
-    if (now_s() > g_forget_deadline) {
-        g_forget_pending[0] = '\0';
+    n = &s->network;
+    ssid = net_ssid(s);
+    if (!ssid || !ssid[0] || n->forget_pending[0] == '\0')
+        return 0;
+    if (now_s() > n->forget_deadline) {
+        n->forget_pending[0] = '\0';
         return 0;
     }
-    return strcmp(g_forget_pending, ssid) == 0;
+    return strcmp(n->forget_pending, ssid) == 0;
 }
 
 void
-net_forget(const char *ssid)
+net_forget(struct playos_shell *s, const char *ssid)
 {
-    if (!ssid || !ssid[0])
-        return;
+    struct shell_network_state *n;
 
-    if (!net_forget_pending()) {
-        snprintf(g_forget_pending, sizeof(g_forget_pending), "%s", ssid);
+    if (!s || !ssid || !ssid[0])
+        return;
+    n = &s->network;
+
+    if (!net_forget_pending(s)) {
+        snprintf(n->forget_pending, sizeof(n->forget_pending), "%s", ssid);
         /* 10 s rather than 5: the label change is the only feedback, and a
          * lapse silently re-arms instead of forgetting (S48, on device). */
-        g_forget_deadline = now_s() + 10.0;
-        g.message_error = 0;
-        snprintf(g.message, sizeof(g.message),
+        n->forget_deadline = now_s() + 10.0;
+        n->message_error = 0;
+        snprintf(n->message, sizeof(n->message),
                  "Press A again to forget %.32s", ssid);
         PLAYOS_LOG_I("shell", "net: forget armed for '%.40s'", ssid);
         return;
     }
-    g_forget_pending[0] = '\0';
+    n->forget_pending[0] = '\0';
 
 #ifdef PLAYOS_TRUSTED_IPC
     {
@@ -945,213 +553,235 @@ net_forget(const char *ssid)
 
         if (playos_trusted_forget_network(-1, ssid, buf, sizeof(buf)) == 0 &&
             !strstr(buf, "ForgetNetworkError")) {
-            g.message_error = 0;
-            snprintf(g.message, sizeof(g.message), "Forgot %.40s", ssid);
+            n->message_error = 0;
+            snprintf(n->message, sizeof(n->message), "Forgot %.40s", ssid);
             PLAYOS_LOG_I("shell", "net: forgot '%.40s'", ssid);
             /* Drop the marker immediately: the row (and its action) disappears
              * without waiting for the next scan, which otherwise let a second
              * press fire the same forget again. */
-            for (int i = 0; i < g.count; i++)
-                if (strcmp(g.ap[i].ssid, ssid) == 0)
-                    g.ap[i].saved = 0;
-            scan_start();
+            for (int i = 0; i < n->count; i++)
+                if (strcmp(n->ap[i].ssid, ssid) == 0)
+                    n->ap[i].saved = 0;
+            scan_start(n);
         } else {
-            g.message_error = 1;
-            snprintf(g.message, sizeof(g.message), "Could not forget %.40s",
+            n->message_error = 1;
+            snprintf(n->message, sizeof(n->message), "Could not forget %.40s",
                      ssid);
         }
     }
 #else
-    g.message_error = 1;
-    snprintf(g.message, sizeof(g.message), "Trusted IPC not available");
+    n->message_error = 1;
+    snprintf(n->message, sizeof(n->message), "Trusted IPC not available");
 #endif
 }
 
 void
-net_ap_get(int i, struct net_ap_view *out)
+net_ap_get(struct playos_shell *s, int i, struct net_ap_view *out)
 {
-    if (!out || i < 0 || i >= g.count) {
-        if (out)
-            memset(out, 0, sizeof(*out));
+    if (!out)
+        return;
+    if (!s || i < 0 || i >= s->network.count) {
+        memset(out, 0, sizeof(*out));
         return;
     }
 
-    snprintf(out->ssid, sizeof(out->ssid), "%s", g.ap[i].ssid);
-    snprintf(out->security, sizeof(out->security), "%s", g.ap[i].security);
-    out->dbm = g.ap[i].dbm;
-    out->saved = g.ap[i].saved;
+    snprintf(out->ssid, sizeof(out->ssid), "%s", s->network.ap[i].ssid);
+    snprintf(out->security, sizeof(out->security), "%s",
+             s->network.ap[i].security);
+    out->dbm = s->network.ap[i].dbm;
+    out->saved = s->network.ap[i].saved;
 }
 
 int
-net_cursor(void)
+net_scanning(struct playos_shell *s)
 {
-    return g.cursor;
-}
-
-void
-net_cursor_set(int i)
-{
-    if (i >= 0 && i < g.count)
-        g.cursor = i;
+    return s ? s->network.scanning : 0;
 }
 
 int
-net_scanning(void)
+net_have_scanned(struct playos_shell *s)
 {
-    return g.scanning;
-}
-
-int
-net_have_scanned(void)
-{
-    return g.have_scanned;
+    return s ? s->network.have_scanned : 0;
 }
 
 const char *
-net_state(void)
+net_state(struct playos_shell *s)
 {
+    const struct shell_network_state *n;
+
+    if (!s)
+        return "";
+    n = &s->network;
     /* A failed attempt outlives the transient "disconnected" the wpa state
      * machine reports between retries, so the column stops saying connecting. */
-    if (g.attempt_failed && !g.attempt_active)
+    if (n->attempt_failed && !n->attempt_active)
         return "failed";
-    return g.state;
+    return n->state;
 }
 
 const char *
-net_ssid(void)
+net_ssid(struct playos_shell *s)
 {
-    return g.ssid;
+    return s ? s->network.ssid : "";
 }
 
 const char *
-net_ip(void)
+net_ip(struct playos_shell *s)
 {
-    return g.ip;
+    return s ? s->network.ip : "";
 }
 
 const char *
-net_lan_ip(void)
+net_lan_ip(struct playos_shell *s)
 {
-    return g.lan_ip;
+    return s ? s->network.lan_ip : "";
 }
 
 const char *
-net_message(void)
+net_message(struct playos_shell *s)
 {
-    return g.message;
+    return s ? s->network.message : "";
 }
 
 int
-net_kb_open(void)
+net_kb_open(struct playos_shell *s)
 {
-    return g.kb_open;
+    return s ? s->network.kb_open : 0;
 }
 
 const char *
-net_pass_masked(void)
+net_pass_masked(struct playos_shell *s)
 {
     static char masked[NET_PASS_MAX + 2];
+    const struct shell_network_state *n;
 
-    for (int i = 0; i < g.pass_len && i < NET_PASS_MAX; i++)
+    if (!s)
+        return "";
+    n = &s->network;
+    for (int i = 0; i < n->pass_len && i < NET_PASS_MAX; i++)
         masked[i] = '*';
 
-    if (g.pass_len == 0) {
+    if (n->pass_len == 0) {
         masked[0] = '-';
         masked[1] = '\0';
     } else {
-        masked[g.pass_len]     = '_';
-        masked[g.pass_len + 1] = '\0';
+        masked[n->pass_len]     = '_';
+        masked[n->pass_len + 1] = '\0';
     }
     return masked;
 }
 
 void
-net_tick(void)
+net_tick(struct playos_shell *s)
 {
-    scan_poll();
+    struct shell_network_state *n;
 
-    if (now_s() >= g.next_status)
-        status_poll();
+    if (!s)
+        return;
+    n = &s->network;
+    scan_poll(n);
 
-    if (!g.scanning && now_s() >= g.next_scan)
-        scan_start();
+    if (now_s() >= n->next_status)
+        status_poll(n);
 
-    message_sync();
+    if (!n->scanning && now_s() >= n->next_scan)
+        scan_start(n);
+
+    message_sync(n);
 }
 
 /* Link-only refresh for the status-bar Wi-Fi chip (S33). It must never start
  * a scan: on HOME that would keep the radio busy. */
 void
-net_link_tick(void)
+net_link_tick(struct playos_shell *s)
 {
-    static double next;
-    double now = now_s();
+    struct shell_network_state *n;
+    double now;
 
-    if (now < next)
+    if (!s)
         return;
-    next = now + 5.0;
-    status_poll();
-    message_sync();
+    n = &s->network;
+    now = now_s();
+
+    if (now < n->link_next)
+        return;
+    n->link_next = now + 5.0;
+    status_poll(n);
+    message_sync(n);
 }
 
 void
-net_select(int idx)
+net_select(struct playos_shell *s, int idx)
 {
-    if (idx < 0 || idx >= g.count)
-        return;
+    struct shell_network_state *n;
+    const struct shell_net_ap *ap;
 
-    const net_ap *ap = &g.ap[idx];
+    if (!s || idx < 0 || idx >= s->network.count)
+        return;
+    n = &s->network;
+    ap = &n->ap[idx];
+    n->cursor = idx;
 
     /* S48: a saved network reconnects with the stored key — the daemon
      * substitutes it, so no passphrase prompt. */
     if (ap->saved || strcmp(ap->security, "open") == 0)
-        connect_to(ap, "");
+        connect_to(n, ap, "");
     else
-        pass_request(ap);
+        pass_request(n, ap);
 }
 
 void
-net_rescan(void)
+net_rescan(struct playos_shell *s)
 {
-    if (!g.scanning) {
-        snprintf(g.message, sizeof(g.message), "Scanning...");
-        scan_start();
+    struct shell_network_state *n;
+
+    if (!s)
+        return;
+    n = &s->network;
+    if (!n->scanning) {
+        snprintf(n->message, sizeof(n->message), "Scanning...");
+        scan_start(n);
     }
 }
 
 void
-net_disconnect(void)
+net_disconnect(struct playos_shell *s)
 {
-    disconnect_radio();
+    if (s)
+        disconnect_radio(&s->network);
 }
 
 void
-net_pass_poll(void)
+net_pass_poll(struct playos_shell *s)
 {
-    if (!g.osk_req)
-        return;
-
+    struct shell_network_state *n;
     PlayOSTextEvent ev;
+
+    if (!s)
+        return;
+    n = &s->network;
+    if (!n->osk_req)
+        return;
 
     while (playos_input_poll_text(&ev)) {
         if (ev.type == PLAYOS_TEXT_EVENT_CHANGED) {
-            snprintf(g.pass, sizeof(g.pass), "%.*s",
-                     (int)sizeof(g.pass) - 1, ev.text);
-            g.pass_len = (int)strlen(g.pass);
+            snprintf(n->pass, sizeof(n->pass), "%.*s",
+                     (int)sizeof(n->pass) - 1, ev.text);
+            n->pass_len = (int)strlen(n->pass);
         } else if (ev.type == PLAYOS_TEXT_EVENT_COMMITTED) {
-            snprintf(g.pass, sizeof(g.pass), "%.*s",
-                     (int)sizeof(g.pass) - 1, ev.text);
-            g.pass_len = (int)strlen(g.pass);
-            g.osk_req  = 0;
-            g.kb_open  = 0;
-            if (g.pass_len > 0 && g.count > 0)
-                connect_to(&g.ap[g.cursor], g.pass);
+            snprintf(n->pass, sizeof(n->pass), "%.*s",
+                     (int)sizeof(n->pass) - 1, ev.text);
+            n->pass_len = (int)strlen(n->pass);
+            n->osk_req  = 0;
+            n->kb_open  = 0;
+            if (n->pass_len > 0 && n->pass_ap.ssid[0])
+                connect_to(n, &n->pass_ap, n->pass);
             else
-                snprintf(g.message, sizeof(g.message), "Empty passphrase");
+                snprintf(n->message, sizeof(n->message), "Empty passphrase");
         } else {
-            g.osk_req = 0;
-            g.kb_open = 0;
-            snprintf(g.message, sizeof(g.message), "Cancelled");
+            n->osk_req = 0;
+            n->kb_open = 0;
+            snprintf(n->message, sizeof(n->message), "Cancelled");
         }
     }
 }

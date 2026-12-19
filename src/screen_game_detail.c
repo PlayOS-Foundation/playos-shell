@@ -8,9 +8,9 @@
  */
 
 #include "shell.h"
-#include "media_bar.h"
-#include "media_bar_theme.h"
-#include "ui_tokens.h"
+#include "shell_background.h"
+#include "shell_theme.h"
+#include "shell_tokens.h"
 #include "ui_chrome.h"
 #include "layout_math.h"
 #include "playos/playos_logging.h"
@@ -108,7 +108,7 @@ screen_game_detail_update(struct playos_shell *s)
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH))
         library_favorite_toggle(s, s->selected_game_index);
 
-    /* B: back to the Media Bar Games column. If a game is running, tell init
+    /* B: back to Home. If a game is running, tell init
      * to terminate it first — otherwise the game keeps running and its
      * foregrounded surface stays on top of the shell. */
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
@@ -119,8 +119,7 @@ screen_game_detail_update(struct playos_shell *s)
             s->game_running = false;
         }
 #endif
-        s->current_screen = SCREEN_HOME;
-        screen_home_enter(s);
+        shell_switch_screen(s, SCREEN_HOME);
         return;
     }
 }
@@ -198,7 +197,7 @@ screen_game_detail_draw(struct playos_shell *s)
 {
     int w = s->output_width;
     int h = s->output_height;
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     int idx = s->selected_game_index;
     const char *name = s->game_names[idx];
     const char *version = s->game_versions[idx];
@@ -212,9 +211,9 @@ screen_game_detail_draw(struct playos_shell *s)
     if (fw <= 0.0f || fh <= 0.0f)
         return;
 
-    media_bar_accent_rgb(MEDIA_BAR_GAMES, &ar, &ag, &ab);
+    shell_accent_rgb(SHELL_THEME_SLOT_GAMES, &ar, &ag, &ab);
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
-    media_bar_background_draw(s);
+    shell_background_draw(s);
 
     layout_safe_area(fw, fh, s->status_bar_mode, &safe);
 
@@ -232,7 +231,9 @@ screen_game_detail_draw(struct playos_shell *s)
     float iy = hero_y + (hero_h - icon) * 0.5f;
     if (!screen_library_draw_icon(s, idx, ix, iy, icon, 1.0f)) {
         render_draw_rect_rounded(ix, iy, icon, icon, radius * 0.6f,
-                                 ar * 0.20f, ag * 0.24f, ab * 0.34f, 0.95f);
+                                 ui_lerpf(t->bg_r, ar, 0.35f),
+                                 ui_lerpf(t->bg_g, ag, 0.35f),
+                                 ui_lerpf(t->bg_b, ab, 0.35f), 0.95f);
         render_draw_text("?", ix + icon * 0.38f, iy + icon * 0.30f,
                          icon / 62.0f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
     }

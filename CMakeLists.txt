@@ -140,27 +140,37 @@ set(SHELL_SOURCES
     src/input.c
     src/gamepad_db.c
     src/screen_home.c
-    src/media_bar.c
-    src/media_bar_background.c
+    src/home_model.c
+    src/json_util.c
+    src/shell_screen_state.c
+    src/library_model.c
+    src/library_placeholder.c
+    src/cover_registry.c
+    src/screen_library_view.c
+    src/shell_background.c
     src/library_view.c
     src/ui_metrics.c
     src/settings.c
     src/gallery_scan.c
     src/screen_gallery.c
-    src/media_bar_theme.c
+    src/shell_theme.c
     src/screen_library.c
     src/screen_game_detail.c
     src/screen_settings.c
     src/screen_system.c
+    src/screen_system_view.c
     src/update_flow.c
     src/screen_about.c
     src/screen_time.c
     src/timezone.c
     src/screen_network.c
+    src/screen_network_view.c
     src/screen_recovery.c
     src/screen_installer.c
     src/screen_users.c
     src/render_util.c
+    src/xmb_layout.c
+    src/xmb_ui.c
     src/layout_math.c
     src/hud_model.c
     src/shell_hud.c
@@ -246,10 +256,11 @@ if(BUILD_TESTS)
     add_executable(test_theme
         tests/test_theme.c
         src/ui_metrics.c
+        src/json_util.c
     src/settings.c
     src/gallery_scan.c
     src/screen_gallery.c
-        src/media_bar_theme.c)
+        src/shell_theme.c)
     target_include_directories(test_theme PRIVATE
         src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src)
@@ -272,9 +283,10 @@ if(BUILD_TESTS)
         tests/test_settings.c
         src/settings.c
         src/timezone.c
+        src/json_util.c
     src/gallery_scan.c
     src/screen_gallery.c
-        src/media_bar_theme.c)
+        src/shell_theme.c)
     target_include_directories(test_settings PRIVATE
         src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src)
@@ -314,6 +326,44 @@ if(BUILD_TESTS)
     target_link_libraries(test_layout_math PRIVATE m)
     add_test(NAME layout_math COMMAND test_layout_math)
 
+    add_executable(test_xmb_layout
+        tests/test_xmb_layout.c
+        src/xmb_layout.c)
+    target_include_directories(test_xmb_layout PRIVATE src)
+    target_compile_options(test_xmb_layout PRIVATE -Wall -Wextra)
+    target_link_libraries(test_xmb_layout PRIVATE m)
+    add_test(NAME xmb_layout COMMAND test_xmb_layout)
+
+    add_executable(test_library_model
+        tests/test_library_model.c
+        src/library_model.c
+        src/library_placeholder.c)
+    target_include_directories(test_library_model PRIVATE src)
+    target_compile_options(test_library_model PRIVATE -Wall -Wextra)
+    add_test(NAME library_model COMMAND test_library_model)
+
+    add_executable(test_json_util
+        tests/test_json_util.c
+        src/json_util.c)
+    target_include_directories(test_json_util PRIVATE src)
+    target_compile_options(test_json_util PRIVATE -Wall -Wextra)
+    add_test(NAME json_util COMMAND test_json_util)
+
+    add_executable(test_shell_state
+        tests/test_shell_state.c
+        src/shell_screen_state.c)
+    target_include_directories(test_shell_state PRIVATE
+        src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR})
+    target_compile_options(test_shell_state PRIVATE -Wall -Wextra)
+    add_test(NAME shell_state COMMAND test_shell_state)
+
+    add_executable(test_home_model
+        tests/test_home_model.c
+        src/home_model.c)
+    target_include_directories(test_home_model PRIVATE src)
+    target_compile_options(test_home_model PRIVATE -Wall -Wextra)
+    add_test(NAME home_model COMMAND test_home_model)
+
     add_executable(test_hud_model
         tests/test_hud_model.c
         src/hud_model.c)
@@ -325,7 +375,7 @@ if(BUILD_TESTS)
     add_executable(test_icons
         tests/test_icons.c
         src/icon_registry.c
-        src/media_bar_theme.c)
+        src/shell_theme.c)
     target_include_directories(test_icons PRIVATE src)
     target_compile_definitions(test_icons PRIVATE
         PLAYOS_ICON_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/icons")
@@ -344,8 +394,8 @@ if(BUILD_TESTS)
     # Tests must actually assert: the Release flags carry -DNDEBUG, which turns
     # every assert() into a no-op and made the whole suite vacuous (S49).
     foreach(t test_library_view test_theme test_timezone test_settings test_gallery
-              test_update_flow test_shader_compat test_layout_math test_hud_model
-              test_icons test_perf_stats)
+              test_update_flow test_shader_compat test_layout_math test_xmb_layout
+              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_perf_stats)
         target_compile_options(${t} PRIVATE -UNDEBUG)
     endforeach()
 endif()

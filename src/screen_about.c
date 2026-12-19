@@ -9,9 +9,9 @@
  */
 
 #include "shell.h"
-#include "media_bar.h"
-#include "media_bar_theme.h"
-#include "ui_tokens.h"
+#include "shell_background.h"
+#include "shell_theme.h"
+#include "shell_tokens.h"
 #include "ui_chrome.h"
 #include "layout_math.h"
 
@@ -21,17 +21,6 @@
 #include <string.h>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
-
-static struct {
-    char version[64];
-    char spec[32];
-    char shell[32];
-    char model[96];
-    char os[96];
-    char kernel[96];
-    unsigned long long free_mb;
-    unsigned long long total_mb;
-} g;
 
 static void
 build_info_read_key(const char *path, const char *key,
@@ -55,46 +44,46 @@ build_info_read_key(const char *path, const char *key,
 }
 
 static void
-about_collect(void)
+about_collect(struct shell_about_state *st)
 {
-    memset(&g, 0, sizeof(g));
+    memset(st, 0, sizeof(*st));
 
-    snprintf(g.version, sizeof(g.version), "unknown");
-    snprintf(g.spec, sizeof(g.spec), "unknown");
-    snprintf(g.shell, sizeof(g.shell), "unknown");
-    snprintf(g.model, sizeof(g.model), "%s", playos_system_device_model());
-    snprintf(g.os, sizeof(g.os), "%s", playos_system_os_version());
-    snprintf(g.kernel, sizeof(g.kernel), "unknown");
+    snprintf(st->version, sizeof(st->version), "unknown");
+    snprintf(st->spec, sizeof(st->spec), "unknown");
+    snprintf(st->shell, sizeof(st->shell), "unknown");
+    snprintf(st->model, sizeof(st->model), "%s", playos_system_device_model());
+    snprintf(st->os, sizeof(st->os), "%s", playos_system_os_version());
+    snprintf(st->kernel, sizeof(st->kernel), "unknown");
 
-    if (!g.model[0])
-        snprintf(g.model, sizeof(g.model), "unknown");
-    if (!g.os[0])
-        snprintf(g.os, sizeof(g.os), "unknown");
+    if (!st->model[0])
+        snprintf(st->model, sizeof(st->model), "unknown");
+    if (!st->os[0])
+        snprintf(st->os, sizeof(st->os), "unknown");
 
     build_info_read_key("/etc/playos/build-info", "PLAYOS_VERSION",
-                        g.version, sizeof(g.version));
+                        st->version, sizeof(st->version));
     build_info_read_key("/etc/playos/build-info", "PLAYOS_SPEC_COMMIT",
-                        g.spec, sizeof(g.spec));
+                        st->spec, sizeof(st->spec));
     build_info_read_key("/etc/playos/build-info", "PLAYOS_SHELL_COMMIT",
-                        g.shell, sizeof(g.shell));
+                        st->shell, sizeof(st->shell));
 
     struct utsname uts;
     if (uname(&uts) == 0)
-        snprintf(g.kernel, sizeof(g.kernel), "%s %s", uts.release, uts.machine);
+        snprintf(st->kernel, sizeof(st->kernel), "%s %s", uts.release, uts.machine);
 
     struct statvfs vfs;
     if (statvfs("/data", &vfs) == 0) {
         unsigned long long b = vfs.f_frsize ? vfs.f_frsize : vfs.f_bsize;
-        g.free_mb = (unsigned long long)vfs.f_bavail * b / (1024ULL * 1024ULL);
-        g.total_mb = (unsigned long long)vfs.f_blocks * b / (1024ULL * 1024ULL);
+        st->free_mb = (unsigned long long)vfs.f_bavail * b / (1024ULL * 1024ULL);
+        st->total_mb = (unsigned long long)vfs.f_blocks * b / (1024ULL * 1024ULL);
     }
 }
 
 void
 screen_about_enter(struct playos_shell *s)
 {
-    (void)s;
-    about_collect();
+    shell_about_state_reset(&s->about);
+    about_collect(&s->about);
 }
 
 void
@@ -112,7 +101,7 @@ static void
 about_row(struct playos_shell *s, const char *label, const char *value,
           float x, float value_x, float y, float scale, float max_w)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     render_draw_text_clipped(label, x, y, scale, value_x - x - 16.0f,
                              t->dim_r, t->dim_g, t->dim_b, 0.95f);
     render_draw_text_clipped(value, value_x, y, scale, max_w,
@@ -122,7 +111,8 @@ about_row(struct playos_shell *s, const char *label, const char *value,
 void
 screen_about_draw(struct playos_shell *s)
 {
-    const struct media_bar_theme *t = media_bar_theme_get();
+    struct shell_about_state *st = &s->about;
+    const struct shell_theme *t = shell_theme_get();
     int w = s->output_width;
     int h = s->output_height;
     float fw = (float)w;
@@ -136,7 +126,7 @@ screen_about_draw(struct playos_shell *s)
         return;
 
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
-    media_bar_background_draw(s);
+    shell_background_draw(s);
     ui_header_draw(s, "About", "Build and device information");
 
     layout_safe_area(fw, fh, s->status_bar_mode, &safe);
@@ -152,20 +142,20 @@ screen_about_draw(struct playos_shell *s)
     row_y = panel_y + fh * 0.07f;
     step = fh * 0.066f;
 
-    about_row(s, "Version", g.version, row_x, value_x, row_y, scale, max_w);
-    about_row(s, "Spec commit", g.spec, row_x, value_x, row_y + step,
+    about_row(s, "Version", st->version, row_x, value_x, row_y, scale, max_w);
+    about_row(s, "Spec commit", st->spec, row_x, value_x, row_y + step,
               scale, max_w);
-    about_row(s, "Shell commit", g.shell, row_x, value_x, row_y + step * 2.0f,
+    about_row(s, "Shell commit", st->shell, row_x, value_x, row_y + step * 2.0f,
               scale, max_w);
-    about_row(s, "Device", g.model, row_x, value_x, row_y + step * 3.0f,
+    about_row(s, "Device", st->model, row_x, value_x, row_y + step * 3.0f,
               scale, max_w);
-    about_row(s, "OS", g.os, row_x, value_x, row_y + step * 4.0f, scale, max_w);
-    about_row(s, "Kernel", g.kernel, row_x, value_x, row_y + step * 5.0f,
+    about_row(s, "OS", st->os, row_x, value_x, row_y + step * 4.0f, scale, max_w);
+    about_row(s, "Kernel", st->kernel, row_x, value_x, row_y + step * 5.0f,
               scale, max_w);
 
-    if (g.total_mb > 0)
+    if (st->total_mb > 0)
         snprintf(storage, sizeof(storage), "%llu MB free of %llu MB",
-                 g.free_mb, g.total_mb);
+                 st->free_mb, st->total_mb);
     else
         snprintf(storage, sizeof(storage), "unknown");
     about_row(s, "Data storage", storage, row_x, value_x, row_y + step * 6.0f,

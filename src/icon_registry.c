@@ -75,12 +75,12 @@ icon_registry_fallback(int id)
 }
 
 int
-icon_registry_category_for_icon(int media_bar_category)
+icon_registry_category_for_icon(int slot)
 {
-    if (media_bar_category < 0 || media_bar_category > 4)
+    if (slot < 0 || slot > 4)
         return -1;
     for (int i = 0; i < SHELL_ICON_COUNT; i++)
-        if (k_icons[i].category == media_bar_category)
+        if (k_icons[i].category == slot)
             return k_icons[i].id;
     return -1;
 }

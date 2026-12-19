@@ -8,14 +8,13 @@
  */
 
 #include "shell.h"
-#include "media_bar_theme.h"
+#include "shell_theme.h"
 #include "hud_model.h"
 #include "shell_hud.h"
 #include "shell_icons.h"
 #include "icon_registry.h"
-#include "ui_tokens.h"
+#include "shell_tokens.h"
 #include "layout_math.h"
-#include "login_design.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -29,7 +28,7 @@ hud_scale(struct playos_shell *s)
 
 static float
 battery_glyph_draw(float x, float y, float scale, int pct, int charging,
-                   const struct media_bar_theme *t)
+                   const struct shell_theme *t)
 {
     float bw = scale * 9.0f;
     float bh = scale * 4.6f;
@@ -105,7 +104,7 @@ shell_hud_draw(struct playos_shell *s)
     if (!s || s->status_bar_mode == SHELL_STATUS_BAR_OFF)
         return;
 
-    const struct media_bar_theme *t = media_bar_theme_get();
+    const struct shell_theme *t = shell_theme_get();
     int w = s->output_width;
     int h = s->output_height;
     if (w <= 0 || h <= 0)
@@ -124,8 +123,8 @@ shell_hud_draw(struct playos_shell *s)
     in.power_state = (int)s->power_info.power_state;
     in.thermal_state = (int)s->power_info.thermal_state;
     in.active_profile = (int)s->power_info.active_profile;
-    in.net_state = net_state();
-    in.net_ssid = net_ssid();
+    in.net_state = net_state(s);
+    in.net_ssid = net_ssid(s);
     in.clock_valid = have_clock != 0;
     in.clock_text = time_text;
     in.date_text = date_text;
@@ -289,7 +288,7 @@ shell_hud_draw(struct playos_shell *s)
         }
         case HUD_SLOT_NETWORK: {
             float isz = font_px * 1.10f;
-            media_bar_category_icon(MEDIA_BAR_NETWORK, rx,
+            shell_icons_draw_category_icon(SHELL_THEME_SLOT_NETWORK, rx,
                                     text_y + (font_px - isz) * 0.5f,
                                     isz, 0.92f);
             if (!net_text_hidden) {
@@ -420,10 +419,10 @@ login_battery_icon(float x, float y, float icon_size, int pct)
 
     render_draw_rect_rounded_lines(x, by, bw, bh, bh * 0.20f,
                                    icon_size * 0.075f,
-                                   LD_ON_SURF_R, LD_ON_SURF_G, LD_ON_SURF_B,
+                                   XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
                                    0.92f);
     render_draw_rect(x + bw, by + bh * 0.25f, icon_size * 0.09f,
-                     bh * 0.50f, LD_ON_SURF_R, LD_ON_SURF_G, LD_ON_SURF_B,
+                     bh * 0.50f, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
                      0.92f);
     if (pct > 0) {
         float p = pct > 100 ? 100.0f : (float)pct;
@@ -433,8 +432,8 @@ login_battery_icon(float x, float y, float icon_size, int pct)
             render_draw_rect_rounded(x + inset, by + inset,
                                      fw, bh - inset * 2.0f,
                                      bh * 0.10f,
-                                     LD_ON_SURF_R, LD_ON_SURF_G,
-                                     LD_ON_SURF_B, 0.88f);
+                                     XMB_ON_SURF_R, XMB_ON_SURF_G,
+                                     XMB_ON_SURF_B, 0.88f);
     }
 }
 
@@ -444,7 +443,7 @@ shell_hud_draw_brand(struct playos_shell *s, float bx, float y, float u)
     float pad_x = 16.0f * u;
     float icon_sz = 22.0f * u;
     float pill_h = 38.0f * u;
-    float bscale = ld_font_scale(14.0f, u);
+    float bscale = xmb_font_scale(14.0f, u);
     float bpx = (float)render_font_size(bscale);
     float tracking = 1.4f * u;
     float tw = login_tracked_width("PLAYOS", bscale, tracking);
@@ -452,22 +451,22 @@ shell_hud_draw_brand(struct playos_shell *s, float bx, float y, float u)
 
     (void)s;
     render_draw_rect_rounded(bx, y, bw, pill_h, pill_h * 0.5f,
-                             LD_GLASS_PILL_R, LD_GLASS_PILL_G,
-                             LD_GLASS_PILL_B, 0.60f);
+                             XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
+                             XMB_GLASS_PILL_B, 0.60f);
     render_draw_rect_rounded_lines(bx, y, bw, pill_h, pill_h * 0.5f,
                                    1.0f * u,
-                                   LD_OUTLINE_VAR_R, LD_OUTLINE_VAR_G,
-                                   LD_OUTLINE_VAR_B, 0.60f);
+                                   XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
+                                   XMB_OUTLINE_VAR_B, 0.60f);
     shell_icons_draw_icon(NULL, SHELL_ICON_GAMES,
                           bx + pad_x,
                           y + (pill_h - icon_sz) * 0.5f, icon_sz,
-                          LD_PRIMARY_R, LD_PRIMARY_G, LD_PRIMARY_B,
+                          XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
                           0.96f);
     login_draw_tracked("PLAYOS",
                        bx + pad_x + icon_sz + 8.0f * u,
                        y + (pill_h - bpx) * 0.5f,
                        bscale, tracking,
-                       LD_ON_SURF_R, LD_ON_SURF_G, LD_ON_SURF_B, 0.96f);
+                       XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 0.96f);
     return bw;
 }
 
@@ -483,7 +482,7 @@ shell_hud_draw_telemetry(struct playos_shell *s, float right_x, float y,
     };
     enum { LI_TEXT, LI_DOT, LI_WIFI, LI_BATT };
     float icon_sz = 22.0f * u;
-    float tscale = ld_font_scale(16.0f, u);
+    float tscale = xmb_font_scale(16.0f, u);
     float font_px = (float)render_font_size(tscale);
     float gap = 16.0f * u;
     float pad_x = 16.0f * u;
@@ -573,17 +572,17 @@ shell_hud_draw_telemetry(struct playos_shell *s, float right_x, float y,
     pill_w = content_w + pad_x * 2.0f;
     x = right_x - pill_w;
     render_draw_rect_rounded(x, y, pill_w, pill_h, pill_h * 0.5f,
-                             LD_GLASS_PILL_R, LD_GLASS_PILL_G,
-                             LD_GLASS_PILL_B, 0.70f);
+                             XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
+                             XMB_GLASS_PILL_B, 0.70f);
     render_draw_rect_rounded_lines(x, y, pill_w, pill_h, pill_h * 0.5f,
                                    1.0f * u,
-                                   LD_OUTLINE_VAR_R, LD_OUTLINE_VAR_G,
-                                   LD_OUTLINE_VAR_B, 0.80f);
+                                   XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
+                                   XMB_OUTLINE_VAR_B, 0.80f);
 
     {
         float content_y = y + (pill_h - font_px) * 0.5f;
         float sx = x + pad_x;
-        const char *ns = net_state();
+        const char *ns = net_state(s);
         int net_connected = ns && strcmp(ns, "connected") == 0;
 
         for (int i = 0; i < n; i++) {
@@ -592,29 +591,29 @@ shell_hud_draw_telemetry(struct playos_shell *s, float right_x, float y,
             if (items[i].kind == LI_DOT) {
                 render_draw_circle(sx + 2.0f * u, y + pill_h * 0.5f,
                                    2.0f * u,
-                                   LD_OUTLINE_R, LD_OUTLINE_G,
-                                   LD_OUTLINE_B, 1.0f);
+                                   XMB_OUTLINE_R, XMB_OUTLINE_G,
+                                   XMB_OUTLINE_B, 1.0f);
             } else if (items[i].kind == LI_WIFI) {
                 shell_icons_draw_icon(NULL, SHELL_ICON_NETWORK, sx,
                                       y + (pill_h - icon_sz) * 0.5f,
                                       icon_sz,
-                                      LD_ON_SURF_R, LD_ON_SURF_G,
-                                      LD_ON_SURF_B,
+                                      XMB_ON_SURF_R, XMB_ON_SURF_G,
+                                      XMB_ON_SURF_B,
                                       net_connected ? 0.96f : 0.45f);
             } else if (items[i].kind == LI_BATT) {
                 float tw = render_text_width_face(RENDER_FONT_MONO,
                                                   items[i].text, tscale);
                 render_draw_text_face(RENDER_FONT_MONO, items[i].text, sx,
                                       content_y, tscale,
-                                      LD_ON_SURF_R, LD_ON_SURF_G,
-                                      LD_ON_SURF_B, 0.96f);
+                                      XMB_ON_SURF_R, XMB_ON_SURF_G,
+                                      XMB_ON_SURF_B, 0.96f);
                 login_battery_icon(sx + tw + 4.0f * u,
                                    y + (pill_h - icon_sz) * 0.5f,
                                    icon_sz, pct);
             } else {
-                float r = items[i].primary ? LD_PRIMARY_R : LD_ON_SURF_R;
-                float g_c = items[i].primary ? LD_PRIMARY_G : LD_ON_SURF_G;
-                float b_c = items[i].primary ? LD_PRIMARY_B : LD_ON_SURF_B;
+                float r = items[i].primary ? XMB_PRIMARY_R : XMB_ON_SURF_R;
+                float g_c = items[i].primary ? XMB_PRIMARY_G : XMB_ON_SURF_G;
+                float b_c = items[i].primary ? XMB_PRIMARY_B : XMB_ON_SURF_B;
                 render_draw_text_face(RENDER_FONT_MONO, items[i].text, sx,
                                       content_y, tscale, r, g_c, b_c, 0.96f);
             }
