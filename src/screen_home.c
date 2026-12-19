@@ -354,12 +354,10 @@ home_draw_play_circle(struct playos_shell *s, float cx, float cy, float size,
     float t = size * 0.075f;
     float isz = size * 0.56f;
 
-    DrawRing((Vector2){ cx, cy }, rr - t * 0.5f, rr + t * 0.5f,
-             0.0f, 360.0f, 32,
-             (Color){ (unsigned char)(home_clampf(r, 0, 1) * 255.0f),
-                      (unsigned char)(home_clampf(g_out, 0, 1) * 255.0f),
-                      (unsigned char)(home_clampf(b, 0, 1) * 255.0f),
-                      (unsigned char)(home_clampf(a, 0, 1) * 255.0f) });
+    render_draw_ring(cx, cy, rr - t * 0.5f, rr + t * 0.5f,
+                     0.0f, 360.0f,
+                     home_clampf(r, 0, 1), home_clampf(g_out, 0, 1),
+                     home_clampf(b, 0, 1), home_clampf(a, 0, 1));
     shell_icons_draw_icon(s, SHELL_ICON_LAUNCH,
                           cx - isz * 0.5f + size * 0.02f,
                           cy - isz * 0.5f, isz, r, g_out, b, a);

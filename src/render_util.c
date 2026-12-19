@@ -12,6 +12,7 @@
 #include "shell.h"
 #include "ui_metrics.h"
 #include "raylib.h"
+#include "rlgl.h"
 #include "playos/playos_logging.h"
 
 #include <math.h>
@@ -86,10 +87,259 @@ render_draw_triangle(float x1, float y1, float x2, float y2,
                  color_from_rgba(r, g, b, a));
 }
 
+/* ── SDF-shaded primitives (Sprint 75) ─────────────────────────────────
+ * The fragment shader mirrors src/sdf_math.c. Quad coordinates are shell
+ * pixels (top-left origin); gl_FragCoord is converted with the viewport
+ * height. Every draw uses one flushed quad because SetShaderValue() does
+ * not flush Raylib's rlgl batch. */
+static Shader s_sdf_shader = { 0 };
+static bool   s_sdf_tried = false;
+static bool   s_sdf_ready = false;
+static int    s_sdf_loc_viewport_h = -1;
+static int    s_sdf_loc_center = -1;
+static int    s_sdf_loc_half = -1;
+static int    s_sdf_loc_radius = -1;
+static int    s_sdf_loc_inner = -1;
+static int    s_sdf_loc_outer = -1;
+static int    s_sdf_loc_thick = -1;
+static int    s_sdf_loc_arc_mid = -1;
+static int    s_sdf_loc_arc_half = -1;
+static int    s_sdf_loc_mode = -1;
+
+static const char *s_sdf_vs =
+    "#version 100\n"
+    "attribute vec3 vertexPosition;\n"
+    "attribute vec2 vertexTexCoord;\n"
+    "attribute vec4 vertexColor;\n"
+    "uniform mat4 mvp;\n"
+    "varying vec4 fragColor;\n"
+    "void main() {\n"
+    "    fragColor = vertexColor;\n"
+    "    gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
+    "}\n";
+
+static const char *s_sdf_fs =
+    "#version 100\n"
+    "precision highp float;\n"
+    "varying vec4 fragColor;\n"
+    "uniform float uViewportH;\n"
+    "uniform vec2 uCenter;\n"
+    "uniform vec2 uHalf;\n"
+    "uniform float uRadius;\n"
+    "uniform float uInner;\n"
+    "uniform float uOuter;\n"
+    "uniform float uThick;\n"
+    "uniform float uArcMid;\n"
+    "uniform float uArcHalf;\n"
+    "uniform float uMode;\n"
+    "float sd_round_box(vec2 p, vec2 b, float r) {\n"
+    "    vec2 q = abs(p) - b + vec2(r);\n"
+    "    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
+    "}\n"
+    "float coverage(float d) {\n"
+    "    return clamp(0.5 - d, 0.0, 1.0);\n"
+    "}\n"
+    "void main() {\n"
+    "    vec2 p = vec2(gl_FragCoord.x, uViewportH - gl_FragCoord.y) - uCenter;\n"
+    "    float d;\n"
+    "    if (uMode < 0.5) {\n"
+    "        d = sd_round_box(p, uHalf, uRadius);\n"
+    "    } else if (uMode < 1.5) {\n"
+    "        float di = sd_round_box(p, uHalf, uRadius);\n"
+    "        float dout = sd_round_box(p, uHalf + vec2(uThick), uRadius + uThick);\n"
+    "        d = max(dout, -di);\n"
+    "    } else {\n"
+    "        float len = length(p);\n"
+    "        if (uInner <= 0.0) d = len - uOuter;\n"
+    "        else d = max(len - uOuter, uInner - len);\n"
+    "        if (uArcHalf < 180.0 && len > 0.0) {\n"
+    "            float ang = atan(p.y, p.x) * 57.29577951308232;\n"
+    "            float delta = mod(ang - uArcMid + 180.0, 360.0) - 180.0;\n"
+    "            float angular = (abs(delta) - uArcHalf) * 0.017453292519943295 * len;\n"
+    "            d = max(d, angular);\n"
+    "        }\n"
+    "    }\n"
+    "    gl_FragColor = vec4(fragColor.rgb, fragColor.a * coverage(d));\n"
+    "}\n";
+
+static void
+sdf_shader_init(void)
+{
+    if (s_sdf_tried)
+        return;
+    s_sdf_tried = true;
+
+    s_sdf_shader = LoadShaderFromMemory(s_sdf_vs, s_sdf_fs);
+    if (!(s_sdf_shader.id > 0 &&
+          s_sdf_shader.id != rlGetShaderIdDefault())) {
+        PLAYOS_LOG_W("shell", "sdf shader unavailable — using raylib shape fallback");
+        s_sdf_shader.id = 0;
+        return;
+    }
+
+    s_sdf_loc_viewport_h = GetShaderLocation(s_sdf_shader, "uViewportH");
+    s_sdf_loc_center     = GetShaderLocation(s_sdf_shader, "uCenter");
+    s_sdf_loc_half       = GetShaderLocation(s_sdf_shader, "uHalf");
+    s_sdf_loc_radius     = GetShaderLocation(s_sdf_shader, "uRadius");
+    s_sdf_loc_inner      = GetShaderLocation(s_sdf_shader, "uInner");
+    s_sdf_loc_outer      = GetShaderLocation(s_sdf_shader, "uOuter");
+    s_sdf_loc_thick      = GetShaderLocation(s_sdf_shader, "uThick");
+    s_sdf_loc_arc_mid    = GetShaderLocation(s_sdf_shader, "uArcMid");
+    s_sdf_loc_arc_half   = GetShaderLocation(s_sdf_shader, "uArcHalf");
+    s_sdf_loc_mode       = GetShaderLocation(s_sdf_shader, "uMode");
+
+    if (s_sdf_loc_viewport_h < 0 || s_sdf_loc_center < 0 ||
+        s_sdf_loc_half < 0 || s_sdf_loc_radius < 0 ||
+        s_sdf_loc_inner < 0 || s_sdf_loc_outer < 0 ||
+        s_sdf_loc_thick < 0 || s_sdf_loc_arc_mid < 0 ||
+        s_sdf_loc_arc_half < 0 || s_sdf_loc_mode < 0) {
+        PLAYOS_LOG_W("shell", "sdf shader missing uniforms — using raylib shape fallback");
+        s_sdf_shader.id = 0;
+        return;
+    }
+    s_sdf_ready = true;
+}
+
+static bool
+sdf_begin(void)
+{
+    sdf_shader_init();
+    if (!s_sdf_ready)
+        return false;
+    BeginShaderMode(s_sdf_shader);
+    return true;
+}
+
+static void
+sdf_end(void)
+{
+    rlDrawRenderBatchActive();
+    EndShaderMode();
+}
+
+static void
+sdf_set_float(int loc, float v)
+{
+    SetShaderValue(s_sdf_shader, loc, &v, SHADER_UNIFORM_FLOAT);
+}
+
+static void
+sdf_set_vec2(int loc, float x, float y)
+{
+    float v[2] = { x, y };
+    SetShaderValue(s_sdf_shader, loc, v, SHADER_UNIFORM_VEC2);
+}
+
+static bool
+sdf_draw_box(float x, float y, float w, float h, float radius, float thick,
+             bool outline, float r, float g, float b, float a)
+{
+    float hx, hy, rr, pad, cx, cy;
+
+    if (w <= 0.0f || h <= 0.0f)
+        return true;
+    if (outline && thick <= 0.0f)
+        return true;
+    if (radius < 0.0f)
+        radius = 0.0f;
+    hx = w * 0.5f;
+    hy = h * 0.5f;
+    rr = radius > (hx < hy ? hx : hy) ? (hx < hy ? hx : hy) : radius;
+
+    if (!sdf_begin())
+        return false;
+    pad = (outline ? thick : 0.0f) + 2.0f;
+    cx = x + hx;
+    cy = y + hy;
+    sdf_set_float(s_sdf_loc_viewport_h, (float)GetScreenHeight());
+    sdf_set_vec2(s_sdf_loc_center, cx, cy);
+    sdf_set_vec2(s_sdf_loc_half, hx, hy);
+    sdf_set_float(s_sdf_loc_radius, rr);
+    sdf_set_float(s_sdf_loc_inner, 0.0f);
+    sdf_set_float(s_sdf_loc_outer, 0.0f);
+    sdf_set_float(s_sdf_loc_thick, outline ? thick : 0.0f);
+    sdf_set_float(s_sdf_loc_arc_mid, 0.0f);
+    sdf_set_float(s_sdf_loc_arc_half, 180.0f);
+    sdf_set_float(s_sdf_loc_mode, outline ? 1.0f : 0.0f);
+    DrawRectangleRec((Rectangle){ x - pad, y - pad, w + pad * 2.0f,
+                                  h + pad * 2.0f },
+                     color_from_rgba(r, g, b, a));
+    sdf_end();
+    return true;
+}
+
+static bool
+sdf_draw_radial(float cx, float cy, float inner, float outer,
+                float start_angle, float end_angle,
+                float r, float g, float b, float a)
+{
+    float span, mid, half_span, bounds;
+
+    if (start_angle == end_angle)
+        return true;
+    if (end_angle < start_angle) {
+        float tmp = start_angle;
+        start_angle = end_angle;
+        end_angle = tmp;
+    }
+    if (outer < inner) {
+        float tmp = outer;
+        outer = inner;
+        inner = tmp;
+    }
+    if (inner < 0.0f)
+        inner = 0.0f;
+    if (outer <= 0.0f)
+        return true;
+
+    span = end_angle - start_angle;
+    if (span >= 360.0f) {
+        mid = 0.0f;
+        half_span = 180.0f;
+    } else {
+        mid = (start_angle + end_angle) * 0.5f;
+        half_span = span * 0.5f;
+    }
+
+    if (!sdf_begin())
+        return false;
+    bounds = outer + 2.0f;
+    sdf_set_float(s_sdf_loc_viewport_h, (float)GetScreenHeight());
+    sdf_set_vec2(s_sdf_loc_center, cx, cy);
+    sdf_set_vec2(s_sdf_loc_half, 0.0f, 0.0f);
+    sdf_set_float(s_sdf_loc_radius, 0.0f);
+    sdf_set_float(s_sdf_loc_inner, inner);
+    sdf_set_float(s_sdf_loc_outer, outer);
+    sdf_set_float(s_sdf_loc_thick, 0.0f);
+    sdf_set_float(s_sdf_loc_arc_mid, mid);
+    sdf_set_float(s_sdf_loc_arc_half, half_span);
+    sdf_set_float(s_sdf_loc_mode, 2.0f);
+    DrawRectangleRec((Rectangle){ cx - bounds, cy - bounds,
+                                  bounds * 2.0f, bounds * 2.0f },
+                     color_from_rgba(r, g, b, a));
+    sdf_end();
+    return true;
+}
+
+static int
+sdf_fallback_segments(float radius)
+{
+    int seg = (int)(radius * 1.1f);
+    if (seg < 32)
+        seg = 32;
+    if (seg > 192)
+        seg = 192;
+    return seg;
+}
+
 void
 render_draw_circle(float cx, float cy, float radius,
                    float r, float g, float b, float a)
 {
+    if (radius <= 0.0f)
+        return;
+    if (sdf_draw_radial(cx, cy, 0.0f, radius, 0.0f, 360.0f, r, g, b, a))
+        return;
     DrawCircleV((Vector2){ cx, cy }, radius, color_from_rgba(r, g, b, a));
 }
 
@@ -97,7 +347,58 @@ void
 render_draw_circle_lines(float cx, float cy, float radius,
                          float r, float g, float b, float a)
 {
+    if (radius <= 0.0f)
+        return;
+    if (sdf_draw_radial(cx, cy, radius - 0.5f, radius + 0.5f,
+                        0.0f, 360.0f, r, g, b, a))
+        return;
     DrawCircleLinesV((Vector2){ cx, cy }, radius, color_from_rgba(r, g, b, a));
+}
+
+void
+render_draw_ring(float cx, float cy, float inner, float outer,
+                 float start_angle, float end_angle,
+                 float r, float g, float b, float a)
+{
+    if (sdf_draw_radial(cx, cy, inner, outer, start_angle, end_angle,
+                        r, g, b, a))
+        return;
+    if (start_angle == end_angle)
+        return;
+    if (end_angle < start_angle) {
+        float tmp = start_angle;
+        start_angle = end_angle;
+        end_angle = tmp;
+    }
+    if (outer < inner) {
+        float tmp = outer;
+        outer = inner;
+        inner = tmp;
+    }
+    DrawRing((Vector2){ cx, cy }, inner, outer, start_angle, end_angle,
+             sdf_fallback_segments(outer), color_from_rgba(r, g, b, a));
+}
+
+void
+render_draw_circle_sector(float cx, float cy, float radius,
+                          float start_angle, float end_angle,
+                          float r, float g, float b, float a)
+{
+    if (radius <= 0.0f)
+        return;
+    if (sdf_draw_radial(cx, cy, 0.0f, radius, start_angle, end_angle,
+                        r, g, b, a))
+        return;
+    if (start_angle == end_angle)
+        return;
+    if (end_angle < start_angle) {
+        float tmp = start_angle;
+        start_angle = end_angle;
+        end_angle = tmp;
+    }
+    DrawCircleSector((Vector2){ cx, cy }, radius, start_angle, end_angle,
+                     sdf_fallback_segments(radius),
+                     color_from_rgba(r, g, b, a));
 }
 
 void
@@ -120,8 +421,12 @@ void
 render_draw_rect_rounded(float x, float y, float w, float h, float radius,
                          float r, float g, float b, float a)
 {
-    float min_dim = w < h ? w : h;
-    float roundness = min_dim > 0.0f ? (2.0f * radius) / min_dim : 0.0f;
+    float min_dim, roundness;
+
+    if (sdf_draw_box(x, y, w, h, radius, 0.0f, false, r, g, b, a))
+        return;
+    min_dim = w < h ? w : h;
+    roundness = min_dim > 0.0f ? (2.0f * radius) / min_dim : 0.0f;
     if (roundness > 1.0f)
         roundness = 1.0f;
     DrawRectangleRounded((Rectangle){ x, y, w, h }, roundness, 16,
@@ -133,8 +438,12 @@ render_draw_rect_rounded_lines(float x, float y, float w, float h,
                                float radius, float thick,
                                float r, float g, float b, float a)
 {
-    float min_dim = w < h ? w : h;
-    float roundness = min_dim > 0.0f ? (2.0f * radius) / min_dim : 0.0f;
+    float min_dim, roundness;
+
+    if (sdf_draw_box(x, y, w, h, radius, thick, true, r, g, b, a))
+        return;
+    min_dim = w < h ? w : h;
+    roundness = min_dim > 0.0f ? (2.0f * radius) / min_dim : 0.0f;
     if (roundness > 1.0f)
         roundness = 1.0f;
     DrawRectangleRoundedLinesEx((Rectangle){ x, y, w, h }, roundness, 16,

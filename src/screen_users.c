@@ -652,34 +652,13 @@ users_clampf(float v, float lo, float hi)
     return v;
 }
 
-static Color
-users_rgba(float r, float g, float b, float a)
-{
-    Color c;
-    c.r = (unsigned char)(users_clampf(r, 0.0f, 1.0f) * 255.0f);
-    c.g = (unsigned char)(users_clampf(g, 0.0f, 1.0f) * 255.0f);
-    c.b = (unsigned char)(users_clampf(b, 0.0f, 1.0f) * 255.0f);
-    c.a = (unsigned char)(users_clampf(a, 0.0f, 1.0f) * 255.0f);
-    return c;
-}
-
-static int
-users_circle_segments(float radius)
-{
-    int seg = (int)(radius * 1.1f);
-    if (seg < 32) seg = 32;
-    if (seg > 192) seg = 192;
-    return seg;
-}
-
 static void
 users_fill_circle(float cx, float cy, float radius,
                   float r, float g, float b, float a)
 {
     if (radius <= 0.0f)
         return;
-    DrawCircleSector((Vector2){ cx, cy }, radius, 0.0f, 360.0f,
-                     users_circle_segments(radius), users_rgba(r, g, b, a));
+    render_draw_circle(cx, cy, radius, r, g, b, a);
 }
 
 static void
@@ -693,8 +672,7 @@ users_ring(float cx, float cy, float radius, float thickness,
     outer = radius + thickness * 0.5f;
     if (inner < 0.0f)
         inner = 0.0f;
-    DrawRing((Vector2){ cx, cy }, inner, outer, 0.0f, 360.0f,
-             users_circle_segments(outer), users_rgba(r, g, b, a));
+    render_draw_ring(cx, cy, inner, outer, 0.0f, 360.0f, r, g, b, a);
 }
 
 static void
@@ -707,12 +685,10 @@ users_draw_pill(float x, float y, float w, float h,
         return;
     rad = h * 0.5f;
     if (w <= h) {
-        users_fill_circle(x + w * 0.5f, y + rad, rad, r, g_c, b, a);
+        render_draw_circle(x + w * 0.5f, y + rad, rad, r, g_c, b, a);
         return;
     }
-    render_draw_rect(x + rad, y, w - h, h, r, g_c, b, a);
-    users_fill_circle(x + rad, y + rad, rad, r, g_c, b, a);
-    users_fill_circle(x + w - rad, y + rad, rad, r, g_c, b, a);
+    render_draw_rect_rounded(x, y, w, h, rad, r, g_c, b, a);
 }
 
 static void
@@ -911,8 +887,8 @@ users_draw_dashed_ring(float cx, float cy, float radius, float thickness,
         inner = 0.0f;
     for (int i = 0; i < dashes; i++) {
         float a0 = (float)i * step;
-        DrawRing((Vector2){ cx, cy }, inner, outer, a0, a0 + span, 6,
-                 users_rgba(r, g_out, b, a));
+        render_draw_ring(cx, cy, inner, outer, a0, a0 + span,
+                         r, g_out, b, a);
     }
 }
 

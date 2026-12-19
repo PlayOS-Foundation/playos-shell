@@ -61,15 +61,6 @@ xmb_rgba(float r, float g, float b, float a)
     return c;
 }
 
-static int
-xmb_circle_segments(float radius)
-{
-    int seg = (int)(radius * 1.1f);
-    if (seg < 32) seg = 32;
-    if (seg > 192) seg = 192;
-    return seg;
-}
-
 void
 xmb_glow_ensure(void)
 {
@@ -286,39 +277,32 @@ xmb_draw_footer_item(float x, float cy, float u,
                                        XMB_OUTLINE_R, XMB_OUTLINE_G,
                                        XMB_OUTLINE_B, 1.0f);
     } else {
-        Vector2 center = { x + r, cy };
+        float ccx = x + r;
         if (cfg->primary) {
             float fill_r = r - border;
-            int seg = cfg->adaptive_segments
-                    ? xmb_circle_segments(fill_r) : 32;
-            DrawCircleSector(center, fill_r, 0.0f, 360.0f, seg,
-                             xmb_rgba(XMB_PRIMARY_R, XMB_PRIMARY_G,
-                                      XMB_PRIMARY_B, 0.20f));
+            render_draw_circle_sector(ccx, cy, fill_r, 0.0f, 360.0f,
+                                      XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                      XMB_PRIMARY_B, 0.20f);
         }
         {
-            Color ring = xmb_rgba(cfg->primary ? XMB_FOCUS_R : XMB_OUTLINE_R,
-                                  cfg->primary ? XMB_FOCUS_G : XMB_OUTLINE_G,
-                                  cfg->primary ? XMB_FOCUS_B : XMB_OUTLINE_B,
-                                  1.0f);
+            float rr = cfg->primary ? XMB_FOCUS_R : XMB_OUTLINE_R;
+            float rg = cfg->primary ? XMB_FOCUS_G : XMB_OUTLINE_G;
+            float rb = cfg->primary ? XMB_FOCUS_B : XMB_OUTLINE_B;
             if (cfg->ring_style == 1) {
                 float radius = r - border * 0.5f;
                 float inner = radius - border * 0.5f;
                 float outer = radius + border * 0.5f;
-                int seg;
                 if (inner < 0.0f)
                     inner = 0.0f;
-                seg = cfg->adaptive_segments
-                    ? xmb_circle_segments(outer) : 32;
-                DrawRing(center, inner, outer, 0.0f, 360.0f, seg, ring);
+                render_draw_ring(ccx, cy, inner, outer, 0.0f, 360.0f,
+                                 rr, rg, rb, 1.0f);
             } else {
                 float inner = r - border * 1.5f;
                 float outer = r - border * 0.5f;
-                int seg;
                 if (inner < 0.0f)
                     inner = 0.0f;
-                seg = cfg->adaptive_segments
-                    ? xmb_circle_segments(outer) : 32;
-                DrawRing(center, inner, outer, 0.0f, 360.0f, seg, ring);
+                render_draw_ring(ccx, cy, inner, outer, 0.0f, 360.0f,
+                                 rr, rg, rb, 1.0f);
             }
         }
     }
@@ -431,25 +415,25 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
                                        1.0f * u,
                                        XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
                                        XMB_OUTLINE_VAR_B, 0.80f);
-        DrawCircleSector((Vector2){ ux + 16.0f * u + avatar * 0.5f,
-                                    uy + pill_h * 0.5f },
-                         avatar * 0.5f, 0.0f, 360.0f, 32,
-                         (Color){ (unsigned char)(XMB_GLOW_CYAN_R * 255.0f),
-                                  (unsigned char)(XMB_GLOW_CYAN_G * 255.0f),
-                                  (unsigned char)(XMB_GLOW_CYAN_B * 255.0f),
-                                  64 });
-        DrawRing((Vector2){ ux + 16.0f * u + avatar * 0.5f,
-                            uy + pill_h * 0.5f },
-                 avatar * 0.5f - 0.8f * u, avatar * 0.5f + 0.8f * u,
-                 0.0f, 360.0f, 32,
-                 (Color){ (unsigned char)(XMB_FOCUS_R * 255.0f),
-                          (unsigned char)(XMB_FOCUS_G * 255.0f),
-                          (unsigned char)(XMB_FOCUS_B * 255.0f), 179 });
-        shell_icons_draw_icon(s, SHELL_ICON_GAMES,
-                              ux + 16.0f * u + avatar * 0.5f - isz * 0.5f,
-                              uy + pill_h * 0.5f - isz * 0.5f,
-                              isz, XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B,
-                              0.98f);
+        {
+            float av_cx = ux + 16.0f * u + avatar * 0.5f;
+            float av_cy = uy + pill_h * 0.5f;
+            render_draw_circle_sector(av_cx, av_cy, avatar * 0.5f,
+                                      0.0f, 360.0f,
+                                      XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                      XMB_GLOW_CYAN_B, 64.0f / 255.0f);
+            render_draw_ring(av_cx, av_cy,
+                             avatar * 0.5f - 0.8f * u,
+                             avatar * 0.5f + 0.8f * u,
+                             0.0f, 360.0f,
+                             XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B,
+                             179.0f / 255.0f);
+            shell_icons_draw_icon(s, SHELL_ICON_GAMES,
+                                  av_cx - isz * 0.5f,
+                                  av_cy - isz * 0.5f,
+                                  isz, XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B,
+                                  0.98f);
+        }
         render_draw_text_face(RENDER_FONT_BODY_MEDIUM, pname,
                               ux + 16.0f * u + avatar + 8.0f * u,
                               uy + (pill_h - upx) * 0.5f,

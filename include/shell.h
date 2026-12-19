@@ -546,6 +546,12 @@ void render_draw_circle(float cx, float cy, float radius,
                         float r, float g, float b, float a);
 void render_draw_circle_lines(float cx, float cy, float radius,
                               float r, float g, float b, float a);
+void render_draw_ring(float cx, float cy, float inner, float outer,
+                      float start_angle, float end_angle,
+                      float r, float g, float b, float a);
+void render_draw_circle_sector(float cx, float cy, float radius,
+                               float start_angle, float end_angle,
+                               float r, float g, float b, float a);
 void render_draw_line(float x1, float y1, float x2, float y2, float thick,
                       float r, float g, float b, float a);
 void render_draw_rect_lines(float x, float y, float w, float h, float thick,

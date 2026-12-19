@@ -169,6 +169,7 @@ set(SHELL_SOURCES
     src/screen_installer.c
     src/screen_users.c
     src/render_util.c
+    src/sdf_math.c
     src/xmb_layout.c
     src/xmb_ui.c
     src/layout_math.c
@@ -382,6 +383,14 @@ if(BUILD_TESTS)
     target_compile_options(test_icons PRIVATE -Wall -Wextra)
     add_test(NAME icons COMMAND test_icons)
 
+    add_executable(test_sdf_math
+        tests/test_sdf_math.c
+        src/sdf_math.c)
+    target_include_directories(test_sdf_math PRIVATE src)
+    target_compile_options(test_sdf_math PRIVATE -Wall -Wextra)
+    target_link_libraries(test_sdf_math PRIVATE m)
+    add_test(NAME sdf_math COMMAND test_sdf_math)
+
     add_executable(test_perf_stats
         tests/test_perf_stats.c
         src/perf_stats.c)
@@ -395,7 +404,7 @@ if(BUILD_TESTS)
     # every assert() into a no-op and made the whole suite vacuous (S49).
     foreach(t test_library_view test_theme test_timezone test_settings test_gallery
               test_update_flow test_shader_compat test_layout_math test_xmb_layout
-              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_perf_stats)
+              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_perf_stats)
         target_compile_options(${t} PRIVATE -UNDEBUG)
     endforeach()
 endif()
