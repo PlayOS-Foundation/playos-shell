@@ -138,24 +138,201 @@ library_storage_text(char *out, size_t outsz)
 }
 
 static void
+library_draw_search_icon(float cx, float cy, float size, float r, float g,
+                         float b, float a)
+{
+    float rad = size * 0.28f;
+    float th = size * 0.09f;
+
+    render_draw_circle_lines(cx - size * 0.06f, cy - size * 0.06f, rad,
+                             r, g, b, a);
+    render_draw_line(cx + size * 0.12f, cy + size * 0.12f,
+                     cx + size * 0.34f, cy + size * 0.34f,
+                     th, r, g, b, a);
+}
+
+static void
+library_draw_chevron(float cx, float cy, float size, float r, float g,
+                     float b, float a)
+{
+    float th = size * 0.10f;
+    render_draw_line(cx - size * 0.12f, cy - size * 0.28f,
+                     cx + size * 0.14f, cy, th, r, g, b, a);
+    render_draw_line(cx + size * 0.14f, cy,
+                     cx - size * 0.12f, cy + size * 0.28f, th, r, g, b, a);
+}
+
+static void
+library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
+                     float w, float h, const int counts[3], int n, int page,
+                     int pages)
+{
+    float pad = 18.0f * u;
+    float inner_x = x + pad;
+    float inner_w = w - pad * 2.0f;
+    float cursor_y = y + pad;
+    float search_h = 40.0f * u;
+    float search_scale = xmb_font_scale(14.0f, u);
+    float label_scale = xmb_font_scale(11.0f, u);
+    float row_scale = xmb_font_scale(16.0f, u);
+    float row_h = 34.0f * u;
+    float row_px = (float)render_font_size(row_scale);
+    float label_px = (float)render_font_size(label_scale);
+    const char *filter_names[3] = { "All Games", "Installed", "Demos" };
+    char buf[96];
+
+    render_draw_rect_rounded(x, y, w, h, 18.0f * u,
+                             XMB_SURF_CONT_R, XMB_SURF_CONT_G,
+                             XMB_SURF_CONT_B, 0.72f);
+    render_draw_rect_rounded_lines(x, y, w, h, 18.0f * u, 1.0f * u,
+                                   XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
+                                   XMB_OUTLINE_VAR_B, 0.80f);
+
+    /* Search placeholder field. */
+    render_draw_rect_rounded(inner_x, cursor_y, inner_w, search_h,
+                             10.0f * u, XMB_SURF_LOW_R, XMB_SURF_LOW_G,
+                             XMB_SURF_LOW_B, 0.88f);
+    library_draw_search_icon(inner_x + 20.0f * u,
+                             cursor_y + search_h * 0.5f, 17.0f * u,
+                             XMB_OUTLINE_R, XMB_OUTLINE_G, XMB_OUTLINE_B,
+                             0.90f);
+    render_draw_text_face_clipped(RENDER_FONT_BODY, "Search games...",
+                                  inner_x + 40.0f * u,
+                                  cursor_y + (search_h - (float)render_font_size(
+                                      search_scale)) * 0.5f,
+                                  search_scale, inner_w - 50.0f * u,
+                                  XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                                  XMB_ON_SURF_VAR_B, 0.78f);
+    cursor_y += search_h + 24.0f * u;
+
+    /* Filter placeholder list (shown active filter follows L1/R1). */
+    render_draw_text_face(RENDER_FONT_MONO, "FILTERS", inner_x, cursor_y,
+                          label_scale, XMB_PRIMARY_R, XMB_PRIMARY_G,
+                          XMB_PRIMARY_B, 0.85f);
+    cursor_y += label_px + 10.0f * u;
+    for (int i = 0; i < 3; i++) {
+        int active = s->library_view.filter == i;
+        float ry = cursor_y + (float)i * row_h;
+
+        if (active) {
+            render_draw_rect_rounded(inner_x, ry + row_h * 0.14f,
+                                     3.0f * u, row_h * 0.72f,
+                                     1.5f * u, XMB_FOCUS_R, XMB_FOCUS_G,
+                                     XMB_FOCUS_B, 0.95f);
+            xmb_draw_text_glow_face(RENDER_FONT_BODY_MEDIUM,
+                                    filter_names[i], inner_x + 14.0f * u,
+                                    ry + (row_h - row_px) * 0.5f, row_scale,
+                                    XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                    XMB_GLOW_CYAN_B, 0.20f);
+        }
+        render_draw_text_face(RENDER_FONT_BODY_MEDIUM, filter_names[i],
+                              inner_x + 14.0f * u,
+                              ry + (row_h - row_px) * 0.5f, row_scale,
+                              active ? XMB_ON_SURF_R : XMB_ON_SURF_VAR_R,
+                              active ? XMB_ON_SURF_G : XMB_ON_SURF_VAR_G,
+                              active ? XMB_ON_SURF_B : XMB_ON_SURF_VAR_B,
+                              active ? 1.0f : 0.92f);
+        snprintf(buf, sizeof(buf), "%d", counts[i]);
+        {
+            float bw = render_text_width_face(RENDER_FONT_MONO, buf,
+                                              label_scale);
+            render_draw_text_face(RENDER_FONT_MONO, buf,
+                                  inner_x + inner_w - bw,
+                                  ry + (row_h - label_px) * 0.5f,
+                                  label_scale,
+                                  active ? XMB_PRIMARY_R
+                                         : XMB_OUTLINE_R,
+                                  active ? XMB_PRIMARY_G
+                                         : XMB_OUTLINE_G,
+                                  active ? XMB_PRIMARY_B
+                                         : XMB_OUTLINE_B, 0.92f);
+        }
+    }
+    cursor_y += row_h * 3.0f + 18.0f * u;
+
+    render_draw_line(inner_x, cursor_y, inner_x + inner_w, cursor_y,
+                     1.0f * u, XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
+                     XMB_OUTLINE_VAR_B, 0.60f);
+    cursor_y += 18.0f * u;
+
+    /* Sort placeholder rows. */
+    render_draw_text_face(RENDER_FONT_MONO, "SORT", inner_x, cursor_y,
+                          label_scale, XMB_PRIMARY_R, XMB_PRIMARY_G,
+                          XMB_PRIMARY_B, 0.85f);
+    cursor_y += label_px + 10.0f * u;
+    {
+        static const char *const sorts[2] = {
+            "Title (A-Z)", "Recently Played"
+        };
+        for (int i = 0; i < 2; i++) {
+            float ry = cursor_y + (float)i * row_h;
+
+            render_draw_text_face(RENDER_FONT_BODY_MEDIUM, sorts[i],
+                                  inner_x + 14.0f * u,
+                                  ry + (row_h - row_px) * 0.5f, row_scale,
+                                  i == 0 ? XMB_ON_SURF_R
+                                         : XMB_ON_SURF_VAR_R,
+                                  i == 0 ? XMB_ON_SURF_G
+                                         : XMB_ON_SURF_VAR_G,
+                                  i == 0 ? XMB_ON_SURF_B
+                                         : XMB_ON_SURF_VAR_B, 0.90f);
+            library_draw_chevron(inner_x + inner_w - 8.0f * u,
+                                 ry + row_h * 0.5f, 14.0f * u,
+                                 XMB_OUTLINE_R, XMB_OUTLINE_G,
+                                 XMB_OUTLINE_B, 0.75f);
+        }
+    }
+
+    /* Storage and page indicators anchored to the bottom. */
+    {
+        char storage[48];
+        float sscale = xmb_font_scale(13.0f, u);
+        float spx = (float)render_font_size(sscale);
+        float icon_sz = 18.0f * u;
+        float sy;
+
+        library_storage_text(storage, sizeof(storage));
+        sy = y + h - pad - spx;
+        library_draw_drive_icon(inner_x + icon_sz * 0.5f,
+                                sy + spx * 0.5f, icon_sz,
+                                XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                XMB_PRIMARY_B, 0.95f);
+        render_draw_text_face(RENDER_FONT_MONO, storage,
+                              inner_x + icon_sz + 8.0f * u, sy, sscale,
+                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                              XMB_ON_SURF_VAR_B, 0.92f);
+        if (pages > 1) {
+            snprintf(buf, sizeof(buf), "Page %d / %d  •  %d games",
+                     page + 1, pages, n);
+            render_draw_text_face(RENDER_FONT_MONO, buf, inner_x,
+                                  sy - spx * 1.6f, sscale,
+                                  XMB_OUTLINE_R, XMB_OUTLINE_G,
+                                  XMB_OUTLINE_B, 0.85f);
+        }
+    }
+}
+
+static void
 library_draw_content(struct playos_shell *s, float u,
                             const struct library_provider *provider)
 {
     float w = (float)s->output_width;
+    float h = (float)s->output_height;
     float safe_x = XMB_SAFE_X * u;
     float safe_y = XMB_SAFE_Y * u;
     float header_h = 38.0f * u;
     float main_top = safe_y + header_h + 24.0f * u;
     float title_scale = xmb_font_scale(34.0f, u);
     float title_px = (float)render_font_size(title_scale);
-    float title_w = render_text_width_face(RENDER_FONT_DISPLAY,
-                                           "Game Library", title_scale);
-    float pill_scale = xmb_font_scale(15.0f, u);
-    float pill_px = (float)render_font_size(pill_scale);
-    float pill_h = 34.0f * u;
-    float gap_cols = LIBRARY_COL_GAP * u;
-    float card_w;
-    float cover_h = 96.0f * u;
+    float gap = 20.0f * u;
+    float content_w = w - 2.0f * safe_x;
+    float footer_bottom = h - safe_y - 12.0f * u;
+    float grid_top = main_top + title_px + 22.0f * u;
+    float side_w = content_w * 0.22f;
+    float grid_x = safe_x + side_w + gap;
+    float grid_w = content_w - side_w - gap;
+    float card_w = (grid_w - gap * 2.0f) / 3.0f;
+    float card_h = (footer_bottom - grid_top - gap) * 0.5f;
     float title_card_scale = xmb_font_scale(18.0f, u);
     float sub_card_scale = xmb_font_scale(14.0f, u);
     float card_title_px = (float)render_font_size(title_card_scale);
@@ -163,13 +340,11 @@ library_draw_content(struct playos_shell *s, float u,
     float pad_x = 16.0f * u;
     float pad_y = 8.0f * u;
     float info_h = pad_y * 2.0f + card_title_px + 2.0f * u + card_sub_px;
-    float card_h = cover_h + info_h;
-    float grid_top = main_top + title_px + 24.0f * u;
+    float cover_h = card_h - info_h;
     int vis[16];
     int n;
-    char label[64];
     int counts[3];
-    float px;
+    int page, pages, first, show;
 
     counts[0] = library_model_count(provider, LIBRARY_FILTER_ALL);
     counts[1] = library_model_count(provider, LIBRARY_FILTER_INSTALLED);
@@ -184,75 +359,30 @@ library_draw_content(struct playos_shell *s, float u,
                           main_top, title_scale,
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
 
-    px = safe_x + title_w + 24.0f * u;
-    for (int i = 0; i < 3; i++) {
-        const char *name = i == 0 ? "All Games" : (i == 1 ? "Installed"
-                                                         : "Demos");
-        int active = (s->library_view.filter == i);
-        float bw, bh = pill_h, by = main_top + (title_px - pill_h) * 0.5f;
-        float tw;
+    page = n > 0 ? s->library_view.cursor / 6 : 0;
+    pages = (n + 5) / 6;
+    if (pages < 1)
+        pages = 1;
 
-        snprintf(label, sizeof(label), "%s (%d)", name, counts[i]);
-        tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, label,
-                                    pill_scale);
-        bw = tw + 32.0f * u;
-        if (active) {
-            for (int k = 1; k <= 4; k++) {
-                float grow = 2.5f * u * (float)k;
-                render_draw_rect_rounded(px - grow, by - grow,
-                                         bw + 2.0f * grow,
-                                         bh + 2.0f * grow,
-                                         bh * 0.5f + grow,
-                                         XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
-                                         XMB_GLOW_CYAN_B, 0.020f);
-            }
-        }
-        render_draw_text_face(RENDER_FONT_BODY_MEDIUM, label,
-                              px + (bw - tw) * 0.5f,
-                              by + (bh - pill_px) * 0.5f, pill_scale,
-                              active ? XMB_ON_SURF_R : XMB_ON_SURF_VAR_R,
-                              active ? XMB_ON_SURF_G : XMB_ON_SURF_VAR_G,
-                              active ? XMB_ON_SURF_B : XMB_ON_SURF_VAR_B,
-                              active ? 1.0f : 0.95f);
-        px += bw + 8.0f * u;
-    }
+    library_draw_sidebar(s, u, safe_x, grid_top, side_w,
+                         footer_bottom - grid_top, counts, n, page, pages);
 
-    /* Storage chip on the right. */
-    {
-        char storage[48];
-        float scale = xmb_font_scale(15.0f, u);
-        float spx = (float)render_font_size(scale);
-        float tw;
-        float icon_sz = 20.0f * u;
-        float bw, bx, by = main_top + (title_px - pill_h) * 0.5f;
-
-        library_storage_text(storage, sizeof(storage));
-        tw = render_text_width_face(RENDER_FONT_MONO, storage, scale);
-        bw = 16.0f * u * 2.0f + icon_sz + 8.0f * u + tw;
-        bx = w - safe_x - bw;
-        library_draw_drive_icon(bx + 16.0f * u + icon_sz * 0.5f,
-                             by + pill_h * 0.5f, icon_sz,
-                             XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
-                             1.0f);
-        render_draw_text_face(RENDER_FONT_MONO, storage,
-                              bx + 16.0f * u + icon_sz + 8.0f * u,
-                              by + (pill_h - spx) * 0.5f, scale,
-                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
-                              XMB_ON_SURF_VAR_B, 0.96f);
-    }
-
-    card_w = (w - 2.0f * safe_x - 3.0f * gap_cols) / 4.0f;
-    for (int k = 0; k < n; k++) {
+    first = page * 6;
+    show = n - first;
+    if (show > 6)
+        show = 6;
+    for (int slot = 0; slot < show; slot++) {
+        int k = first + slot;
         int ei = vis[k];
         const struct library_entry *e = provider->get(provider->ctx, ei);
         if (!e)
             continue;
         int focused = (k == s->library_view.cursor);
-        float col = (float)(k % 4);
-        float row = (float)(k / 4);
-        float x = safe_x + col * (card_w + gap_cols);
-        float y = grid_top + row * (card_h + gap_cols);
-        float rad = 24.0f * u;
+        float col = (float)(slot % 3);
+        float row = (float)(slot / 3);
+        float x = grid_x + col * (card_w + gap);
+        float y = grid_top + row * (card_h + gap);
+        float rad = 20.0f * u;
         float op = focused ? 1.0f : (e->installed ? 0.90f : 0.75f);
         float fr = focused ? XMB_SURF_HIGH_R
                            : (e->installed ? XMB_SURF_CONT_R
@@ -273,7 +403,7 @@ library_draw_content(struct playos_shell *s, float u,
 
         if (focused) {
             xmb_draw_glow(x + card_w * 0.5f, y + card_h * 0.5f,
-                           card_h * 0.75f, XMB_GLOW_CYAN_R,
+                           card_h * 0.72f, XMB_GLOW_CYAN_R,
                            XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B, 0.34f);
             for (int q = 1; q <= 5; q++) {
                 float grow = 3.0f * u * (float)q;
@@ -337,16 +467,6 @@ library_draw_content(struct playos_shell *s, float u,
             }
         }
     }
-
-    if (n > 0) {
-        const struct library_entry *fe = provider->get(provider->ctx, vis[s->library_view.cursor]);
-        int focused_installed = fe ? fe->installed : 0;
-        xmb_draw_home_footer(s, u,
-                         focused_installed ? "Play Game" : "Install Game",
-                         "Sort", "Filter Tab");
-    } else {
-        xmb_draw_home_footer(s, u, "Install Game", "Sort", "Filter Tab");
-    }
 }
 
 void
@@ -386,13 +506,13 @@ screen_library_view_update(struct playos_shell *s)
     if (cursor >= n)
         cursor = n - 1;
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
-        cursor = library_model_move(cursor, LIBRARY_MOVE_LEFT, n, 4);
+        cursor = library_model_move(cursor, LIBRARY_MOVE_LEFT, n, 3);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
-        cursor = library_model_move(cursor, LIBRARY_MOVE_RIGHT, n, 4);
+        cursor = library_model_move(cursor, LIBRARY_MOVE_RIGHT, n, 3);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-        cursor = library_model_move(cursor, LIBRARY_MOVE_UP, n, 4);
+        cursor = library_model_move(cursor, LIBRARY_MOVE_UP, n, 3);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
-        cursor = library_model_move(cursor, LIBRARY_MOVE_DOWN, n, 4);
+        cursor = library_model_move(cursor, LIBRARY_MOVE_DOWN, n, 3);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
         const struct library_entry *e = provider->get(provider->ctx, vis[cursor]);
         if (e && e->installed)
