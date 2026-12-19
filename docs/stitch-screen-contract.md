@@ -16,16 +16,16 @@ Stitch screen implementation; the memory-map recipe
 | Game Detail | `SCREEN_GAME_DETAIL` / `detail` (`game_detail`) | `screen_game_detail.c` | `game_detail` | n/a | implemented, no dedicated Stitch design |
 | Media | `SCREEN_GALLERY` / `gallery` (alias `media`) | `screen_gallery.c` | `gallery` | `shell_gallery_state_reset` | partial: screenshot gallery/albums, not full Media |
 | Store | `SCREEN_STORE` / `store` | `screen_store.c` | `store` | n/a | placeholder implemented (no backend) |
-| Network | `SCREEN_NETWORK` / `network` | `screen_network_view.c` | `network` | `shell_network_state_reset` | implemented (includes Wi-Fi actions) |
+| Network | `SCREEN_NETWORK` / `network` | `screen_network_view.c` | `network` | `shell_network_state_reset` | implemented (tabbed Overview / Wi-Fi / Downloads / Cloud & Remote; Wi-Fi live) |
 | Settings | `SCREEN_SETTINGS` / `settings`, tab aliases `display`/`audio`/`power`/`input`/`appearance` | `screen_settings.c` | `settings` | n/a | implemented (OpenXMB parity, S78) |
 | System & Power | `SCREEN_SYSTEM` / `system` | `screen_system_view.c` + `screen_system.c` | `system` | `shell_system_view_state_reset` | implemented, no dedicated Stitch design |
 | About | `SCREEN_ABOUT` / `about` | `screen_about.c` | `about` | `shell_about_state_reset` | implemented, no dedicated Stitch design |
 | Date & Time | `SCREEN_TIME` / `time` | `screen_time.c` | `time` | `shell_time_state_reset` | implemented, no dedicated Stitch design |
 | Recovery | `SCREEN_RECOVERY` / `recovery` | `screen_recovery.c` | `recovery` | n/a | implemented, no dedicated Stitch design |
 | Installer | `SCREEN_INSTALLER` / `installer` | `screen_installer.c` | `installer` | n/a | implemented, no dedicated Stitch design |
-| Cloud & Remote | — | — | — | — | future only (needs backend/entry point) |
-| Wi-Fi (standalone) | folded into `SCREEN_NETWORK` | `screen_network_view.c` | `network` | `shell_network_state_reset` | mapped/merged |
-| Downloads | — | — | — | — | future only (updates use System modal/toasts) |
+| Cloud & Remote | folded into `SCREEN_NETWORK` Cloud & Remote tab | `screen_network_view.c` | `network` | `shell_network_state_reset` | placeholder tab (no backend) |
+| Wi-Fi (standalone) | folded into `SCREEN_NETWORK` Wi-Fi tab | `screen_network_view.c` | `network` | `shell_network_state_reset` | mapped/merged (two-column parity) |
+| Downloads | folded into `SCREEN_NETWORK` Downloads tab | `screen_network_view.c` | `network` | `shell_network_state_reset` | placeholder tab (no queue backend) |
 | Login — Concentric Halo / Perspective Arc / Spotlight Strip | — | — | — | — | alternate concepts, not implemented |
 
 Unknown debug-screen names log `unknown debug screen override` and leave the initial screen
@@ -144,12 +144,13 @@ screen_NAME_draw(struct playos_shell *s)
 ## Gap register (after Sprint 78)
 
 - **Implemented with Stitch design**: Boot Splash, Login, Home, Game Library, Settings,
-  Store (placeholder), Network.
+  Store (placeholder), Network (Overview, Wi-Fi, and structured Downloads / Cloud & Remote
+  placeholder tabs).
 - **Mapped/merged**: Media → `SCREEN_GALLERY` (screenshot gallery/albums; full Media design
-  is future work); Wi-Fi details → `SCREEN_NETWORK`.
-- **Future only (no dead screens added)**: Cloud & Remote, Downloads, standalone Wi-Fi
-  detail, full Media library, and the three alternate Login concepts. Add their navigation
-  and backends together in a later sprint rather than creating non-navigable placeholders.
+  is future work); Wi-Fi, Downloads, Cloud & Remote → `SCREEN_NETWORK` tabs.
+- **Future only (no dead screens added)**: full Media library and the three alternate Login
+  concepts; Downloads/Cloud backends are pending. Add navigation and backends together in a
+  later sprint rather than creating non-navigable placeholders.
 - **Shell-only utility screens** (no Stitch design): Game Detail, System & Power, About,
   Date & Time, Recovery, Installer; they remain in the classic panel family with shared
   tokens until dedicated Stitch designs exist.

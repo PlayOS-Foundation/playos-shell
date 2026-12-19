@@ -150,8 +150,11 @@ CMakeLists.txt
   down = quick cards, A select (Store tile opens `SCREEN_STORE`), X/SELECT search, Y Options
   opens System, B user picker. Store: B/EAST returns Home; A shows a local placeholder toast.
   Settings: L1/R1 cycles the five tabs; D-pad/L/R change values; B returns Home.
-  Library: L1/R1 filter tabs, D-pad grid, A select, B Home. Network: D-pad list, A activate,
-  Y rescan, X disconnect, B Home. System/Power: 2-column grid (D-pad), A activate, B Home;
+  Library: L1/R1 filter tabs, D-pad grid, A select, B Home. Network: L1/R1 switch tabs
+  (Overview / Wi-Fi / Downloads / Cloud & Remote); Overview D-pad left/right picks the four
+  service cards, A opens Wi-Fi or a coming-soon toast; Wi-Fi D-pad list, A connect, Y scan,
+  X disconnect, B Home; Downloads/Cloud are honest placeholder tabs. System/Power: 2-column
+  grid (D-pad), A activate, B Home;
   modals own input while active. Login picker card order is Create New User → existing users →
   Guest; each profile card shows the persisted `last_active_at` line.
 - Host tests (19 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
