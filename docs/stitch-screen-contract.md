@@ -51,7 +51,7 @@ reference canvas `u = H / 720`. Never paste CSS pixels or Tailwind classes; tran
 | Space Grotesk display/headline | `render_draw_text_face(RENDER_FONT_DISPLAY[_SEMIBOLD], ...)` |
 | Ubuntu body/label | `RENDER_FONT_BODY` / `RENDER_FONT_BODY_MEDIUM` |
 | Space Mono mono | `RENDER_FONT_MONO` |
-| CSS type sizes | `xmb_font_scale(design_px, u)` (e.g. title 34, body 17, meta 13, mono 11) |
+| CSS type sizes | `xmb_font_scale(design_px, u)` (e.g. title 34, body 17, meta 13, mono 11); S79 adds a <17px design boost and a per-user 100/110/120% text scale |
 | `px-safe-x` / `px-safe-y` (48/32) | `XMB_SAFE_X * u` / `XMB_SAFE_Y * u` |
 | `rounded-full` capsules | capsule fills and outlines are intentionally omitted around buttons/info bars; keep text/icon + focus colors (cards may keep outlines) |
 | radii 12/16/24 | `12 * u`, `16 * u`, `24 * u` (`XMB_CARD_RADIUS` for cards) |

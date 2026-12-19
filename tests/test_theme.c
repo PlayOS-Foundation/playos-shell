@@ -114,13 +114,23 @@ main(void)
     CHECK(shell_accent_apply("auto") == 0 && shell_accent_index() == 0,
           "reset auto accent");
 
-    /* Font size snapping (S60 Inter metrics: {16,20,24,28,32,40,48,64,96}). */
-    CHECK(render_font_size(7.65f) == 48, "title 53.55 -> 48");
+    /* S79: nearest-even quantization with a 16 px floor + text scale. */
+    ui_metrics_set_text_scale(1.0f);
+    CHECK(render_font_size(7.65f) == 54, "title 53.55 -> 54");
     CHECK(render_font_size(4.50f) == 32, "body 31.5 -> 32");
-    CHECK(render_font_size(3.78f) == 28, "hint 26.46 -> 28");
-    CHECK(render_font_size(5.90f) == 40, "status 41.3 -> 40");
+    CHECK(render_font_size(3.78f) == 26, "hint 26.46 -> 26");
+    CHECK(render_font_size(5.90f) == 42, "status 41.3 -> 42");
     CHECK(render_font_size(2.85f) == 20, "meta 19.95 -> 20");
     CHECK(render_font_size(9.10f) == 64, "display 63.7 -> 64");
+    CHECK(render_font_size(1.0f) == 16, "small floor 16");
+    CHECK(render_font_size(2.0f) == 16, "floor below 16");
+    ui_metrics_set_text_scale(1.10f);
+    CHECK(render_font_size(2.85f) == 22, "110% meta 19.95 -> 22");
+    CHECK(render_font_size(3.0f) == 24, "110% small 21 -> 24");
+    ui_metrics_set_text_scale(1.20f);
+    CHECK(render_font_size(2.85f) == 24, "120% meta 19.95 -> 24");
+    CHECK(render_font_size(4.50f) == 38, "120% body 31.5 -> 38");
+    ui_metrics_set_text_scale(1.0f);
     CHECK(near(render_font_spacing(96), 2.88f), "spacing 96*0.03");
     CHECK(near(render_font_spacing(16), 0.5f), "spacing floor");
     CHECK(near(render_font_spacing(40), 1.2f), "spacing 40*0.03");

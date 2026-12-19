@@ -88,6 +88,8 @@
 static inline float
 xmb_font_scale(float design_px, float u)
 {
+    if (design_px < 17.0f)
+        design_px += (17.0f - design_px) * 0.42f;
     return design_px * u / 7.0f;
 }
 

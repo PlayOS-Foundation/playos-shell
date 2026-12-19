@@ -1,34 +1,50 @@
 /**
- * ui_metrics.c — pure typography metrics (Sprint 36)
+ * ui_metrics.c — pure typography metrics (Sprint 36; Sprint 79 text scale)
  *
- * The UI font atlas is loaded at 96 px. S60 switched the default UI font to
- * Inter (OFL); keep a broader quantized size set so body/meta roles land
- * close to their requested pixel size without blurry fractional scaling.
+ * The UI font atlas is loaded at 96 px. Font sizes quantize to even pixel
+ * values (minimum 16) so small increases stay visible without blurry
+ * fractional scaling. A process-global text scale (applied from per-user
+ * settings) multiplies the requested pixel size before quantization.
  *
  * SPDX-License-Identifier: MIT
  */
 
 #include "ui_metrics.h"
 
-static const int k_ui_sizes[] = { 16, 20, 24, 28, 32, 40, 48, 64, 96 };
+#include <math.h>
+
+static float s_text_scale = 1.0f;
+
+void
+ui_metrics_set_text_scale(float scale)
+{
+    if (!(scale > 0.0f))
+        scale = 1.0f;
+    if (scale < 0.75f)
+        scale = 0.75f;
+    if (scale > 1.50f)
+        scale = 1.50f;
+    s_text_scale = scale;
+}
+
+float
+ui_metrics_text_scale(void)
+{
+    return s_text_scale;
+}
 
 int
 render_font_size(float scale)
 {
-    float want = scale * 7.0f;
-    int best = k_ui_sizes[0];
-    float bestd = 1.0e9f;
+    float want = scale * 7.0f * s_text_scale;
+    int px;
 
-    for (unsigned i = 0; i < sizeof(k_ui_sizes) / sizeof(k_ui_sizes[0]); i++) {
-        float d = want - (float)k_ui_sizes[i];
-        if (d < 0)
-            d = -d;
-        if (d < bestd) {
-            bestd = d;
-            best = k_ui_sizes[i];
-        }
-    }
-    return best;
+    if (!(want > 0.0f))
+        return 16;
+    px = (int)floorf(want * 0.5f + 0.5f) * 2;
+    if (px < 16)
+        px = 16;
+    return px;
 }
 
 float

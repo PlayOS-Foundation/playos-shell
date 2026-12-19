@@ -240,6 +240,7 @@ struct playos_shell {
     int    settings_display_cursor;    /* 0 = brightness, 1 = HDMI output (S40) */
     int    settings_hub_cursor;        /* Settings hub card 0..7 */
     int    settings_hub_open;          /* 1 = inside a settings area */
+    int    text_scale;                 /* per-user typography percent 100..120 */
 
     /* ── Status bar (persisted appearance option) ── */
     int    status_bar_mode;         /* enum shell_status_bar_mode */

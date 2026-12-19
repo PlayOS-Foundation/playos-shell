@@ -7,6 +7,7 @@
 #include "settings.h"
 #include "shell.h"
 #include "shell_theme.h"
+#include "ui_metrics.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,6 +87,13 @@ main(void)
     CHECK(s.screenshot_enabled, "default screenshot on");
     CHECK(!s.reduce_motion, "default reduce motion off");
     CHECK(s.ui_sounds, "default UI sounds on");
+    CHECK(s.text_scale == 100 || s.text_scale == 110,
+          "default text scale handheld rule");
+    CHECK(ui_metrics_text_scale() >
+              ((float)s.text_scale / 100.0f) - 0.001f &&
+          ui_metrics_text_scale() <
+              ((float)s.text_scale / 100.0f) + 0.001f,
+          "text scale applied to resolver");
     CHECK(strcmp(shell_theme_id(), "blue") == 0, "default theme blue");
     CHECK(strcmp(s.hdmi_mode, "mirror") == 0, "default hdmi mirror");
     char policy[32];
@@ -144,6 +152,7 @@ main(void)
     s.display_brightness = 35;
     s.display_brightness_valid = true;
     s.audio_volume_percent = 45;
+    s.text_scale = 120;
     settings_mark_dirty(&s);
     settings_flush_now(&s);
     {
@@ -165,10 +174,13 @@ main(void)
         CHECK(strstr(profj, "\"brightness\"") == NULL &&
               strstr(profj, "\"volume\"") == NULL,
               "brightness/volume are not per-profile keys");
+        CHECK(strstr(profj, "\"text_scale\":120") != NULL,
+              "text scale persisted per profile");
         memset(&s, 0, sizeof(s));
         settings_load(&s);
         CHECK(s.audio_volume_percent == 45,
               "volume restored on settings load");
+        CHECK(s.text_scale == 120, "text scale restored on load");
     }
 
     /* 4. Corrupt live profile file falls back to its backup. */
@@ -289,6 +301,29 @@ main(void)
         settings_load(&s);
         CHECK(strcmp(shell_theme_id(), "blue") == 0,
               "guest: starts from defaults");
+    }
+
+    /* 7. Sprint 79: text_scale clamps to 100..120. */
+    {
+        char ppath[400];
+        CHECK(settings_set_profile("default") == 0, "clamp test profile");
+        snprintf(ppath, sizeof(ppath), "%s", settings_profile_path());
+        FILE *cf = fopen(ppath, "w");
+        if (cf) {
+            fputs("{\"v\":1,\"text_scale\":150}", cf);
+            fclose(cf);
+        }
+        memset(&s, 0, sizeof(s));
+        settings_load(&s);
+        CHECK(s.text_scale == 120, "text scale clamps high to 120");
+        cf = fopen(ppath, "w");
+        if (cf) {
+            fputs("{\"v\":1,\"text_scale\":50}", cf);
+            fclose(cf);
+        }
+        memset(&s, 0, sizeof(s));
+        settings_load(&s);
+        CHECK(s.text_scale == 100, "text scale clamps low to 100");
     }
 
     if (failures == 0)

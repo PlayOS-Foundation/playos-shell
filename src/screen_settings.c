@@ -13,6 +13,7 @@
 #include "shell_icons.h"
 #include "icon_registry.h"
 #include "xmb_ui.h"
+#include "ui_metrics.h"
 #include "settings.h"
 
 #include "playos/playos_audio.h"
@@ -596,7 +597,7 @@ screen_settings_update(struct playos_shell *s)
 
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) && *cursor > 0)
             (*cursor)--;
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 4)
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 5)
             (*cursor)++;
 
         if (*cursor == 0 && (left || right || south)) {
@@ -622,17 +623,23 @@ screen_settings_update(struct playos_shell *s)
                 mode = (mode + 1) % SHELL_STATUS_BAR_COUNT;
             s->status_bar_mode = mode;
             shell_status_bar_setting_save(s);
-        } else if (*cursor >= 3 && (left || right || south)) {
-            bool *flag = (*cursor == 3) ? &s->reduce_motion
-                                        : &s->ui_sounds;
-            *flag = south ? !*flag : right;
+        } else if (*cursor == 3 && (left || right || south)) {
+            s->reduce_motion = south ? !s->reduce_motion : right;
+            shell_reduce_motion_setting_save(s);
+        } else if (*cursor == 4 && (left || right || south)) {
+            s->ui_sounds = south ? !s->ui_sounds : right;
+            shell_ui_sounds_setting_save(s);
+            shell_ui_sounds_set_enabled(s, s->ui_sounds);
+        } else if (*cursor == 5 && (left || right || south)) {
+            static const int opts[3] = { 100, 110, 120 };
+            int idx = s->text_scale >= 120 ? 2
+                    : (s->text_scale >= 110 ? 1 : 0);
 
-            if (*cursor == 3) {
-                shell_reduce_motion_setting_save(s);
-            } else {
-                shell_ui_sounds_setting_save(s);
-                shell_ui_sounds_set_enabled(s, s->ui_sounds);
-            }
+            idx = (idx + (left ? 2 : 1)) % 3;
+            s->text_scale = opts[idx];
+            ui_metrics_set_text_scale((float)s->text_scale / 100.0f);
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+            settings_mark_dirty(s);
         }
 
     }
@@ -1313,6 +1320,14 @@ draw_appearance_tab(struct playos_shell *s)
     draw_toggle_row(s, "UI sounds", s->ui_sounds ? "On" : "Off",
                     s->ui_sounds, toggle_y + l.body_px * 3.10f,
                     cursor == 4);
+    {
+        const char *ts_label = s->text_scale >= 120 ? "Large"
+                             : (s->text_scale >= 110 ? "Standard"
+                                                     : "Compact");
+
+        draw_toggle_row(s, "Text size", ts_label, true,
+                        toggle_y + l.body_px * 4.65f, cursor == 5);
+    }
 }
 
 bool

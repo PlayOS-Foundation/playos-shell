@@ -18,10 +18,12 @@
 #include "settings.h"
 #include "shell_theme.h"
 #include "json_util.h"
+#include "ui_metrics.h"
 
 #include "timezone.h"
 #include "playos/playos_logging.h"
 #include "playos/playos_display.h"
+#include "playos/playos_system.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -49,6 +51,16 @@ static const char *const k_themes[] = {
 static const char *const k_accents[] = {
     "auto", "blue", "teal", "amber", "violet"
 };
+
+static int
+default_text_scale(void)
+{
+    const char *model = playos_system_device_model();
+
+    if (model && (strstr(model, "ROG") || strstr(model, "Ally")))
+        return 110;
+    return 100;
+}
 
 static int
 profile_id_valid(const char *id)
@@ -142,6 +154,7 @@ set_defaults(struct shell_settings *st)
     st->screenshot = true;
     st->reduce_motion = false;
     st->ui_sounds = true;
+    st->text_scale = default_text_scale();
     snprintf(st->time_zone, sizeof(st->time_zone), "UTC");
     st->brightness = -1;
     st->volume = -1;
@@ -234,6 +247,14 @@ parse_profile_fields(const char *json, struct shell_settings *st)
             st->reduce_motion = b != 0;
         if (json_util_get_bool(json, "ui_sounds", &b))
             st->ui_sounds = b != 0;
+    }
+    {
+        int ts = 0;
+        if (json_util_get_int(json, "text_scale", &ts)) {
+            if (ts < 100) ts = 100;
+            if (ts > 120) ts = 120;
+            st->text_scale = ts;
+        }
     }
 
     return settings_parse_favorites(json, st);
@@ -364,11 +385,12 @@ build_profile_json(char *buf, size_t n, const struct shell_settings *st)
     int off = snprintf(buf, n,
         "{\"v\":%d,\"theme\":\"%s\",\"accent\":\"%s\","
         "\"status_bar\":\"%s\",\"screenshot\":%s,"
-        "\"reduce_motion\":%s,\"ui_sounds\":%s,\"favorites\":[",
+        "\"reduce_motion\":%s,\"ui_sounds\":%s,\"text_scale\":%d,"
+        "\"favorites\":[",
         SETTINGS_VERSION, st->theme, st->accent, st->status_bar,
         st->screenshot ? "true" : "false",
         st->reduce_motion ? "true" : "false",
-        st->ui_sounds ? "true" : "false");
+        st->ui_sounds ? "true" : "false", st->text_scale);
     if (off < 0 || (size_t)off >= n)
         return -1;
 
@@ -604,6 +626,10 @@ apply_to_shell(struct playos_shell *s, const struct shell_settings *st)
     tzset();
     PLAYOS_LOG_I("settings", "time zone: %s", st->time_zone);
     s->ui_sounds = st->ui_sounds;
+    s->text_scale = (st->text_scale >= 100 && st->text_scale <= 120)
+                        ? st->text_scale : default_text_scale();
+    ui_metrics_set_text_scale((float)s->text_scale / 100.0f);
+    PLAYOS_LOG_I("settings", "text scale: %d%%", s->text_scale);
 
     if (st->brightness >= 0) {
         if (playos_display_set_brightness(st->brightness) == 0) {
@@ -713,6 +739,8 @@ capture_store(struct playos_shell *s, struct shell_settings *st)
     st->screenshot = s->screenshot_enabled;
     st->reduce_motion = s->reduce_motion;
     st->ui_sounds = s->ui_sounds;
+    st->text_scale = (s->text_scale >= 100 && s->text_scale <= 120)
+                         ? s->text_scale : default_text_scale();
     st->brightness = s->display_brightness_valid ? s->display_brightness : -1;
     st->volume = (s->audio_volume_percent >= 0 && s->audio_volume_percent <= 100)
                      ? s->audio_volume_percent : -1;

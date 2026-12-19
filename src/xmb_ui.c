@@ -283,13 +283,13 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
     float w = (float)s->output_width;
     float safe_x = XMB_SAFE_X * u;
     float safe_y = XMB_SAFE_Y * u;
-    float pill_h = 38.0f * u;
+    float pill_h = 42.0f * u;
     float x = safe_x;
     static const char *const nav[3] = { "Games", "Media", "Network" };
     float nav_scale = xmb_font_scale(17.0f, u);
     float nav_px = (float)render_font_size(nav_scale);
     float tele_x = shell_hud_draw_telemetry(s, w - safe_x, safe_y, u);
-    float settings_sz = 38.0f * u;
+    float settings_sz = 42.0f * u;
     float settings_x = tele_x - 16.0f * u - settings_sz;
     float settings_y = safe_y;
     float user_x;
@@ -317,7 +317,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
     /* Settings circle button. */
     {
         int selected = (selected_nav == 3);
-        float isz = 22.0f * u;
+        float isz = 24.0f * u;
 
         shell_icons_draw_icon(s, SHELL_ICON_SETTINGS,
                               settings_x + (settings_sz - isz) * 0.5f,
@@ -337,10 +337,10 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         float upx = (float)render_font_size(uscale);
         float tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, pname,
                                           uscale);
-        float avatar = 28.0f * u;
+        float avatar = 30.0f * u;
         float uw = 16.0f * u * 2.0f + avatar + 8.0f * u + tw;
         float ux, uy = safe_y;
-        float isz = 18.0f * u;
+        float isz = 20.0f * u;
 
         user_x = settings_x - 16.0f * u - uw;
         ux = user_x;

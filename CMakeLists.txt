@@ -337,6 +337,7 @@ if(BUILD_TESTS)
         src/settings.c
         src/timezone.c
         src/json_util.c
+        src/ui_metrics.c
     src/gallery_scan.c
     src/screen_gallery.c
         src/shell_theme.c)

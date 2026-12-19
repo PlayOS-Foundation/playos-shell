@@ -372,26 +372,26 @@ login_time_12h(const char *in, char *out, size_t outsz)
 static float
 login_battery_width(float icon_size)
 {
-    return icon_size * 0.90f;
+    return icon_size * 1.00f;
 }
 
 static void
 login_battery_icon(float x, float y, float icon_size, int pct)
 {
-    float bw = icon_size * 0.78f;
-    float bh = icon_size * 0.46f;
+    float bw = icon_size * 0.88f;
+    float bh = icon_size * 0.56f;
     float by = y + (icon_size - bh) * 0.5f;
 
     render_draw_rect_rounded_lines(x, by, bw, bh, bh * 0.20f,
-                                   icon_size * 0.075f,
+                                   icon_size * 0.09f,
                                    XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
                                    0.92f);
-    render_draw_rect(x + bw, by + bh * 0.25f, icon_size * 0.09f,
-                     bh * 0.50f, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
+    render_draw_rect(x + bw, by + bh * 0.22f, icon_size * 0.10f,
+                     bh * 0.56f, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
                      0.92f);
     if (pct > 0) {
         float p = pct > 100 ? 100.0f : (float)pct;
-        float inset = icon_size * 0.07f;
+        float inset = icon_size * 0.08f;
         float fw = (bw - inset * 2.0f) * p / 100.0f;
         if (fw > 0.0f)
             render_draw_rect_rounded(x + inset, by + inset,
@@ -413,12 +413,12 @@ shell_hud_draw_telemetry(struct playos_shell *s, float right_x, float y,
         float width;
     };
     enum { LI_TEXT, LI_DOT, LI_WIFI, LI_BATT };
-    float icon_sz = 22.0f * u;
-    float tscale = xmb_font_scale(16.0f, u);
+    float icon_sz = 28.0f * u;
+    float tscale = xmb_font_scale(18.0f, u);
     float font_px = (float)render_font_size(tscale);
-    float gap = 16.0f * u;
-    float pad_x = 16.0f * u;
-    float pill_h = 38.0f * u;
+    float gap = 14.0f * u;
+    float pad_x = 18.0f * u;
+    float pill_h = 42.0f * u;
     char time_raw[16] = {0};
     char date_text[64] = {0};
     char time_text[24];
@@ -454,7 +454,7 @@ shell_hud_draw_telemetry(struct playos_shell *s, float right_x, float y,
     items[n].kind = LI_DOT;
     items[n].text = NULL;
     items[n].primary = 0;
-    items[n].width = 4.0f * u;
+    items[n].width = 5.0f * u;
     n++;
     items[n].kind = LI_WIFI;
     items[n].text = NULL;
@@ -466,12 +466,12 @@ shell_hud_draw_telemetry(struct playos_shell *s, float right_x, float y,
     items[n].primary = 0;
     items[n].width = render_text_width_face(RENDER_FONT_MONO, batt_text,
                                             tscale)
-                    + 4.0f * u + login_battery_width(icon_sz);
+                    + 6.0f * u + login_battery_width(icon_sz);
     n++;
     items[n].kind = LI_DOT;
     items[n].text = NULL;
     items[n].primary = 0;
-    items[n].width = 4.0f * u;
+    items[n].width = 5.0f * u;
     n++;
     if (s->power_info_valid) {
         const char *prof = hud_perf_name(s->power_info.active_profile);
@@ -513,8 +513,8 @@ shell_hud_draw_telemetry(struct playos_shell *s, float right_x, float y,
             if (i > 0)
                 sx += gap;
             if (items[i].kind == LI_DOT) {
-                render_draw_circle(sx + 2.0f * u, y + pill_h * 0.5f,
-                                   2.0f * u,
+                render_draw_circle(sx + 2.5f * u, y + pill_h * 0.5f,
+                                   2.5f * u,
                                    XMB_OUTLINE_R, XMB_OUTLINE_G,
                                    XMB_OUTLINE_B, 1.0f);
             } else if (items[i].kind == LI_WIFI) {
@@ -531,7 +531,7 @@ shell_hud_draw_telemetry(struct playos_shell *s, float right_x, float y,
                                       content_y, tscale,
                                       XMB_ON_SURF_R, XMB_ON_SURF_G,
                                       XMB_ON_SURF_B, 0.96f);
-                login_battery_icon(sx + tw + 4.0f * u,
+                login_battery_icon(sx + tw + 6.0f * u,
                                    y + (pill_h - icon_sz) * 0.5f,
                                    icon_sz, pct);
             } else {
