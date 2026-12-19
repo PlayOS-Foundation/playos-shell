@@ -278,12 +278,6 @@ xmb_draw_footer_item(float x, float cy, float u,
                                        XMB_OUTLINE_B, 1.0f);
     } else {
         float ccx = x + r;
-        if (cfg->primary) {
-            float fill_r = r - border;
-            render_draw_circle_sector(ccx, cy, fill_r, 0.0f, 360.0f,
-                                      XMB_PRIMARY_R, XMB_PRIMARY_G,
-                                      XMB_PRIMARY_B, 0.20f);
-        }
         {
             float rr = cfg->primary ? XMB_FOCUS_R : XMB_OUTLINE_R;
             float rg = cfg->primary ? XMB_FOCUS_G : XMB_OUTLINE_G;
@@ -344,9 +338,6 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         int selected = (selected_nav == i);
 
         if (active) {
-            render_draw_rect_rounded(x, by, bw, bh, bh * 0.5f,
-                                     XMB_SURF_HIGH_R, XMB_SURF_HIGH_G,
-                                     XMB_SURF_HIGH_B, 0.85f);
             render_draw_rect_rounded_lines(x, by, bw, bh, bh * 0.5f,
                                            1.0f * u, XMB_FOCUS_R,
                                            XMB_FOCUS_G, XMB_FOCUS_B, 0.60f);
@@ -374,10 +365,6 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         float r = settings_sz * 0.5f;
         int selected = (selected_nav == 3);
         float isz = 22.0f * u;
-        render_draw_rect_rounded(settings_x, settings_y, settings_sz,
-                                 settings_sz, r,
-                                 XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                                 XMB_GLASS_PILL_B, 0.70f);
         render_draw_rect_rounded_lines(settings_x, settings_y, settings_sz,
                                        settings_sz, r,
                                        selected ? 1.5f * u : 1.0f * u,
@@ -407,9 +394,6 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
 
         user_x = settings_x - 16.0f * u - uw;
         ux = user_x;
-        render_draw_rect_rounded(ux, uy, uw, pill_h, pill_h * 0.5f,
-                                 XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                                 XMB_GLASS_PILL_B, 0.70f);
         render_draw_rect_rounded_lines(ux, uy, uw, pill_h, pill_h * 0.5f,
                                        1.0f * u,
                                        XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
@@ -417,10 +401,6 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         {
             float av_cx = ux + 16.0f * u + avatar * 0.5f;
             float av_cy = uy + pill_h * 0.5f;
-            render_draw_circle_sector(av_cx, av_cy, avatar * 0.5f,
-                                      0.0f, 360.0f,
-                                      XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
-                                      XMB_GLOW_CYAN_B, 64.0f / 255.0f);
             render_draw_ring(av_cx, av_cy,
                              avatar * 0.5f - 0.8f * u,
                              avatar * 0.5f + 0.8f * u,

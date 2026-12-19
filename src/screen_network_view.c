@@ -304,9 +304,6 @@ draw_wifi_pill(float x, float y, float h, const char *text, float scale,
                               XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B,
                               1.0f);
     } else {
-        render_draw_rect_rounded(x, y, pw, h, h * 0.5f,
-                                 XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                                 XMB_GLASS_PILL_B, 0.65f);
         render_draw_rect_rounded_lines(x, y, pw, h, h * 0.5f, 1.0f * u,
                                        accent ? XMB_FOCUS_R : XMB_OUTLINE_R,
                                        accent ? XMB_FOCUS_G : XMB_OUTLINE_G,
@@ -488,9 +485,6 @@ draw_wifi_left_panel(struct playos_shell *s, float u, float x, float y,
                                        0.85f);
     }
 
-    render_draw_rect_rounded(x + pad, card_y + pad, icon_d, icon_d,
-                             12.0f * u, XMB_PRIMARY_R, XMB_PRIMARY_G,
-                             XMB_PRIMARY_B, 0.22f);
     render_draw_rect_rounded_lines(x + pad, card_y + pad, icon_d, icon_d,
                                    12.0f * u, 1.0f * u,
                                    XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B,
@@ -812,19 +806,11 @@ network_draw_header(struct playos_shell *s, float u, float safe_x, float safe_y)
         int active = (s->network.view_tab == i);
 
         if (active) {
-            render_draw_rect_rounded(x, pill_y, pw, pill_h,
-                                     pill_h * 0.5f,
-                                     XMB_SURF_HIGH_R, XMB_SURF_HIGH_G,
-                                     XMB_SURF_HIGH_B, 0.90f);
             render_draw_rect_rounded_lines(x, pill_y, pw, pill_h,
                                            pill_h * 0.5f, 1.2f * u,
                                            XMB_FOCUS_R, XMB_FOCUS_G,
                                            XMB_FOCUS_B, 0.95f);
         } else {
-            render_draw_rect_rounded(x, pill_y, pw, pill_h,
-                                     pill_h * 0.5f,
-                                     XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                                     XMB_GLASS_PILL_B, 0.60f);
             render_draw_rect_rounded_lines(x, pill_y, pw, pill_h,
                                            pill_h * 0.5f, 1.0f * u,
                                            XMB_OUTLINE_VAR_R,
@@ -848,9 +834,6 @@ network_draw_header(struct playos_shell *s, float u, float safe_x, float safe_y)
     sp_w = render_text_width_face(RENDER_FONT_MONO, status_pill, tscale)
            + 40.0f * u;
     sp_x = w - safe_x - sp_w;
-    render_draw_rect_rounded(sp_x, pill_y, sp_w, pill_h, pill_h * 0.5f,
-                             XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                             XMB_GLASS_PILL_B, 0.68f);
     render_draw_rect_rounded_lines(sp_x, pill_y, sp_w, pill_h,
                                    pill_h * 0.5f, 1.0f * u,
                                    XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
@@ -1078,9 +1061,6 @@ network_draw_service_card(struct playos_shell *s, float u, float x, float y,
                                        XMB_OUTLINE_VAR_B, 0.82f);
     }
 
-    render_draw_circle(icon_cx, icon_cy, icon_d * 0.5f,
-                       XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
-                       focused ? 0.25f : 0.18f);
     render_draw_circle_lines(icon_cx, icon_cy, icon_d * 0.5f,
                              focused ? XMB_FOCUS_R : XMB_OUTLINE_R,
                              focused ? XMB_FOCUS_G : XMB_OUTLINE_G,
@@ -1139,9 +1119,6 @@ network_draw_tab_card(struct playos_shell *s, float u, float x, float y,
                                    XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
                                    XMB_OUTLINE_VAR_B, 0.82f);
 
-    render_draw_circle(x + pad + icon_d * 0.5f, y + pad + icon_d * 0.5f,
-                       icon_d * 0.5f, XMB_PRIMARY_R, XMB_PRIMARY_G,
-                       XMB_PRIMARY_B, 0.20f);
     render_draw_circle_lines(x + pad + icon_d * 0.5f,
                              y + pad + icon_d * 0.5f, icon_d * 0.5f,
                              XMB_OUTLINE_R, XMB_OUTLINE_G, XMB_OUTLINE_B,

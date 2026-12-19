@@ -197,9 +197,6 @@ splash_draw_hint(struct playos_shell *s, float u, float alpha)
     float apx = (float)render_font_size(ascale);
     float aw = render_text_width_face(RENDER_FONT_MONO, "A", ascale);
 
-    render_draw_rect_rounded(x, y, pill_w, pill_h, pill_h * 0.5f,
-                             XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                             XMB_GLASS_PILL_B, 0.60f * alpha);
     render_draw_rect_rounded_lines(x, y, pill_w, pill_h, pill_h * 0.5f,
                                    1.0f * u,
                                    XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,

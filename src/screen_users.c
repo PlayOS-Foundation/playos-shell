@@ -1074,9 +1074,6 @@ users_draw_strip_node(struct playos_shell *s, int idx, float cx,
         tw = render_text_width_face(RENDER_FONT_MONO, meta, mscale);
         pw = tw + 22.0f * u;
         pill_y = name_y + label_px + 8.0f * u;
-        users_draw_pill(cx - pw * 0.5f, pill_y, pw, ph,
-                        XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                        XMB_GLASS_PILL_B, 0.80f * meta_a);
         render_draw_rect_rounded_lines(cx - pw * 0.5f, pill_y, pw, ph,
                                        ph * 0.5f, 1.0f * u,
                                        XMB_PRIMARY_R, XMB_PRIMARY_G,
@@ -1362,7 +1359,6 @@ users_draw_footer(struct playos_shell *s, float u)
     const char *a_label = s->users.cursor == s->users.count + 1
                         ? "Create" : "Sign In";
     float total = xmb_footer_measure_item(u, "A", a_label, 0) + gap
-                + xmb_footer_measure_item(u, "Y", "Options", 0) + gap
                 + xmb_footer_measure_item(u, "L1/R1", "Switch User", 1);
     float x = (w - total) * 0.5f;
     struct xmb_footer_item_cfg fc = {
@@ -1385,8 +1381,6 @@ users_draw_footer(struct playos_shell *s, float u)
     fc.label_r = XMB_ON_SURF_VAR_R;
     fc.label_g = XMB_ON_SURF_VAR_G;
     fc.label_b = XMB_ON_SURF_VAR_B;
-    xmb_draw_footer_item(x, cy, u, "Y", "Options", &fc);
-    x += xmb_footer_measure_item(u, "Y", "Options", 0) + gap;
     fc.pill = 1;
     xmb_draw_footer_item(x, cy, u, "L1/R1", "Switch User", &fc);
     {

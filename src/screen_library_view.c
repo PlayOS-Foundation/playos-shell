@@ -206,16 +206,10 @@ library_draw_content(struct playos_shell *s, float u,
                                          XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
                                          XMB_GLOW_CYAN_B, 0.020f);
             }
-            render_draw_rect_rounded(px, by, bw, bh, bh * 0.5f,
-                                     XMB_SURF_HIGH_R, XMB_SURF_HIGH_G,
-                                     XMB_SURF_HIGH_B, 0.90f);
             render_draw_rect_rounded_lines(px, by, bw, bh, bh * 0.5f,
                                            1.0f * u, XMB_FOCUS_R,
                                            XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
         } else {
-            render_draw_rect_rounded(px, by, bw, bh, bh * 0.5f,
-                                     XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                                     XMB_GLASS_PILL_B, 0.60f);
             render_draw_rect_rounded_lines(px, by, bw, bh, bh * 0.5f,
                                            1.0f * u, XMB_OUTLINE_VAR_R,
                                            XMB_OUTLINE_VAR_G,
@@ -244,9 +238,6 @@ library_draw_content(struct playos_shell *s, float u,
         tw = render_text_width_face(RENDER_FONT_MONO, storage, scale);
         bw = 16.0f * u * 2.0f + icon_sz + 8.0f * u + tw;
         bx = w - safe_x - bw;
-        render_draw_rect_rounded(bx, by, bw, pill_h, pill_h * 0.5f,
-                                 XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                                 XMB_GLASS_PILL_B, 0.70f);
         render_draw_rect_rounded_lines(bx, by, bw, pill_h,
                                        pill_h * 0.5f, 1.0f * u,
                                        XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,

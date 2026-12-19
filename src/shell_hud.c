@@ -503,9 +503,6 @@ shell_hud_draw_telemetry(struct playos_shell *s, float right_x, float y,
     }
     pill_w = content_w + pad_x * 2.0f;
     x = right_x - pill_w;
-    render_draw_rect_rounded(x, y, pill_w, pill_h, pill_h * 0.5f,
-                             XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                             XMB_GLASS_PILL_B, 0.70f);
     render_draw_rect_rounded_lines(x, y, pill_w, pill_h, pill_h * 0.5f,
                                    1.0f * u,
                                    XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,

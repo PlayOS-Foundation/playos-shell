@@ -503,9 +503,6 @@ settings_draw_panel(struct playos_shell *s)
     pill_h = 26.0f * u;
     pill_x = (float)s->output_width - safe_x - pill_w;
     pill_y = header_y + (title_px - pill_h) * 0.5f;
-    render_draw_rect_rounded(pill_x, pill_y, pill_w, pill_h, pill_h * 0.5f,
-                             XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                             XMB_GLASS_PILL_B, 0.65f);
     render_draw_rect_rounded_lines(pill_x, pill_y, pill_w, pill_h,
                                    pill_h * 0.5f, 1.0f * u,
                                    XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
@@ -563,11 +560,6 @@ draw_display_row(struct playos_shell *s, const char *label, const char *value,
     settings_layout_get(s, &l);
 
     if (selected) {
-        render_draw_rect_rounded(x - 12.0f * l.u, y - px * 0.20f,
-                                 l.w + 24.0f * l.u, row_h,
-                                 12.0f * l.u,
-                                 XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                                 XMB_GLASS_PILL_B, 0.72f);
         render_draw_rect_rounded_lines(x - 12.0f * l.u, y - px * 0.20f,
                                        l.w + 24.0f * l.u, row_h,
                                        12.0f * l.u, 1.0f * l.u,
@@ -794,11 +786,6 @@ draw_toggle_row(struct playos_shell *s, const char *label, const char *state,
     sw = render_text_width_face(RENDER_FONT_BODY, state, l.body);
     shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &ar, &ag, &ab);
     if (selected) {
-        render_draw_rect_rounded(l.x - 12.0f * l.u, y - l.body_px * 0.20f,
-                                 l.w + 24.0f * l.u, row_h,
-                                 12.0f * l.u,
-                                 XMB_GLASS_PILL_R, XMB_GLASS_PILL_G,
-                                 XMB_GLASS_PILL_B, 0.72f);
         render_draw_rect_rounded_lines(l.x - 12.0f * l.u,
                                        y - l.body_px * 0.20f,
                                        l.w + 24.0f * l.u, row_h,
