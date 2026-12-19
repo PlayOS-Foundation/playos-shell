@@ -217,6 +217,11 @@ draw over `shell_background.c` with `shell_theme` colours, `UI_FONT_*` roles and
 ## Settings and UI Feedback (Sprint 32)
 
 - Persisted options live in the versioned `/data/config/settings.json` store (S37); the legacy `theme`, `status-bar`, `reduce-motion` and `ui-sounds` files are migrated on first load.
+- **Waves & stars (S80):** `shell_effects.c/.h` owns the XMB wave/particle renderer,
+  classic ribbon background and splash waves/stars. One per-user flag `waves_stars`
+  (default true, Appearance → `Waves & stars` On/Off) gates all of them; base gradients and
+  static glows remain. `xmb_draw_backdrop()`, `shell_background_draw()` and the splash call
+  the component.
 - **Unified Shell Bar (S80):** `shell_bar_draw_status()` is the single renderer and
   visibility model for Time, Wi-Fi, Battery, Profile and Hz across Login, the XMB top bar
   and classic screens; `shell_hud_draw()`/`shell_hud_draw_login()` and `xmb_draw_topbar()`

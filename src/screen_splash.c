@@ -10,6 +10,7 @@
 
 #include "shell.h"
 #include "shell_tokens.h"
+#include "shell_effects.h"
 #include "xmb_ui.h"
 #include "shell_svg.h"
 #include "playos/playos_logging.h"
@@ -119,60 +120,6 @@ screen_splash_busy(const struct playos_shell *s)
     return s && s->splash.active;
 }
 
-static void
-splash_draw_waves(struct playos_shell *s, float u, float alpha)
-{
-    static const struct {
-        float amp, freq, speed, ybase, a, width;
-    } ribbons[3] = {
-        { 46.0f, 0.0028f, 0.7f, 0.56f, 0.22f, 1.8f },
-        { 64.0f, 0.0021f, 0.5f, 0.62f, 0.14f, 1.2f },
-        { 34.0f, 0.0036f, 0.9f, 0.51f, 0.10f, 1.0f },
-    };
-    float w = (float)s->output_width;
-    float h = (float)s->output_height;
-    float dw = w / u;
-    float dh = h / u;
-    float t = (float)(s->elapsed_time - s->splash.started_at) * 0.48f;
-
-    for (int r = 0; r < 3; r++) {
-        float ybase = dh * ribbons[r].ybase;
-        float px = 0.0f, py = 0.0f;
-        for (float x = 0.0f; x <= dw; x += 12.0f) {
-            float y = ybase
-                    + sinf(x * ribbons[r].freq + t * ribbons[r].speed)
-                      * ribbons[r].amp
-                    + cosf(x * 0.0014f - t * 0.4f)
-                      * (ribbons[r].amp * 0.45f);
-            if (x > 0.0f)
-                render_draw_line(px * u, py * u, x * u, y * u,
-                                 ribbons[r].width * u,
-                                 XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
-                                 XMB_GLOW_CYAN_B,
-                                 ribbons[r].a * alpha);
-            px = x;
-            py = y;
-        }
-    }
-
-    for (int i = 0; i < 34; i++) {
-        float r = (float)(i % 3) + 0.8f;
-        float pa = 0.12f + (float)(i % 5) * 0.05f;
-        float vx = 0.12f + (float)(i % 4) * 0.04f;
-        float vy = -0.05f + (float)(i % 3) * 0.03f;
-        float px = fmodf((float)((i * 97) % 1280) + t * 60.0f * vx,
-                         1280.0f);
-        float py = fmodf((float)((i * 53) % 720) + t * 60.0f * vy,
-                         720.0f);
-        if (px < 0.0f)
-            px += 1280.0f;
-        if (py < 0.0f)
-            py += 720.0f;
-        render_draw_circle(px * u, py * u, r * u,
-                           0.564706f, 0.811765f, 1.0f, pa * alpha);
-    }
-}
-
 void
 screen_splash_draw(struct playos_shell *s)
 {
@@ -199,7 +146,7 @@ screen_splash_draw(struct playos_shell *s)
                                 alpha,
                                 XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B,
                                 alpha);
-    splash_draw_waves(s, u, alpha);
+    shell_effects_draw_splash(s, u, alpha);
 
     cx = w * 0.5f;
     cy = h * 0.5f;

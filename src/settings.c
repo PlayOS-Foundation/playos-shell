@@ -160,6 +160,7 @@ set_defaults(struct shell_settings *st)
     st->status_battery = true;
     st->status_profile = true;
     st->status_hz = true;
+    st->waves_stars = true;
     snprintf(st->time_zone, sizeof(st->time_zone), "UTC");
     st->brightness = -1;
     st->volume = -1;
@@ -262,6 +263,8 @@ parse_profile_fields(const char *json, struct shell_settings *st)
             st->status_profile = b != 0;
         if (json_util_get_bool(json, "status_hz", &b))
             st->status_hz = b != 0;
+        if (json_util_get_bool(json, "waves_stars", &b))
+            st->waves_stars = b != 0;
     }
     {
         int ts = 0;
@@ -403,7 +406,7 @@ build_profile_json(char *buf, size_t n, const struct shell_settings *st)
         "\"reduce_motion\":%s,\"ui_sounds\":%s,\"text_scale\":%d,"
         "\"status_time\":%s,\"status_wifi\":%s,"
         "\"status_battery\":%s,\"status_profile\":%s,"
-        "\"status_hz\":%s,\"favorites\":[",
+        "\"status_hz\":%s,\"waves_stars\":%s,\"favorites\":[",
         SETTINGS_VERSION, st->theme, st->accent, st->status_bar,
         st->screenshot ? "true" : "false",
         st->reduce_motion ? "true" : "false",
@@ -412,7 +415,8 @@ build_profile_json(char *buf, size_t n, const struct shell_settings *st)
         st->status_wifi ? "true" : "false",
         st->status_battery ? "true" : "false",
         st->status_profile ? "true" : "false",
-        st->status_hz ? "true" : "false");
+        st->status_hz ? "true" : "false",
+        st->waves_stars ? "true" : "false");
     if (off < 0 || (size_t)off >= n)
         return -1;
 
@@ -642,6 +646,7 @@ apply_to_shell(struct playos_shell *s, const struct shell_settings *st)
     s->status_battery = st->status_battery;
     s->status_profile = st->status_profile;
     s->status_hz = st->status_hz;
+    s->waves_stars = st->waves_stars;
     snprintf(s->hdmi_mode, sizeof(s->hdmi_mode), "%s", st->hdmi_mode);
     (void)settings_write_hdmi_mode(s->hdmi_mode);
     s->screenshot_enabled = st->screenshot;
@@ -767,6 +772,7 @@ capture_store(struct playos_shell *s, struct shell_settings *st)
     st->status_battery = s->status_battery;
     st->status_profile = s->status_profile;
     st->status_hz = s->status_hz;
+    st->waves_stars = s->waves_stars;
     snprintf(st->hdmi_mode, sizeof(st->hdmi_mode), "%s", s->hdmi_mode);
     st->screenshot = s->screenshot_enabled;
     st->reduce_motion = s->reduce_motion;

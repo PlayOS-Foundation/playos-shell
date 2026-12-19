@@ -10,6 +10,7 @@
 #include "ui_metrics.h"
 #include "shell_hud.h"
 #include "shell_bar.h"
+#include "shell_effects.h"
 #include "shell_icons.h"
 #include "icon_registry.h"
 #include "playos/playos_system.h"
@@ -115,68 +116,6 @@ xmb_draw_glow(float cx, float cy, float radius,
 }
 
 void
-xmb_draw_waves(struct playos_shell *s, float u,
-               const struct xmb_backdrop_cfg *cfg)
-{
-    float w, h, design_w, base, time;
-    int count;
-
-    if (!s || !cfg)
-        return;
-    count = cfg->wave_count;
-    if (count <= 0 || u <= 0.0f)
-        return;
-
-    w = (float)s->output_width;
-    h = (float)s->output_height;
-    design_w = w / u;
-    base = h * cfg->wave_base_frac;
-    time = (float)s->bg_anim_time * 0.48f;
-
-    for (int i = 0; i < count; i++) {
-        float amp = (62.0f + (float)i * 4.0f) * u;
-        float phase = time + (float)i * 0.20f;
-        float offset = base
-                     + ((float)i - (float)count * 0.5f) * cfg->wave_spacing * u;
-        float alpha = cfg->wave_alpha_base
-                    + (float)(i % 3) * cfg->wave_alpha_step;
-        float lw = (i == cfg->wave_highlight ? 2.2f : 1.3f) * u;
-        float px = 0.0f, py = 0.0f;
-        const int segs = 140;
-
-        for (int k = 0; k <= segs; k++) {
-            float xd = design_w * (float)k / (float)segs;
-            float y = offset
-                    + sinf(xd * cfg->wave_freq_a + phase) * amp
-                    + cosf(xd * cfg->wave_freq_a * cfg->wave_freq_b_scale
-                           - phase * cfg->wave_phase_mul) * amp * 0.45f;
-            float xs = xd * u;
-            if (k > 0)
-                render_draw_line(px, py, xs, y, lw,
-                                 cfg->wave_r, cfg->wave_g, cfg->wave_b,
-                                 alpha);
-            px = xs;
-            py = y;
-        }
-    }
-
-    if (cfg->particle_count > 0) {
-        float at = (float)s->bg_anim_time;
-        for (int i = 0; i < cfg->particle_count; i++) {
-            float pr = ((float)(i % 3)) * 0.7f + 0.8f;
-            float pa = 0.12f + (float)(i % 4) * 0.06f;
-            float vx = 0.15f + (float)(i % 3) * 0.08f;
-            float pxx = fmodf((float)((i * 97) % 1280) + at * 60.0f * vx,
-                              1280.0f);
-            float pyy = (float)((i * 53) % 720);
-            render_draw_circle(pxx * u, pyy * u, pr * u,
-                               XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
-                               pa);
-        }
-    }
-}
-
-void
 xmb_draw_backdrop(struct playos_shell *s, float u,
                   const struct xmb_backdrop_cfg *cfg)
 {
@@ -195,7 +134,8 @@ xmb_draw_backdrop(struct playos_shell *s, float u,
                                 XMB_BG_MID_R, XMB_BG_MID_G, XMB_BG_MID_B, 1.0f,
                                 XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B,
                                 1.0f);
-    xmb_draw_waves(s, u, cfg);
+    if (shell_effects_enabled(s))
+        shell_effects_draw_xmb_waves(s, u, cfg);
     xmb_glow_ensure();
     for (int i = 0; i < cfg->glow_layer_count && i < 2; i++) {
         xmb_draw_glow_ellipse(w * 0.5f, h * 0.5f,

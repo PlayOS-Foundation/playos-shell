@@ -59,8 +59,6 @@ void xmb_draw_glow_ellipse(float cx, float cy, float rx, float ry,
                            float r, float g, float b, float a);
 void xmb_draw_glow(float cx, float cy, float radius,
                    float r, float g, float b, float a);
-void xmb_draw_waves(struct playos_shell *s, float u,
-                    const struct xmb_backdrop_cfg *cfg);
 void xmb_draw_backdrop(struct playos_shell *s, float u,
                        const struct xmb_backdrop_cfg *cfg);
 void xmb_draw_home_backdrop(struct playos_shell *s, float u);

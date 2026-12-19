@@ -219,6 +219,7 @@ set(SHELL_SOURCES
     src/hud_model.c
     src/shell_hud.c
     src/shell_bar.c
+    src/shell_effects.c
     src/shell_icons.c
     src/ui_chrome.c
     src/icon_registry.c

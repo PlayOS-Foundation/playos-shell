@@ -14,6 +14,7 @@
 #include "shell_background.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
+#include "shell_effects.h"
 
 #include <math.h>
 #include <string.h>
@@ -24,36 +25,6 @@ clamp01(float v)
     if (v < 0.0f) return 0.0f;
     if (v > 1.0f) return 1.0f;
     return v;
-}
-
-static void
-draw_ribbon(struct playos_shell *s, float base_y_frac, float amp_frac,
-            float wavelength_frac, float phase, float thick_frac,
-            float r, float g, float b, float alpha)
-{
-    int w = s->output_width;
-    int h = s->output_height;
-    const int segments = 16;
-    float time = (float)s->bg_anim_time;
-
-    float px = 0.0f, py = 0.0f;
-    for (int i = 0; i <= segments; i++) {
-        float t = (float)i / (float)segments;
-        float x = -w * 0.06f + t * (float)w * 1.12f;
-        float u = x / ((float)w * wavelength_frac);
-        float y = ((float)h) * base_y_frac
-                + ((float)h) * amp_frac
-                  * sinf(u * 6.2831853f + phase + time * 0.55f)
-                + ((float)h) * amp_frac * 0.35f
-                  * sinf(u * 11.3f - phase * 0.7f + time * 0.32f);
-        if (i > 0) {
-            float a = alpha * (0.55f + 0.45f * sinf(t * 3.14159f));
-            render_draw_line(px, py, x, y,
-                             ((float)h) * thick_frac, r, g, b, a);
-        }
-        px = x;
-        py = y;
-    }
 }
 
 static void
@@ -120,14 +91,5 @@ shell_background_draw(struct playos_shell *s)
               ar, ag, ab, 0.07f * dim);
 
     /* Flowing ribbon bands, lower-left to upper-right. */
-    float fr = ui_lerpf(t->bg_r, t->focus_r, 0.72f);
-    float fg = ui_lerpf(t->bg_g, t->focus_g, 0.72f);
-    float fb = ui_lerpf(t->bg_b, t->focus_b, 0.72f);
-
-    draw_ribbon(s, 0.78f, 0.060f, 1.10f, 0.2f, 0.030f,
-                ar, ag, ab, 0.14f * dim);
-    draw_ribbon(s, 0.70f, 0.075f, 0.92f, 1.6f, 0.022f,
-                fr, fg, fb, 0.10f * dim);
-    draw_ribbon(s, 0.86f, 0.050f, 1.35f, 3.0f, 0.016f,
-                ar, ag, ab, 0.11f * dim);
+    shell_effects_draw_classic_waves(s);
 }

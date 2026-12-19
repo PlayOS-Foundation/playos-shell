@@ -597,7 +597,7 @@ screen_settings_update(struct playos_shell *s)
 
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) && *cursor > 0)
             (*cursor)--;
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 10)
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 11)
             (*cursor)++;
 
         if (*cursor == 0 && (left || right || south)) {
@@ -635,6 +635,9 @@ screen_settings_update(struct playos_shell *s)
             shell_ui_sounds_setting_save(s);
             shell_ui_sounds_set_enabled(s, s->ui_sounds);
         } else if (*cursor == 10 && (left || right || south)) {
+            s->waves_stars = south ? !s->waves_stars : right;
+            settings_mark_dirty(s);
+        } else if (*cursor == 11 && (left || right || south)) {
             static const int opts[3] = { 100, 110, 120 };
             int idx = s->text_scale >= 120 ? 2
                     : (s->text_scale >= 110 ? 1 : 0);
@@ -1351,7 +1354,7 @@ draw_appearance_tab(struct playos_shell *s)
 
     {
         bool bar_on = s->status_bar_mode != SHELL_STATUS_BAR_OFF;
-        float step = l.body_px * 1.45f;
+        float step = l.body_px * 1.30f;
 
         draw_toggle_row(s, "Status bar", bar_on ? "On" : "Off",
                         bar_on, toggle_y, cursor == 2);
@@ -1371,13 +1374,16 @@ draw_appearance_tab(struct playos_shell *s)
         draw_toggle_row(s, "UI sounds", s->ui_sounds ? "On" : "Off",
                         s->ui_sounds, toggle_y + step * 7.0f,
                         cursor == 9);
+        draw_toggle_row(s, "Waves & stars", s->waves_stars ? "On" : "Off",
+                        s->waves_stars, toggle_y + step * 8.0f,
+                        cursor == 10);
         {
             const char *ts_label = s->text_scale >= 120 ? "Large"
                                  : (s->text_scale >= 110 ? "Standard"
                                                          : "Compact");
 
             draw_toggle_row(s, "Text size", ts_label, true,
-                            toggle_y + step * 8.0f, cursor == 10);
+                            toggle_y + step * 9.0f, cursor == 11);
         }
     }
 }

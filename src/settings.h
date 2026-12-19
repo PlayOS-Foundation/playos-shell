@@ -31,6 +31,7 @@ struct shell_settings {
     bool status_battery;
     bool status_profile;
     bool status_hz;
+    bool waves_stars;
     char time_zone[40];     /* Sprint 49: IANA id, e.g. "Europe/Athens" */
     int  brightness;        /* system-wide backlight 0..100, -1 = not stored */
     int  volume;            /* system-wide master volume 0..100, -1 = default */

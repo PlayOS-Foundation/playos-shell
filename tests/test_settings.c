@@ -92,6 +92,7 @@ main(void)
     CHECK(s.status_time && s.status_wifi && s.status_battery &&
           s.status_profile && s.status_hz,
           "default status items all visible");
+    CHECK(s.waves_stars, "default waves & stars enabled");
     CHECK(ui_metrics_text_scale() >
               ((float)s.text_scale / 100.0f) - 0.001f &&
           ui_metrics_text_scale() <
@@ -158,6 +159,7 @@ main(void)
     s.text_scale = 120;
     s.status_wifi = false;
     s.status_hz = false;
+    s.waves_stars = false;
     settings_mark_dirty(&s);
     settings_flush_now(&s);
     {
@@ -182,8 +184,9 @@ main(void)
         CHECK(strstr(profj, "\"text_scale\":120") != NULL,
               "text scale persisted per profile");
         CHECK(strstr(profj, "\"status_wifi\":false") != NULL &&
-              strstr(profj, "\"status_hz\":false") != NULL,
-              "status item flags persisted per profile");
+              strstr(profj, "\"status_hz\":false") != NULL &&
+              strstr(profj, "\"waves_stars\":false") != NULL,
+              "status/effects flags persisted per profile");
         memset(&s, 0, sizeof(s));
         settings_load(&s);
         CHECK(s.audio_volume_percent == 45,
@@ -192,6 +195,7 @@ main(void)
         CHECK(!s.status_wifi && !s.status_hz && s.status_time &&
               s.status_battery && s.status_profile,
               "status item flags restored on load");
+        CHECK(!s.waves_stars, "waves & stars restored on load");
     }
 
     /* 4. Corrupt live profile file falls back to its backup. */
