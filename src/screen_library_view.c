@@ -215,10 +215,6 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
         float ry = cursor_y + (float)i * row_h;
 
         if (active) {
-            render_draw_rect_rounded(inner_x, ry + row_h * 0.14f,
-                                     3.0f * u, row_h * 0.72f,
-                                     1.5f * u, XMB_FOCUS_R, XMB_FOCUS_G,
-                                     XMB_FOCUS_B, 0.95f);
             xmb_draw_text_glow_face(RENDER_FONT_BODY_MEDIUM,
                                     filter_names[i], inner_x + 14.0f * u,
                                     ry + (row_h - row_px) * 0.5f, row_scale,
