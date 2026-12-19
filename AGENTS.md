@@ -21,7 +21,7 @@ HOME (OpenXMB top-nav: Games / Media / Network / Settings)
   ├── Library tile ────────────── LIBRARY (OpenXMB Game Library: All/Installed/Demos)
   ├── Media pill ──────────────── GALLERY (screenshots & albums)
   ├── Network pill ────────────── NETWORK (OpenXMB: connection card, AP/action list, OSK)
-  ├── Settings pill ───────────── SETTINGS (five-tab OpenXMB panel, no tab strip)
+  ├── Settings pill ───────────── SETTINGS (8-card Stitch hub → 5 detail areas)
   └── Y Options (any focus) ───── SYSTEM (OpenXMB: 10 System + 3 Power rows, modals)
         ├── About / Screenshots / Date & Time / Switch User / Log Out
         └── Power: Sleep / Restart / Power Off (confirms; destructive actions human-only)
@@ -54,7 +54,7 @@ src/
 ├── home_model.c/.h     ← pure Home recent-row/tile model
 ├── screen_library.c    ← installed-game manifest/icon loader
 ├── screen_game_detail.c← game detail panel + launch confirm
-├── screen_settings.c   ← five-tab OpenXMB Settings panel (no tab strip)
+├── screen_settings.c   ← Settings hub (8 cards) + five detail areas
 ├── screen_system.c     ← System/Power actions, row labels/values and modals (S29/S71)
 ├── screen_system_view.c/.h ← OpenXMB System & Power screen (SCREEN_SYSTEM)
 ├── screen_time.c       ← Date & Time scene (S47): clock status, sync, offset, manual set
@@ -149,7 +149,9 @@ CMakeLists.txt
 - OpenXMB input: Home D-pad left/right = tiles, up = top nav (Games/Media/Network/Settings),
   down = quick cards, A select (Store tile opens `SCREEN_STORE`), X/SELECT search, Y Options
   opens System, B user picker. Store: B/EAST returns Home; A shows a local placeholder toast.
-  Settings: L1/R1 cycles the five tabs; D-pad/L/R change values; B returns Home.
+  Settings: 4×2 hub grid (D-pad, A opens an area, Network/System cards jump to
+  those screens, Storage placeholder toast, B Home); inside an area L1/R1 cycles
+  areas, D-pad/L/R change values, B returns to the hub.
   Library: L1/R1 filter tabs, D-pad grid, A select, B Home. Network: L1/R1 switch tabs
   (Overview / Wi-Fi / Downloads / Cloud & Remote); Overview D-pad left/right picks the four
   service cards, A opens Wi-Fi or a coming-soon toast; Wi-Fi D-pad list, A connect, Y scan,

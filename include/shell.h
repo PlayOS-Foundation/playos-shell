@@ -238,6 +238,8 @@ struct playos_shell {
     float  settings_content_scroll; /* vertical content scroll offset (px) */
     int    settings_appearance_cursor; /* 0 = theme, 1 = status bar */
     int    settings_display_cursor;    /* 0 = brightness, 1 = HDMI output (S40) */
+    int    settings_hub_cursor;        /* Settings hub card 0..7 */
+    int    settings_hub_open;          /* 1 = inside a settings area */
 
     /* ── Status bar (persisted appearance option) ── */
     int    status_bar_mode;         /* enum shell_status_bar_mode */

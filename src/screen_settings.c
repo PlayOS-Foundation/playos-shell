@@ -10,6 +10,8 @@
 #include "shell.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
+#include "shell_icons.h"
+#include "icon_registry.h"
 #include "xmb_ui.h"
 #include "settings.h"
 
@@ -26,6 +28,7 @@
 #include <ctype.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #define TAB_DISPLAY    SHELL_TAB_DISPLAY
@@ -35,9 +38,149 @@
 #define TAB_APPEARANCE SHELL_TAB_APPEARANCE
 #define TAB_COUNT      SHELL_TAB_COUNT
 
-static const char *tab_names[TAB_COUNT] = {
-    "Display", "Audio", "Power", "Input", "Appearance"
+#define SETTINGS_HUB_CARDS 8
+
+static const char *const k_area_titles[SETTINGS_HUB_CARDS] = {
+    "Display & Video", "Appearance & Theme", "Audio & Voice",
+    "Controller & Input", "Performance & Power", "Network",
+    "Storage & Saves", "System & Updates"
 };
+
+static const char *const k_area_details[SETTINGS_HUB_CARDS] = {
+    "Brightness, HDMI output mode, and display refresh diagnostics.",
+    "Theme palette, accent colour, status bar, motion, and UI sounds.",
+    "Audio output, volume, and mixer diagnostics.",
+    "Live controller button and analog stick diagnostics.",
+    "Performance profile and battery/thermal status.",
+    "Wi-Fi networks, downloads, and cloud/remote services.",
+    "Internal storage usage and save data overview.",
+    "Updates, profiles, date & time, about, and power actions."
+};
+
+static int
+settings_area_tab(int idx)
+{
+    switch (idx) {
+    case 0: return TAB_DISPLAY;
+    case 1: return TAB_APPEARANCE;
+    case 2: return TAB_AUDIO;
+    case 3: return TAB_INPUT;
+    case 4: return TAB_POWER;
+    default: return -1;
+    }
+}
+
+static int
+settings_hub_from_tab(int tab)
+{
+    switch (tab) {
+    case TAB_DISPLAY:    return 0;
+    case TAB_APPEARANCE: return 1;
+    case TAB_AUDIO:      return 2;
+    case TAB_INPUT:      return 3;
+    case TAB_POWER:      return 4;
+    default:             return 0;
+    }
+}
+
+static void
+settings_area_summary(struct playos_shell *s, int idx, char *out,
+                      size_t out_sz)
+{
+    if (!out || out_sz == 0)
+        return;
+    out[0] = '\0';
+    switch (idx) {
+    case 0: {
+        int p = s->display_brightness_valid ? s->display_brightness : -1;
+        const char *hdmi = strcmp(s->hdmi_mode, "external") == 0
+                         ? "External" : "Mirror";
+        if (p >= 0 && s->display_info_valid && s->display_refresh_hz > 0.5f)
+            snprintf(out, out_sz, "%d%% • %s • %dHz", p, hdmi,
+                     (int)(s->display_refresh_hz + 0.5f));
+        else if (p >= 0)
+            snprintf(out, out_sz, "%d%% • %s", p, hdmi);
+        else
+            snprintf(out, out_sz, "%s", hdmi);
+        break;
+    }
+    case 1: {
+        const struct shell_palette_desc *pal =
+            shell_palette_at(shell_palette_index());
+        const struct shell_accent_desc *acc =
+            shell_accent_at(shell_accent_index());
+        snprintf(out, out_sz, "%s • %s",
+                 pal ? pal->label : "Blue",
+                 acc ? acc->label : "Auto");
+        break;
+    }
+    case 2: {
+        int vol = s->audio_volume_percent;
+        if (vol < 0) vol = 0;
+        if (vol > 100) vol = 100;
+        snprintf(out, out_sz, "%d%% Volume • ALSA", vol);
+        break;
+    }
+    case 3: {
+        const char *model = playos_system_device_model();
+        snprintf(out, out_sz, "%s • Live Test",
+                 (model && model[0]) ? model : "Controller");
+        break;
+    }
+    case 4: {
+        const char *profile = "Balanced";
+        if (s->power_info.active_profile == PLAYOS_PERF_POWER_SAVE)
+            profile = "Power Save";
+        else if (s->power_info.active_profile == PLAYOS_PERF_PERFORMANCE)
+            profile = "Performance";
+        if (s->power_info_valid && s->power_info.battery_percent >= 0)
+            snprintf(out, out_sz, "%s • %d%%", profile,
+                     s->power_info.battery_percent);
+        else
+            snprintf(out, out_sz, "%s", profile);
+        break;
+    }
+    case 5: {
+        const char *st = net_state(s);
+        const char *ssid = net_ssid(s);
+        const char *label = "Offline";
+        if (st && strcmp(st, "connected") == 0)
+            label = "Connected";
+        else if (st && strcmp(st, "connecting") == 0)
+            label = "Connecting";
+        else if (st && strcmp(st, "failed") == 0)
+            label = "Failed";
+        if (strcmp(label, "Connected") == 0 && ssid && ssid[0])
+            snprintf(out, out_sz, "%s • %.42s", label, ssid);
+        else
+            snprintf(out, out_sz, "%s", label);
+        break;
+    }
+    case 6: {
+        struct statvfs st;
+        if (statvfs("/data", &st) == 0 && st.f_frsize > 0) {
+            unsigned long long gb =
+                (unsigned long long)st.f_bavail *
+                (unsigned long long)st.f_frsize / (1024ULL * 1024ULL * 1024ULL);
+            snprintf(out, out_sz, "%llu GB Free • /data", gb);
+        } else {
+            snprintf(out, out_sz, "Storage overview");
+        }
+        break;
+    }
+    default:
+        snprintf(out, out_sz, "Updates • Profiles • Time");
+        break;
+    }
+}
+
+static void
+settings_area_summary_power(struct playos_shell *s)
+{
+    if (!s->power_info_valid &&
+        playos_power_get_info(&s->power_info) == 0)
+        s->power_info_valid = true;
+}
 
 int
 settings_adjust_brightness(struct playos_shell *s, int delta)
@@ -263,7 +406,7 @@ settings_install_payload_present(struct playos_shell *s)
 bool
 screen_settings_wants_full_rate(const struct playos_shell *s)
 {
-    return s->settings_tab == TAB_INPUT;
+    return s->settings_hub_open && s->settings_tab == TAB_INPUT;
 }
 
 static void
@@ -272,6 +415,7 @@ settings_select_tab(struct playos_shell *s, int tab)
     if (tab < 0 || tab >= TAB_COUNT || tab == s->settings_tab)
         return;
     s->settings_tab = tab;
+    s->settings_hub_cursor = settings_hub_from_tab(tab);
     s->settings_content_scroll = 0.0f;
     s->settings_tab_scroll = 0.0f;
     if (tab == TAB_APPEARANCE)
@@ -281,21 +425,37 @@ settings_select_tab(struct playos_shell *s, int tab)
     shell_ui_tone_play(s, SHELL_TONE_MOVE);
 }
 
+static void
+settings_open_area(struct playos_shell *s, int tab)
+{
+    if (tab < 0 || tab >= TAB_COUNT)
+        return;
+    s->settings_tab = tab;
+    s->settings_hub_cursor = settings_hub_from_tab(tab);
+    s->settings_hub_open = 1;
+    if (tab == TAB_APPEARANCE)
+        s->settings_appearance_cursor = 0;
+    if (tab == TAB_DISPLAY)
+        s->settings_display_cursor = 0;
+    s->settings_content_scroll = 0.0f;
+    s->settings_tab_scroll = 0.0f;
+}
+
 void
 screen_settings_enter(struct playos_shell *s)
 {
     int pending = s->settings_pending_tab;
 
     s->settings_pending_tab = -1;
-    if (pending < 0 || pending >= TAB_COUNT)
-        pending = TAB_DISPLAY;
-    s->settings_tab = pending;
-    if (s->settings_tab == TAB_APPEARANCE)
-        s->settings_appearance_cursor = 0;
-    if (s->settings_tab == TAB_DISPLAY)
-        s->settings_display_cursor = 0;
-    s->settings_content_scroll = 0.0f;
-    s->settings_tab_scroll = 0.0f;
+    if (pending >= 0 && pending < TAB_COUNT) {
+        settings_open_area(s, pending);
+    } else {
+        s->settings_hub_open = 0;
+        s->settings_hub_cursor = 0;
+        s->settings_tab = TAB_DISPLAY;
+        s->settings_content_scroll = 0.0f;
+        s->settings_tab_scroll = 0.0f;
+    }
     shell_refresh_boot_slot(s);
 }
 
@@ -306,6 +466,49 @@ screen_settings_update(struct playos_shell *s)
         screen_system_update_modal(s);
         return;
     }
+
+    if (!s->settings_hub_open) {
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
+            s->settings_hub_cursor = (s->settings_hub_cursor
+                + SETTINGS_HUB_CARDS - 1) % SETTINGS_HUB_CARDS;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
+            s->settings_hub_cursor = (s->settings_hub_cursor + 1)
+                % SETTINGS_HUB_CARDS;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+            s->settings_hub_cursor = (s->settings_hub_cursor
+                + SETTINGS_HUB_CARDS - 4) % SETTINGS_HUB_CARDS;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
+            s->settings_hub_cursor = (s->settings_hub_cursor + 4)
+                % SETTINGS_HUB_CARDS;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        }
+
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+            int idx = s->settings_hub_cursor;
+            int tab = settings_area_tab(idx);
+
+            shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+            if (tab >= 0) {
+                settings_open_area(s, tab);
+            } else if (idx == 5) {
+                shell_switch_screen(s, SCREEN_NETWORK);
+            } else if (idx == 7) {
+                shell_switch_screen(s, SCREEN_SYSTEM);
+            } else {
+                shell_toast_push(s, "Storage & saves tools are coming soon",
+                                 2.5);
+            }
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+            shell_switch_screen(s, SCREEN_HOME);
+        }
+        return;
+    }
+
+    if (s->settings_hub_cursor == 4)
+        settings_area_summary_power(s);
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_L1)) {
         settings_select_tab(s, (s->settings_tab + TAB_COUNT - 1) % TAB_COUNT);
@@ -435,7 +638,10 @@ screen_settings_update(struct playos_shell *s)
     }
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-        shell_switch_screen(s, SCREEN_HOME);
+        s->settings_hub_cursor = settings_hub_from_tab(s->settings_tab);
+        s->settings_hub_open = 0;
+        s->settings_content_scroll = 0.0f;
+        s->settings_tab_scroll = 0.0f;
     }
 }
 
@@ -471,9 +677,10 @@ settings_layout_get(struct playos_shell *s, struct settings_layout *l)
 }
 
 static void
-settings_draw_panel(struct playos_shell *s)
+settings_draw_header(struct playos_shell *s, float u, const char *title,
+                     const char *subtitle)
 {
-    float u = (float)s->output_height / 720.0f;
+    float w = (float)s->output_width;
     float safe_x = XMB_SAFE_X * u;
     float safe_y = XMB_SAFE_Y * u;
     float header_y = safe_y + 72.0f * u;
@@ -481,47 +688,289 @@ settings_draw_panel(struct playos_shell *s)
     float title_px = (float)render_font_size(title_scale);
     float sub_scale = xmb_font_scale(16.0f, u);
     float sub_px = (float)render_font_size(sub_scale);
-    const char *tab = tab_names[s->settings_tab];
-    float pill_scale = xmb_font_scale(11.0f, u);
+    float title_w = render_text_width_face(RENDER_FONT_DISPLAY, title,
+                                           title_scale);
+    float sub_x = safe_x + title_w + 24.0f * u;
+    char device[96];
+    const char *model = playos_system_device_model();
+    float pill_scale = xmb_font_scale(12.5f, u);
     float pill_px = (float)render_font_size(pill_scale);
-    float pill_w, pill_h, pill_x, pill_y;
-    char pill[48];
+    float pill_w, pill_x, sub_max;
 
-    render_draw_text_face(RENDER_FONT_DISPLAY, "Settings", safe_x, header_y,
+    snprintf(device, sizeof(device), "PlayOS%s%s",
+             (model && model[0]) ? "  •  " : "",
+             (model && model[0]) ? model : "");
+    pill_w = render_text_width_face(RENDER_FONT_MONO, device, pill_scale);
+    pill_x = w - safe_x - pill_w;
+
+    render_draw_text_face(RENDER_FONT_DISPLAY, title, safe_x, header_y,
                           title_scale, XMB_ON_SURF_R, XMB_ON_SURF_G,
                           XMB_ON_SURF_B, 1.0f);
-    render_draw_text_face(RENDER_FONT_BODY,
-                          "Select an area to configure your handheld",
-                          safe_x, header_y + title_px + 8.0f * u,
-                          sub_scale, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
-                          XMB_ON_SURF_VAR_B, 0.95f);
+    sub_max = pill_x - 30.0f * u - sub_x;
+    if (sub_max > 20.0f * u && subtitle && subtitle[0])
+        render_draw_text_face_clipped(RENDER_FONT_BODY, subtitle, sub_x,
+                                      header_y + (title_px - sub_px) * 0.5f
+                                          + 2.0f * u,
+                                      sub_scale, sub_max,
+                                      XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                                      XMB_ON_SURF_VAR_B, 0.95f);
+    render_draw_circle(pill_x - 12.0f * u,
+                       header_y + (title_px - pill_px) * 0.5f
+                           + pill_px * 0.5f,
+                       3.0f * u, XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B,
+                       0.95f);
+    render_draw_text_face(RENDER_FONT_MONO, device, pill_x,
+                          header_y + (title_px - pill_px) * 0.5f,
+                          pill_scale, XMB_ON_SURF_R, XMB_ON_SURF_G,
+                          XMB_ON_SURF_B, 0.95f);
+}
 
-    snprintf(pill, sizeof(pill), "%s  %d/%d", tab,
-             s->settings_tab + 1, TAB_COUNT);
-    pill_w = render_text_width_face(RENDER_FONT_MONO, pill, pill_scale)
-             + 28.0f * u;
-    pill_h = 26.0f * u;
-    pill_x = (float)s->output_width - safe_x - pill_w;
-    pill_y = header_y + (title_px - pill_h) * 0.5f;
-    render_draw_text_face(RENDER_FONT_MONO, pill, pill_x + 14.0f * u,
-                          pill_y + (pill_h - pill_px) * 0.5f,
-                          pill_scale, XMB_PRIMARY_R, XMB_PRIMARY_G,
-                          XMB_PRIMARY_B, 0.98f);
-    (void)sub_px;
+static void
+settings_draw_area_panel(struct playos_shell *s)
+{
+    float u = (float)s->output_height / 720.0f;
+    struct settings_layout l;
 
-    {
-        struct settings_layout l;
-        l.u = u;
-        settings_layout_get(s, &l);
-        render_draw_rect_rounded(l.panel_x, l.panel_y, l.panel_w, l.panel_h,
-                                 XMB_CARD_RADIUS * u,
+    l.u = u;
+    settings_layout_get(s, &l);
+    render_draw_rect_rounded(l.panel_x, l.panel_y, l.panel_w, l.panel_h,
+                             XMB_CARD_RADIUS * u,
+                             XMB_SURF_LOW_R, XMB_SURF_LOW_G,
+                             XMB_SURF_LOW_B, 0.76f);
+    render_draw_rect_rounded_lines(l.panel_x, l.panel_y, l.panel_w,
+                                   l.panel_h, XMB_CARD_RADIUS * u,
+                                   1.0f * u, XMB_OUTLINE_VAR_R,
+                                   XMB_OUTLINE_VAR_G, XMB_OUTLINE_VAR_B,
+                                   0.78f);
+}
+
+static void
+settings_draw_area_icon(struct playos_shell *s, int idx, float cx, float cy,
+                        float size, float r, float g, float b, float a)
+{
+    float h = size * 0.5f;
+
+    switch (idx) {
+    case 0: /* display */
+        render_draw_rect_rounded_lines(cx - h, cy - h * 0.74f, size,
+                                       size * 0.72f, size * 0.12f,
+                                       size * 0.08f, r, g, b, a);
+        render_draw_line(cx, cy - h * 0.02f, cx, cy + h * 0.42f,
+                         size * 0.08f, r, g, b, a);
+        render_draw_line(cx - h * 0.42f, cy + h * 0.42f,
+                         cx + h * 0.42f, cy + h * 0.42f,
+                         size * 0.08f, r, g, b, a);
+        break;
+    case 1: /* palette */
+        render_draw_circle_lines(cx, cy, size * 0.42f, r, g, b, a);
+        render_draw_circle(cx - size * 0.14f, cy - size * 0.10f,
+                           size * 0.07f, r, g, b, a);
+        render_draw_circle(cx + size * 0.10f, cy - size * 0.14f,
+                           size * 0.07f, r, g, b, a);
+        render_draw_circle(cx + size * 0.13f, cy + size * 0.12f,
+                           size * 0.07f, r, g, b, a);
+        break;
+    case 2: /* audio bars */
+        for (int i = 0; i < 4; i++) {
+            float bh = size * (0.28f + 0.16f * (float)i);
+            float bx = cx - h + (float)i * size * 0.27f;
+
+            render_draw_rect_rounded(bx, cy + h * 0.5f - bh,
+                                     size * 0.16f, bh, size * 0.06f,
+                                     r, g, b, a);
+        }
+        break;
+    case 3:
+        shell_icons_draw_icon(s, SHELL_ICON_GAMES, cx - h, cy - h,
+                              size, r, g, b, a);
+        break;
+    case 4:
+        shell_icons_draw_icon(s, SHELL_ICON_POWER, cx - h, cy - h,
+                              size, r, g, b, a);
+        break;
+    case 5:
+        shell_icons_draw_icon(s, SHELL_ICON_NETWORK, cx - h, cy - h,
+                              size, r, g, b, a);
+        break;
+    case 6: /* storage drive */
+        render_draw_rect_rounded_lines(cx - h, cy - h * 0.42f, size,
+                                       size * 0.84f, size * 0.16f,
+                                       size * 0.08f, r, g, b, a);
+        render_draw_circle(cx + h * 0.52f, cy + h * 0.18f, size * 0.07f,
+                           r, g, b, a);
+        render_draw_line(cx - h * 0.60f, cy + h * 0.18f,
+                         cx + h * 0.20f, cy + h * 0.18f,
+                         size * 0.08f, r, g, b, a);
+        break;
+    default:
+        shell_icons_draw_icon(s, SHELL_ICON_SYSTEM, cx - h, cy - h,
+                              size, r, g, b, a);
+        break;
+    }
+}
+
+static void
+settings_draw_hub_card(struct playos_shell *s, float u, float x, float y,
+                       float cw, float ch, int idx, int focused)
+{
+    float pad = 18.0f * u;
+    float radius = 16.0f * u;
+    float icon_sz = 26.0f * u;
+    float title_scale = xmb_font_scale(16.0f, u);
+    float sub_scale = xmb_font_scale(11.5f, u);
+    float title_px = (float)render_font_size(title_scale);
+    float sub_px = (float)render_font_size(sub_scale);
+    char summary[96];
+    float title_y = y + ch - pad - title_px - sub_px - 6.0f * u;
+    float chev_cx = x + cw - pad - 6.0f * u;
+    float chev_cy = y + pad + icon_sz * 0.5f;
+
+    settings_area_summary(s, idx, summary, sizeof(summary));
+    if (focused) {
+        xmb_draw_glow(x + cw * 0.5f, y + ch * 0.5f, ch * 0.72f,
+                      XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
+                      0.22f);
+        render_draw_rect_rounded(x, y, cw, ch, radius,
+                                 XMB_SURF_HIGH_R, XMB_SURF_HIGH_G,
+                                 XMB_SURF_HIGH_B, 0.88f);
+        render_draw_rect_rounded_lines(x, y, cw, ch, radius, 2.0f * u,
+                                       XMB_FOCUS_R, XMB_FOCUS_G,
+                                       XMB_FOCUS_B, 1.0f);
+    } else {
+        render_draw_rect_rounded(x, y, cw, ch, radius,
+                                 XMB_SURF_CONT_R, XMB_SURF_CONT_G,
+                                 XMB_SURF_CONT_B, 0.72f);
+        render_draw_rect_rounded_lines(x, y, cw, ch, radius, 1.0f * u,
+                                       XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
+                                       XMB_OUTLINE_VAR_B, 0.80f);
+    }
+
+    settings_draw_area_icon(s, idx, x + pad + icon_sz * 0.5f,
+                            y + pad + icon_sz * 0.5f, icon_sz,
+                            focused ? XMB_FOCUS_R : XMB_PRIMARY_R,
+                            focused ? XMB_FOCUS_G : XMB_PRIMARY_G,
+                            focused ? XMB_FOCUS_B : XMB_PRIMARY_B, 0.98f);
+    render_draw_line(chev_cx - 3.0f * u, chev_cy - 7.0f * u,
+                     chev_cx + 3.0f * u, chev_cy,
+                     2.0f * u, focused ? XMB_FOCUS_R : XMB_OUTLINE_R,
+                     focused ? XMB_FOCUS_G : XMB_OUTLINE_G,
+                     focused ? XMB_FOCUS_B : XMB_OUTLINE_B, 0.90f);
+    render_draw_line(chev_cx + 3.0f * u, chev_cy,
+                     chev_cx - 3.0f * u, chev_cy + 7.0f * u,
+                     2.0f * u, focused ? XMB_FOCUS_R : XMB_OUTLINE_R,
+                     focused ? XMB_FOCUS_G : XMB_OUTLINE_G,
+                     focused ? XMB_FOCUS_B : XMB_OUTLINE_B, 0.90f);
+
+    render_draw_text_face_clipped(RENDER_FONT_DISPLAY_SEMIBOLD,
+                                  k_area_titles[idx], x + pad, title_y,
+                                  title_scale, cw - 2.0f * pad,
+                                  XMB_ON_SURF_R, XMB_ON_SURF_G,
+                                  XMB_ON_SURF_B, 1.0f);
+    render_draw_text_face_clipped(RENDER_FONT_BODY, summary,
+                                  x + pad, title_y + title_px + 6.0f * u,
+                                  sub_scale, cw - 2.0f * pad,
+                                  focused ? XMB_PRIMARY_R
+                                          : XMB_ON_SURF_VAR_R,
+                                  focused ? XMB_PRIMARY_G
+                                          : XMB_ON_SURF_VAR_G,
+                                  focused ? XMB_PRIMARY_B
+                                          : XMB_ON_SURF_VAR_B, 0.95f);
+}
+
+static void
+settings_draw_hub(struct playos_shell *s, float u)
+{
+    float w = (float)s->output_width;
+    float h = (float)s->output_height;
+    float safe_x = XMB_SAFE_X * u;
+    float safe_y = XMB_SAFE_Y * u;
+    float content_w = w - 2.0f * safe_x;
+    float header_y = safe_y + 72.0f * u;
+    float title_scale = xmb_font_scale(34.0f, u);
+    float title_px = (float)render_font_size(title_scale);
+    float grid_top = header_y + title_px + 28.0f * u;
+    float footer_top = h - safe_y - XMB_HINT_CIRCLE * u - 12.0f * u;
+    float gap = 16.0f * u;
+    float preview_h = 62.0f * u;
+    float preview_gap = 14.0f * u;
+    float card_w = (content_w - gap * 3.0f) / 4.0f;
+    float grid_h = footer_top - preview_h - preview_gap - grid_top;
+    float card_h = (grid_h - gap) * 0.5f;
+    float preview_y = grid_top + card_h * 2.0f + gap + preview_gap;
+    float preview_actual = footer_top - preview_y;
+    int focused = s->settings_hub_cursor;
+    const char *detail;
+
+    if (focused < 0 || focused >= SETTINGS_HUB_CARDS)
+        focused = 0;
+    if (card_h < 96.0f * u)
+        card_h = 96.0f * u;
+    settings_draw_header(s, u, "Settings",
+                         "Select an area to configure your handheld");
+    for (int i = 0; i < SETTINGS_HUB_CARDS; i++) {
+        float col = (float)(i % 4);
+        float row = (float)(i / 4);
+        float cx = safe_x + col * (card_w + gap);
+        float cy = grid_top + row * (card_h + gap);
+
+        settings_draw_hub_card(s, u, cx, cy, card_w, card_h, i,
+                               i == focused);
+    }
+
+    if (preview_actual >= 40.0f * u) {
+        float pad = 18.0f * u;
+        float icon_sz = 18.0f * u;
+        float btn_h = 28.0f * u;
+        float btn_scale = xmb_font_scale(11.5f, u);
+        float btn_px = (float)render_font_size(btn_scale);
+        const char *btn = "Open Area";
+        float btn_tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, btn,
+                                              btn_scale);
+        float btn_w = btn_tw + 24.0f * u;
+        float btn_x = safe_x + content_w - pad - btn_w;
+        float btn_y = preview_y + (preview_actual - btn_h) * 0.5f;
+        float title_sc = xmb_font_scale(15.0f, u);
+        float detail_sc = xmb_font_scale(12.0f, u);
+        float title_p = (float)render_font_size(title_sc);
+        float detail_p = (float)render_font_size(detail_sc);
+        float ix = safe_x + pad + icon_sz * 0.5f;
+        float iy = preview_y + preview_actual * 0.5f;
+        float tx = safe_x + pad + icon_sz + 14.0f * u;
+        float title_w = render_text_width_face(RENDER_FONT_DISPLAY_SEMIBOLD,
+                                               k_area_titles[focused],
+                                               title_sc);
+        float dx = tx + title_w + 18.0f * u;
+
+        detail = k_area_details[focused];
+        render_draw_rect_rounded(safe_x, preview_y, content_w,
+                                 preview_actual, 16.0f * u,
                                  XMB_SURF_LOW_R, XMB_SURF_LOW_G,
-                                 XMB_SURF_LOW_B, 0.76f);
-        render_draw_rect_rounded_lines(l.panel_x, l.panel_y, l.panel_w,
-                                       l.panel_h, XMB_CARD_RADIUS * u,
-                                       1.0f * u, XMB_OUTLINE_VAR_R,
-                                       XMB_OUTLINE_VAR_G, XMB_OUTLINE_VAR_B,
-                                       0.78f);
+                                 XMB_SURF_LOW_B, 0.78f);
+        settings_draw_area_icon(s, focused, ix, iy, icon_sz,
+                                XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                XMB_PRIMARY_B, 0.98f);
+        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
+                              k_area_titles[focused], tx,
+                              preview_y + (preview_actual - title_p) * 0.5f,
+                              title_sc, XMB_ON_SURF_R, XMB_ON_SURF_G,
+                              XMB_ON_SURF_B, 1.0f);
+        if (dx < btn_x - 20.0f * u)
+            render_draw_text_face_clipped(RENDER_FONT_BODY, detail, dx,
+                                          preview_y + (preview_actual
+                                              - detail_p) * 0.5f,
+                                          detail_sc, btn_x - 16.0f * u - dx,
+                                          XMB_ON_SURF_VAR_R,
+                                          XMB_ON_SURF_VAR_G,
+                                          XMB_ON_SURF_VAR_B, 0.95f);
+        render_draw_rect_rounded(btn_x, btn_y, btn_w, btn_h,
+                                 btn_h * 0.5f,
+                                 XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                 XMB_PRIMARY_B, 0.95f);
+        render_draw_text_face(RENDER_FONT_BODY_MEDIUM, btn,
+                              btn_x + 12.0f * u,
+                              btn_y + (btn_h - btn_px) * 0.5f, btn_scale,
+                              XMB_BG_DEEP_R, XMB_BG_DEEP_G,
+                              XMB_BG_DEEP_B, 1.0f);
     }
 }
 
@@ -891,7 +1340,22 @@ screen_settings_draw(struct playos_shell *s)
     render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
     xmb_draw_home_backdrop(s, u);
     xmb_draw_topbar(s, u, 3);
-    settings_draw_panel(s);
+
+    if (!s->settings_hub_open) {
+        settings_draw_hub(s, u);
+        hints[n++] = (struct xmb_hint_item){ "D-PAD", "Select", 1, 0 };
+        hints[n++] = (struct xmb_hint_item){ "A", "Open", 0, 1 };
+        hints[n++] = (struct xmb_hint_item){ "B", "Back", 0, 0 };
+        xmb_draw_hint_row(s, u, hints, n);
+        if (s->power_confirm || s->update_restart_confirm)
+            screen_system_draw_modal(s);
+        return;
+    }
+
+    settings_draw_header(s, u,
+                         k_area_titles[settings_hub_from_tab(s->settings_tab)],
+                         "Press B to return to Settings");
+    settings_draw_area_panel(s);
 
     switch (s->settings_tab) {
     case TAB_DISPLAY:    draw_display_tab(s); break;
@@ -902,7 +1366,7 @@ screen_settings_draw(struct playos_shell *s)
     default: break;
     }
 
-    hints[n++] = (struct xmb_hint_item){ "L1/R1", "Tab", 1, 0 };
+    hints[n++] = (struct xmb_hint_item){ "L1/R1", "Area", 1, 0 };
     switch (s->settings_tab) {
     case TAB_DISPLAY:
         hints[n++] = (struct xmb_hint_item){ "D-PAD", "Select", 1, 0 };
