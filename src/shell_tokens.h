@@ -18,49 +18,68 @@
 #ifndef PLAYOS_SHELL_TOKENS_H
 #define PLAYOS_SHELL_TOKENS_H
 
-/* ── OpenXMB palette (fixed, sRGB 0..1) ───────────────────────────────── */
-#define XMB_BG_DEEP_R     0.023529f
-#define XMB_BG_DEEP_G     0.078431f
-#define XMB_BG_DEEP_B     0.180392f
-#define XMB_BG_MID_R      0.043137f
-#define XMB_BG_MID_G      0.145098f
-#define XMB_BG_MID_B      0.313725f
-#define XMB_GLASS_PILL_R  0.050980f
-#define XMB_GLASS_PILL_G  0.141176f
-#define XMB_GLASS_PILL_B  0.282353f
-#define XMB_GLOW_CYAN_R   0.219608f
-#define XMB_GLOW_CYAN_G   0.713725f
-#define XMB_GLOW_CYAN_B   1.000000f
-#define XMB_FOCUS_R       0.901961f
-#define XMB_FOCUS_G       0.949020f
-#define XMB_FOCUS_B       1.000000f
-#define XMB_ON_SURF_R     0.929412f
-#define XMB_ON_SURF_G     0.945098f
-#define XMB_ON_SURF_B     0.968627f
-#define XMB_ON_SURF_VAR_R 0.745098f
-#define XMB_ON_SURF_VAR_G 0.784314f
-#define XMB_ON_SURF_VAR_B 0.823529f
-#define XMB_OUTLINE_R     0.541176f
-#define XMB_OUTLINE_G     0.690196f
-#define XMB_OUTLINE_B     0.807843f
-#define XMB_OUTLINE_VAR_R 0.137255f
-#define XMB_OUTLINE_VAR_G 0.290196f
-#define XMB_OUTLINE_VAR_B 0.396078f
-#define XMB_SURF_CONT_R   0.058824f
-#define XMB_SURF_CONT_G   0.152941f
-#define XMB_SURF_CONT_B   0.321569f
-#define XMB_SURF_LOW_R    0.043137f
-#define XMB_SURF_LOW_G    0.125490f
-#define XMB_SURF_LOW_B    0.266667f
-#define XMB_SURF_HIGH_R   0.082353f
-#define XMB_SURF_HIGH_G   0.196078f
-#define XMB_SURF_HIGH_B   0.388235f
-#define XMB_PRIMARY_R     0.564706f
-#define XMB_PRIMARY_G     0.811765f
-#define XMB_PRIMARY_B     1.000000f
-#define XMB_WAVE_R        0.298039f
-#define XMB_WAVE_G        0.760784f
-#define XMB_WAVE_B        1.000000f
+/* ── Active OpenXMB palette (sRGB 0..1, driven by shell_theme palettes) ── */
+struct xmb_colors {
+    float bg_deep_r, bg_deep_g, bg_deep_b;
+    float bg_mid_r, bg_mid_g, bg_mid_b;
+    float glass_pill_r, glass_pill_g, glass_pill_b;
+    float glow_cyan_r, glow_cyan_g, glow_cyan_b;
+    float focus_r, focus_g, focus_b;
+    float on_surf_r, on_surf_g, on_surf_b;
+    float on_surf_var_r, on_surf_var_g, on_surf_var_b;
+    float outline_r, outline_g, outline_b;
+    float outline_var_r, outline_var_g, outline_var_b;
+    float surf_cont_r, surf_cont_g, surf_cont_b;
+    float surf_low_r, surf_low_g, surf_low_b;
+    float surf_high_r, surf_high_g, surf_high_b;
+    float primary_r, primary_g, primary_b;
+    float wave_r, wave_g, wave_b;
+};
+
+const struct xmb_colors *xmb_colors(void);
+
+#define XMB_BG_DEEP_R     (xmb_colors()->bg_deep_r)
+#define XMB_BG_DEEP_G     (xmb_colors()->bg_deep_g)
+#define XMB_BG_DEEP_B     (xmb_colors()->bg_deep_b)
+#define XMB_BG_MID_R      (xmb_colors()->bg_mid_r)
+#define XMB_BG_MID_G      (xmb_colors()->bg_mid_g)
+#define XMB_BG_MID_B      (xmb_colors()->bg_mid_b)
+#define XMB_GLASS_PILL_R  (xmb_colors()->glass_pill_r)
+#define XMB_GLASS_PILL_G  (xmb_colors()->glass_pill_g)
+#define XMB_GLASS_PILL_B  (xmb_colors()->glass_pill_b)
+#define XMB_GLOW_CYAN_R   (xmb_colors()->glow_cyan_r)
+#define XMB_GLOW_CYAN_G   (xmb_colors()->glow_cyan_g)
+#define XMB_GLOW_CYAN_B   (xmb_colors()->glow_cyan_b)
+#define XMB_FOCUS_R       (xmb_colors()->focus_r)
+#define XMB_FOCUS_G       (xmb_colors()->focus_g)
+#define XMB_FOCUS_B       (xmb_colors()->focus_b)
+#define XMB_ON_SURF_R     (xmb_colors()->on_surf_r)
+#define XMB_ON_SURF_G     (xmb_colors()->on_surf_g)
+#define XMB_ON_SURF_B     (xmb_colors()->on_surf_b)
+#define XMB_ON_SURF_VAR_R (xmb_colors()->on_surf_var_r)
+#define XMB_ON_SURF_VAR_G (xmb_colors()->on_surf_var_g)
+#define XMB_ON_SURF_VAR_B (xmb_colors()->on_surf_var_b)
+#define XMB_OUTLINE_R     (xmb_colors()->outline_r)
+#define XMB_OUTLINE_G     (xmb_colors()->outline_g)
+#define XMB_OUTLINE_B     (xmb_colors()->outline_b)
+#define XMB_OUTLINE_VAR_R (xmb_colors()->outline_var_r)
+#define XMB_OUTLINE_VAR_G (xmb_colors()->outline_var_g)
+#define XMB_OUTLINE_VAR_B (xmb_colors()->outline_var_b)
+#define XMB_SURF_CONT_R   (xmb_colors()->surf_cont_r)
+#define XMB_SURF_CONT_G   (xmb_colors()->surf_cont_g)
+#define XMB_SURF_CONT_B   (xmb_colors()->surf_cont_b)
+#define XMB_SURF_LOW_R    (xmb_colors()->surf_low_r)
+#define XMB_SURF_LOW_G    (xmb_colors()->surf_low_g)
+#define XMB_SURF_LOW_B    (xmb_colors()->surf_low_b)
+#define XMB_SURF_HIGH_R   (xmb_colors()->surf_high_r)
+#define XMB_SURF_HIGH_G   (xmb_colors()->surf_high_g)
+#define XMB_SURF_HIGH_B   (xmb_colors()->surf_high_b)
+#define XMB_PRIMARY_R     (xmb_colors()->primary_r)
+#define XMB_PRIMARY_G     (xmb_colors()->primary_g)
+#define XMB_PRIMARY_B     (xmb_colors()->primary_b)
+#define XMB_WAVE_R        (xmb_colors()->wave_r)
+#define XMB_WAVE_G        (xmb_colors()->wave_g)
+#define XMB_WAVE_B        (xmb_colors()->wave_b)
 
 /* OpenXMB design-space metrics (1280x720 reference). */
 #define XMB_SAFE_X        48.0f

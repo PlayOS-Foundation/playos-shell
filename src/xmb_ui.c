@@ -31,9 +31,6 @@ static const struct xmb_backdrop_cfg k_home_backdrop_cfg = {
     .wave_phase_mul = 0.7f,
     .wave_alpha_base = 0.08f,
     .wave_alpha_step = 0.045f,
-    .wave_r = XMB_GLOW_CYAN_R,
-    .wave_g = XMB_GLOW_CYAN_G,
-    .wave_b = XMB_GLOW_CYAN_B,
     .wave_highlight = 5,
     .particle_count = 28,
     .glow_layer_count = 2,
@@ -150,7 +147,12 @@ xmb_draw_backdrop(struct playos_shell *s, float u,
 void
 xmb_draw_home_backdrop(struct playos_shell *s, float u)
 {
-    xmb_draw_backdrop(s, u, &k_home_backdrop_cfg);
+    struct xmb_backdrop_cfg cfg = k_home_backdrop_cfg;
+
+    cfg.wave_r = XMB_GLOW_CYAN_R;
+    cfg.wave_g = XMB_GLOW_CYAN_G;
+    cfg.wave_b = XMB_GLOW_CYAN_B;
+    xmb_draw_backdrop(s, u, &cfg);
 }
 
 static float

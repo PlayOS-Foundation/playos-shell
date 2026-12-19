@@ -6,6 +6,7 @@
  */
 
 #include "shell_theme.h"
+#include "shell_tokens.h"
 
 #include <string.h>
 
@@ -75,8 +76,133 @@ static const struct shell_accent_desc k_accents[] = {
     { "violet", "Violet", 0, 0.65f, 0.45f, 0.95f },
 };
 
+static const struct xmb_colors k_xmb_palettes[] = {
+    { /* blue */
+        0.023529f, 0.078431f, 0.180392f,
+        0.043137f, 0.145098f, 0.313725f,
+        0.050980f, 0.141176f, 0.282353f,
+        0.219608f, 0.713725f, 1.000000f,
+        0.901961f, 0.949020f, 1.000000f,
+        0.929412f, 0.945098f, 0.968627f,
+        0.745098f, 0.784314f, 0.823529f,
+        0.541176f, 0.690196f, 0.807843f,
+        0.137255f, 0.290196f, 0.396078f,
+        0.058824f, 0.152941f, 0.321569f,
+        0.043137f, 0.125490f, 0.266667f,
+        0.082353f, 0.196078f, 0.388235f,
+        0.564706f, 0.811765f, 1.000000f,
+        0.298039f, 0.760784f, 1.000000f,
+    },
+    { /* dark */
+        0.020000f, 0.020000f, 0.028000f,
+        0.045000f, 0.045000f, 0.062000f,
+        0.060000f, 0.060000f, 0.080000f,
+        0.950000f, 0.720000f, 0.350000f,
+        0.980000f, 0.920000f, 0.780000f,
+        0.940000f, 0.940000f, 0.960000f,
+        0.700000f, 0.700000f, 0.740000f,
+        0.620000f, 0.580000f, 0.520000f,
+        0.200000f, 0.190000f, 0.170000f,
+        0.070000f, 0.070000f, 0.090000f,
+        0.045000f, 0.045000f, 0.060000f,
+        0.120000f, 0.115000f, 0.140000f,
+        1.000000f, 0.840000f, 0.520000f,
+        0.960000f, 0.740000f, 0.380000f,
+    },
+    { /* high-contrast */
+        0.000000f, 0.000000f, 0.000000f,
+        0.020000f, 0.020000f, 0.020000f,
+        0.060000f, 0.060000f, 0.060000f,
+        1.000000f, 0.900000f, 0.200000f,
+        1.000000f, 1.000000f, 1.000000f,
+        1.000000f, 1.000000f, 1.000000f,
+        0.820000f, 0.820000f, 0.820000f,
+        0.850000f, 0.850000f, 0.850000f,
+        0.420000f, 0.420000f, 0.420000f,
+        0.040000f, 0.040000f, 0.040000f,
+        0.020000f, 0.020000f, 0.020000f,
+        0.100000f, 0.100000f, 0.100000f,
+        1.000000f, 0.920000f, 0.350000f,
+        1.000000f, 0.900000f, 0.250000f,
+    },
+    { /* oled */
+        0.000000f, 0.000000f, 0.000000f,
+        0.004000f, 0.004000f, 0.008000f,
+        0.020000f, 0.020000f, 0.030000f,
+        0.300000f, 0.620000f, 1.000000f,
+        1.000000f, 1.000000f, 1.000000f,
+        0.980000f, 0.980000f, 0.980000f,
+        0.680000f, 0.680000f, 0.720000f,
+        0.580000f, 0.580000f, 0.620000f,
+        0.160000f, 0.160000f, 0.180000f,
+        0.028000f, 0.028000f, 0.036000f,
+        0.012000f, 0.012000f, 0.018000f,
+        0.070000f, 0.070000f, 0.085000f,
+        0.480000f, 0.750000f, 1.000000f,
+        0.300000f, 0.620000f, 1.000000f,
+    },
+    { /* midnight */
+        0.015000f, 0.030000f, 0.160000f,
+        0.035000f, 0.080000f, 0.360000f,
+        0.040000f, 0.090000f, 0.250000f,
+        0.350000f, 0.760000f, 0.960000f,
+        0.950000f, 0.980000f, 1.000000f,
+        0.800000f, 0.850000f, 0.930000f,
+        0.620000f, 0.680000f, 0.800000f,
+        0.480000f, 0.600000f, 0.780000f,
+        0.130000f, 0.220000f, 0.420000f,
+        0.040000f, 0.080000f, 0.240000f,
+        0.030000f, 0.060000f, 0.190000f,
+        0.080000f, 0.160000f, 0.400000f,
+        0.520000f, 0.820000f, 1.000000f,
+        0.350000f, 0.760000f, 0.960000f,
+    },
+};
+
 static int g_palette_idx = 0;
 static int g_accent_idx = 0;
+static struct xmb_colors g_xmb_active;
+static int g_xmb_ready = 0;
+
+static void
+xmb_refresh_colors(void)
+{
+    int idx = g_palette_idx;
+
+    if (idx < 0 || idx >= (int)(sizeof(k_xmb_palettes) /
+                               sizeof(k_xmb_palettes[0])))
+        idx = 0;
+    g_xmb_active = k_xmb_palettes[idx];
+    if (!k_accents[g_accent_idx].is_auto) {
+        float r = k_accents[g_accent_idx].r;
+        float g = k_accents[g_accent_idx].g;
+        float b = k_accents[g_accent_idx].b;
+
+        if (strcmp(k_palettes[g_palette_idx].id, "high-contrast") == 0) {
+            r = r * 0.60f + 0.40f;
+            g = g * 0.60f + 0.40f;
+            b = b * 0.60f + 0.40f;
+        }
+        g_xmb_active.glow_cyan_r = r;
+        g_xmb_active.glow_cyan_g = g;
+        g_xmb_active.glow_cyan_b = b;
+        g_xmb_active.wave_r = r;
+        g_xmb_active.wave_g = g;
+        g_xmb_active.wave_b = b;
+        g_xmb_active.primary_r = r * 0.65f + 0.35f;
+        g_xmb_active.primary_g = g * 0.65f + 0.35f;
+        g_xmb_active.primary_b = b * 0.65f + 0.35f;
+    }
+    g_xmb_ready = 1;
+}
+
+const struct xmb_colors *
+xmb_colors(void)
+{
+    if (!g_xmb_ready)
+        return &k_xmb_palettes[g_palette_idx];
+    return &g_xmb_active;
+}
 
 const struct shell_theme *
 shell_theme_get(void)
@@ -99,6 +225,7 @@ shell_theme_apply(const char *id)
     for (int i = 0; i < shell_palette_count(); i++) {
         if (strcmp(k_palettes[i].id, id) == 0) {
             g_palette_idx = i;
+            xmb_refresh_colors();
             return 0;
         }
     }
@@ -140,6 +267,7 @@ shell_accent_apply(const char *id)
     for (int i = 0; i < shell_accent_count(); i++) {
         if (strcmp(k_accents[i].id, id) == 0) {
             g_accent_idx = i;
+            xmb_refresh_colors();
             return 0;
         }
     }

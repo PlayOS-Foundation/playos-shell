@@ -48,9 +48,6 @@ static const struct xmb_backdrop_cfg k_users_backdrop_cfg = {
     .wave_phase_mul = 0.65f,
     .wave_alpha_base = 0.10f,
     .wave_alpha_step = 0.05f,
-    .wave_r = XMB_WAVE_R,
-    .wave_g = XMB_WAVE_G,
-    .wave_b = XMB_WAVE_B,
     .wave_highlight = 4,
     .particle_count = 0,
     .glow_layer_count = 1,
@@ -1244,7 +1241,13 @@ screen_users_draw(struct playos_shell *s)
 
     u = h / 720.0f;
     render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
-    xmb_draw_backdrop(s, u, &k_users_backdrop_cfg);
+    {
+        struct xmb_backdrop_cfg cfg = k_users_backdrop_cfg;
+        cfg.wave_r = XMB_WAVE_R;
+        cfg.wave_g = XMB_WAVE_G;
+        cfg.wave_b = XMB_WAVE_B;
+        xmb_draw_backdrop(s, u, &cfg);
+    }
 
     safe_y = XMB_SAFE_Y * u;
     header_h = 38.0f * u;

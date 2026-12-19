@@ -217,6 +217,10 @@ draw over `shell_background.c` with `shell_theme` colours, `UI_FONT_*` roles and
 ## Settings and UI Feedback (Sprint 32)
 
 - Persisted options live in the versioned `/data/config/settings.json` store (S37); the legacy `theme`, `status-bar`, `reduce-motion` and `ui-sounds` files are migrated on first load.
+- **Palette-driven XMB tokens (S80):** `shell_tokens.h` color macros now resolve through
+  `xmb_colors()` (built from the active `shell_theme` palette table in `shell_theme.c`);
+  palette and accent changes immediately recolor OpenXMB screens as well as classic screens.
+  Geometry/layout constants stay fixed.
 - **Waves & stars (S80):** `shell_effects.c/.h` owns the XMB wave/particle renderer,
   classic ribbon background and splash waves/stars. One per-user flag `waves_stars`
   (default true, Appearance → `Waves & stars` On/Off) gates all of them; base gradients and

@@ -88,6 +88,21 @@ main(void)
     }
     CHECK(shell_theme_apply("blue") == 0 && shell_palette_index() == 0,
           "reset blue palette");
+    CHECK(xmb_colors()->bg_b > 0.15f, "blue XMB tokens");
+
+    /* S80: OpenXMB color tokens follow the active palette and accent. */
+    CHECK(shell_theme_apply("high-contrast") == 0, "xmb contrast");
+    CHECK(xmb_colors()->bg_r == 0.0f && xmb_colors()->on_surf_r == 1.0f,
+          "contrast XMB tokens");
+    CHECK(shell_theme_apply("midnight") == 0, "xmb midnight");
+    CHECK(xmb_colors()->bg_b > 0.10f && xmb_colors()->bg_b < 0.30f,
+          "midnight XMB background");
+    shell_accent_apply("teal");
+    CHECK(near(xmb_colors()->primary_g, 0.75f * 0.65f + 0.35f),
+          "fixed accent drives XMB primary");
+    shell_accent_apply("auto");
+    shell_theme_apply("blue");
+    CHECK(near(xmb_colors()->bg_b, 0.180392f), "blue XMB restored");
 
     CHECK(shell_accent_count() == 5, "five accents");
     CHECK(shell_accent_at(-1) == NULL && shell_accent_at(5) == NULL,
