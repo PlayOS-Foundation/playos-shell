@@ -65,6 +65,9 @@ void xmb_draw_backdrop(struct playos_shell *s, float u,
                        const struct xmb_backdrop_cfg *cfg);
 void xmb_draw_home_backdrop(struct playos_shell *s, float u);
 void xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav);
+void xmb_draw_text_glow_face(int face, const char *text, float x, float y,
+                             float scale, float r, float g, float b,
+                             float alpha);
 void xmb_draw_home_footer(struct playos_shell *s, float u, const char *a_label,
                           const char *y_label, const char *lr_label);
 

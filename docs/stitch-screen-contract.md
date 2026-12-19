@@ -56,7 +56,7 @@ reference canvas `u = H / 720`. Never paste CSS pixels or Tailwind classes; tran
 | `rounded-full` capsules | capsule fills and outlines are intentionally omitted around buttons/info bars; keep text/icon + focus colors (cards may keep outlines) |
 | radii 12/16/24 | `12 * u`, `16 * u`, `24 * u` (`XMB_CARD_RADIUS` for cards) |
 | glass panel | `render_draw_rect_rounded` + `render_draw_rect_rounded_lines` on `XMB_SURF_LOW`, or `ui_glass_panel` only in classic panels |
-| top bar / nav / telemetry | `xmb_draw_topbar(s, u, selected_nav)` (no brand capsule) |
+| top bar / nav / telemetry | `xmb_draw_topbar(s, u, selected_nav)` (no brand capsule); selected nav uses bright white bold text + subtle `xmb_draw_text_glow_face()` halo |
 | footer hints | retired/no-op (`xmb_draw_hint_row`, `xmb_draw_home_footer`, `ui_hint_bar_draw`); layouts use the bottom space |
 | icons | `shell_icons_draw_icon` + `icon_registry` (SVG cache via `shell_svg`) |
 | Stitch SVGs / logo | `assets/xmb/...` + `shell_svg_rasterize` (straight-alpha cached texture) |

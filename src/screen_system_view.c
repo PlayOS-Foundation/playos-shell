@@ -130,6 +130,11 @@ draw_item_card(struct playos_shell *s, float u, float x, float y, float w,
                                        XMB_OUTLINE_VAR_B, 0.70f);
     }
 
+    if (focused)
+        xmb_draw_text_glow_face(RENDER_FONT_BODY_MEDIUM, label,
+                                x + pad, y + (h - label_px) * 0.5f,
+                                label_scale, XMB_GLOW_CYAN_R,
+                                XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B, 0.22f);
     render_draw_text_face_clipped(RENDER_FONT_BODY_MEDIUM, label,
                                   x + pad, y + (h - label_px) * 0.5f,
                                   label_scale, avail,

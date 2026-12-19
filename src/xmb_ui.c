@@ -278,6 +278,36 @@ xmb_draw_footer_item(float x, float cy, float u,
 }
 
 void
+xmb_draw_text_glow_face(int face, const char *text, float x, float y,
+                        float scale, float r, float g, float b, float alpha)
+{
+    static const float dirs[8][2] = {
+        { 1.0f, 0.0f }, { -1.0f, 0.0f },
+        { 0.0f, 1.0f }, { 0.0f, -1.0f },
+        { 0.707f, 0.707f }, { -0.707f, 0.707f },
+        { 0.707f, -0.707f }, { -0.707f, -0.707f }
+    };
+    float px, rad;
+
+    if (!text || !text[0] || alpha <= 0.0f)
+        return;
+    px = (float)render_font_size(scale);
+    rad = px * 0.07f;
+    if (rad < 1.0f)
+        rad = 1.0f;
+    for (int layer = 0; layer < 2; layer++) {
+        float rr = rad * (layer == 0 ? 1.0f : 1.8f);
+        float aa = alpha * (layer == 0 ? 0.55f : 0.25f);
+
+        for (int i = 0; i < 8; i++)
+            render_draw_text_face(face, text,
+                                  x + dirs[i][0] * rr,
+                                  y + dirs[i][1] * rr,
+                                  scale, r, g, b, aa);
+    }
+}
+
+void
 xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
 {
     float w = (float)s->output_width;
@@ -303,6 +333,12 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         int active = (i == 0);
         int selected = (selected_nav == i);
 
+        if (selected)
+            xmb_draw_text_glow_face(RENDER_FONT_DISPLAY, nav[i],
+                                    x + 16.0f * u,
+                                    by + (bh - nav_px) * 0.5f, nav_scale,
+                                    XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                    XMB_GLOW_CYAN_B, 0.24f);
         render_draw_text_face(
             selected ? RENDER_FONT_DISPLAY : RENDER_FONT_DISPLAY_SEMIBOLD,
             nav[i], x + 16.0f * u,
@@ -318,11 +354,31 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
     {
         int selected = (selected_nav == 3);
         float isz = 24.0f * u;
+        float ix = settings_x + (settings_sz - isz) * 0.5f;
+        float iy = settings_y + (settings_sz - isz) * 0.5f;
 
+        if (selected) {
+            static const float dirs[8][2] = {
+                { 1.0f, 0.0f }, { -1.0f, 0.0f },
+                { 0.0f, 1.0f }, { 0.0f, -1.0f },
+                { 0.707f, 0.707f }, { -0.707f, 0.707f },
+                { 0.707f, -0.707f }, { -0.707f, -0.707f }
+            };
+            for (int layer = 0; layer < 2; layer++) {
+                float rr = (layer == 0 ? 1.8f : 3.2f) * u;
+                float aa = layer == 0 ? 0.16f : 0.07f;
+
+                for (int k = 0; k < 8; k++)
+                    shell_icons_draw_icon(s, SHELL_ICON_SETTINGS,
+                                          ix + dirs[k][0] * rr,
+                                          iy + dirs[k][1] * rr,
+                                          isz, XMB_GLOW_CYAN_R,
+                                          XMB_GLOW_CYAN_G,
+                                          XMB_GLOW_CYAN_B, aa);
+            }
+        }
         shell_icons_draw_icon(s, SHELL_ICON_SETTINGS,
-                              settings_x + (settings_sz - isz) * 0.5f,
-                              settings_y + (settings_sz - isz) * 0.5f,
-                              isz,
+                              ix, iy, isz,
                               selected ? 1.0f : XMB_ON_SURF_VAR_R,
                               selected ? 1.0f : XMB_ON_SURF_VAR_G,
                               selected ? 1.0f : XMB_ON_SURF_VAR_B,

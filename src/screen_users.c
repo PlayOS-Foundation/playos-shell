@@ -953,6 +953,11 @@ users_draw_strip_node(struct playos_shell *s, int idx, float cx,
                   XMB_ON_SURF_B, focus);
     name_w = render_text_width_face(RENDER_FONT_DISPLAY_SEMIBOLD, label,
                                     label_scale);
+    if (focus > 0.02f)
+        xmb_draw_text_glow_face(RENDER_FONT_DISPLAY_SEMIBOLD, label,
+                                cx - name_w * 0.5f, name_y, label_scale,
+                                XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                XMB_GLOW_CYAN_B, 0.22f * focus * node_op);
     render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, label,
                           cx - name_w * 0.5f, name_y, label_scale,
                           lr, lg, lb, node_op);

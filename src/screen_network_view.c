@@ -776,6 +776,12 @@ network_draw_header(struct playos_shell *s, float u, float safe_x, float safe_y)
         int active = (s->network.view_tab == i);
 
         (void)active;
+        if (active)
+            xmb_draw_text_glow_face(RENDER_FONT_BODY_MEDIUM,
+                                    k_net_tabs[i], x + 11.0f * u,
+                                    pill_y + (pill_h - tpx) * 0.5f,
+                                    tscale, XMB_GLOW_CYAN_R,
+                                    XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B, 0.20f);
         render_draw_text_face(RENDER_FONT_BODY_MEDIUM, k_net_tabs[i],
                               x + 11.0f * u,
                               pill_y + (pill_h - tpx) * 0.5f, tscale,

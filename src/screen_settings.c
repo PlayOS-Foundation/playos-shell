@@ -868,6 +868,11 @@ settings_draw_hub_card(struct playos_shell *s, float u, float x, float y,
                      focused ? XMB_FOCUS_G : XMB_OUTLINE_G,
                      focused ? XMB_FOCUS_B : XMB_OUTLINE_B, 0.90f);
 
+    if (focused)
+        xmb_draw_text_glow_face(RENDER_FONT_DISPLAY_SEMIBOLD,
+                                k_area_titles[idx], x + pad, title_y,
+                                title_scale, XMB_GLOW_CYAN_R,
+                                XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B, 0.20f);
     render_draw_text_face_clipped(RENDER_FONT_DISPLAY_SEMIBOLD,
                                   k_area_titles[idx], x + pad, title_y,
                                   title_scale, cw - 2.0f * pad,
@@ -1009,6 +1014,10 @@ draw_display_row(struct playos_shell *s, const char *label, const char *value,
     l.u = (float)s->output_height / 720.0f;
     settings_layout_get(s, &l);
 
+    if (selected)
+        xmb_draw_text_glow_face(RENDER_FONT_BODY, label, x, y, scale,
+                                XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                XMB_GLOW_CYAN_B, 0.24f);
     render_draw_text_face(RENDER_FONT_BODY, label, x, y, scale,
                           selected ? XMB_FOCUS_R : XMB_ON_SURF_VAR_R,
                           selected ? XMB_FOCUS_G : XMB_ON_SURF_VAR_G,
@@ -1223,6 +1232,10 @@ draw_toggle_row(struct playos_shell *s, const char *label, const char *state,
     settings_layout_get(s, &l);
     sw = render_text_width_face(RENDER_FONT_BODY, state, l.body);
     shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &ar, &ag, &ab);
+    if (selected)
+        xmb_draw_text_glow_face(RENDER_FONT_BODY, label, l.x, y, l.body,
+                                XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                XMB_GLOW_CYAN_B, 0.24f);
     render_draw_text_face(RENDER_FONT_BODY, label, l.x, y, l.body,
                           selected ? XMB_FOCUS_R : XMB_ON_SURF_R,
                           selected ? XMB_FOCUS_G : XMB_ON_SURF_G,
@@ -1257,6 +1270,10 @@ draw_appearance_tab(struct playos_shell *s)
         shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &ar, &ag, &ab);
         render_draw_circle(l.x + 5.0f * l.u, l.y + l.meta_px * 0.5f,
                            3.0f * l.u, ar, ag, ab, 1.0f);
+        xmb_draw_text_glow_face(RENDER_FONT_BODY, "Palette",
+                                l.x + 15.0f * l.u, l.y, l.meta,
+                                XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                XMB_GLOW_CYAN_B, 0.24f);
         render_draw_text_face(RENDER_FONT_BODY, "Palette",
                               l.x + 15.0f * l.u, l.y, l.meta,
                               XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
@@ -1283,6 +1300,10 @@ draw_appearance_tab(struct playos_shell *s)
         render_draw_circle(l.x + 5.0f * l.u,
                            accent_y + l.meta_px * 0.5f, 3.0f * l.u,
                            ar, ag, ab, 1.0f);
+        xmb_draw_text_glow_face(RENDER_FONT_BODY, "Accent",
+                                l.x + 15.0f * l.u, accent_y, l.meta,
+                                XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                XMB_GLOW_CYAN_B, 0.24f);
         render_draw_text_face(RENDER_FONT_BODY, "Accent",
                               l.x + 15.0f * l.u, accent_y, l.meta,
                               XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
