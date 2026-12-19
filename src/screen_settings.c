@@ -688,52 +688,16 @@ settings_layout_get(struct playos_shell *s, struct settings_layout *l)
 }
 
 static void
-settings_draw_header(struct playos_shell *s, float u, const char *title,
-                     const char *subtitle)
+settings_draw_header(struct playos_shell *s, float u, const char *title)
 {
-    float w = (float)s->output_width;
     float safe_x = XMB_SAFE_X * u;
     float safe_y = XMB_SAFE_Y * u;
     float header_y = safe_y + 72.0f * u;
     float title_scale = xmb_font_scale(34.0f, u);
-    float title_px = (float)render_font_size(title_scale);
-    float sub_scale = xmb_font_scale(16.0f, u);
-    float sub_px = (float)render_font_size(sub_scale);
-    float title_w = render_text_width_face(RENDER_FONT_DISPLAY, title,
-                                           title_scale);
-    float sub_x = safe_x + title_w + 24.0f * u;
-    char device[96];
-    const char *model = playos_system_device_model();
-    float pill_scale = xmb_font_scale(12.5f, u);
-    float pill_px = (float)render_font_size(pill_scale);
-    float pill_w, pill_x, sub_max;
-
-    snprintf(device, sizeof(device), "PlayOS%s%s",
-             (model && model[0]) ? "  •  " : "",
-             (model && model[0]) ? model : "");
-    pill_w = render_text_width_face(RENDER_FONT_MONO, device, pill_scale);
-    pill_x = w - safe_x - pill_w;
 
     render_draw_text_face(RENDER_FONT_DISPLAY, title, safe_x, header_y,
                           title_scale, XMB_ON_SURF_R, XMB_ON_SURF_G,
                           XMB_ON_SURF_B, 1.0f);
-    sub_max = pill_x - 30.0f * u - sub_x;
-    if (sub_max > 20.0f * u && subtitle && subtitle[0])
-        render_draw_text_face_clipped(RENDER_FONT_BODY, subtitle, sub_x,
-                                      header_y + (title_px - sub_px) * 0.5f
-                                          + 2.0f * u,
-                                      sub_scale, sub_max,
-                                      XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
-                                      XMB_ON_SURF_VAR_B, 0.95f);
-    render_draw_circle(pill_x - 12.0f * u,
-                       header_y + (title_px - pill_px) * 0.5f
-                           + pill_px * 0.5f,
-                       3.0f * u, XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B,
-                       0.95f);
-    render_draw_text_face(RENDER_FONT_MONO, device, pill_x,
-                          header_y + (title_px - pill_px) * 0.5f,
-                          pill_scale, XMB_ON_SURF_R, XMB_ON_SURF_G,
-                          XMB_ON_SURF_B, 0.95f);
 }
 
 static void
@@ -921,8 +885,7 @@ settings_draw_hub(struct playos_shell *s, float u)
         focused = 0;
     if (card_h < 96.0f * u)
         card_h = 96.0f * u;
-    settings_draw_header(s, u, "Settings",
-                         "Select an area to configure your handheld");
+    settings_draw_header(s, u, "Settings");
     for (int i = 0; i < SETTINGS_HUB_CARDS; i++) {
         float col = (float)(i % 4);
         float row = (float)(i / 4);
@@ -1453,8 +1416,7 @@ screen_settings_draw(struct playos_shell *s)
     }
 
     settings_draw_header(s, u,
-                         k_area_titles[settings_hub_from_tab(s->settings_tab)],
-                         k_area_details[settings_hub_from_tab(s->settings_tab)]);
+                         k_area_titles[settings_hub_from_tab(s->settings_tab)]);
     settings_draw_area_panel(s);
 
     switch (s->settings_tab) {
