@@ -469,7 +469,8 @@ draw_progress_bar(float x, float y, float w, float h, int percent,
 {
     float frac = (float)percent / 100.0f;
 
-    render_draw_rect(x, y, w, h, 1.0f, 1.0f, 1.0f, 0.10f);
+    render_draw_rect(x, y, w, h,
+                     t->text_r, t->text_g, t->text_b, 0.10f);
     if (frac <= 0.0f)
         frac = 0.04f; /* keep the bar visible while the percent is unknown */
     if (frac > 1.0f)
@@ -484,7 +485,7 @@ screen_system_draw_modal(struct playos_shell *s)
     const struct shell_theme *t = shell_theme_get();
     int w = s->output_width;
     int h = s->output_height;
-    float base = (float)h / 240.0f * s->dpi_scale;
+    float fh = (float)h;
     const char *title;
     const char *body = "A: Confirm    B: Cancel";
     char update_title[64] = {0};
@@ -510,29 +511,35 @@ screen_system_draw_modal(struct playos_shell *s)
         title = "Power off PlayOS?";
     }
 
-    ui_glass_modal_backdrop((float)w, (float)h);
+    ui_glass_modal_backdrop((float)w, fh);
     float bw = (float)w * 0.52f;
-    float bh = (float)h * (update_modal ? 0.30f : 0.24f);
+    float bh = fh * (update_modal ? 0.30f : 0.24f);
     float bx = ((float)w - bw) * 0.5f;
-    float by = ((float)h - bh) * 0.5f;
-    ui_glass_panel(bx, by, bw, bh, (float)h * UI_CARD_RADIUS_FRAC * 1.8f,
+    float by = (fh - bh) * 0.5f;
+    float pad = fh * UI_SIDE_MARGIN_FRAC;
+    float title_scale = ui_font_scale(fh, UI_FONT_DISPLAY_FRAC);
+    float body_scale = ui_font_scale(fh, UI_FONT_BODY_FRAC);
+    float footer_scale = ui_font_scale(fh, UI_FONT_META_FRAC);
+
+    ui_glass_panel(bx, by, bw, bh, fh * UI_CARD_RADIUS_FRAC * 1.8f,
                    true, 1.0f);
-    render_draw_rect(bx, by, bw, base * 0.8f,
+    render_draw_rect(bx, by, bw, fh * 0.007f,
                      t->accent_r, t->accent_g, t->accent_b, 0.95f);
-    render_draw_text_bold(title, bx + base * 3.0f, by + base * 3.0f,
-                     base * 0.85f, t->text_r, t->text_g, t->text_b, 1.0f);
+    render_draw_text_bold(title, bx + pad, by + pad,
+                          title_scale, t->text_r, t->text_g, t->text_b, 1.0f);
 
     if (update_modal) {
-        render_draw_text(update_body, bx + base * 3.0f, by + base * 10.0f,
-                         base * 0.52f, t->text_r, t->text_g, t->text_b, 1.0f);
+        render_draw_text(update_body, bx + pad, by + fh * 0.085f,
+                         body_scale, t->text_r, t->text_g, t->text_b, 1.0f);
         if (s->update_flow.phase == SHELL_UPDATE_DOWNLOADING ||
             s->update_flow.phase == SHELL_UPDATE_APPLYING) {
-            draw_progress_bar(bx + base * 3.0f, by + bh * 0.58f,
-                              bw - base * 6.0f, base * 1.4f,
+            draw_progress_bar(bx + pad, by + bh * 0.58f,
+                              bw - pad * 2.0f, fh * 0.012f,
                               s->update_flow.percent, t);
         }
     }
 
-    render_draw_text(body, bx + base * 3.0f, by + bh - base * 5.0f,
-                     base * 0.48f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
+    render_draw_text(body, bx + pad,
+                     by + bh - pad - (float)render_font_size(footer_scale),
+                     footer_scale, t->dim_r, t->dim_g, t->dim_b, 1.0f);
 }

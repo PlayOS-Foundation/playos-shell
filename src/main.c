@@ -1416,7 +1416,8 @@ main(int argc, char *argv[])
                     char gid[128] = {0};
                     json_util_get_string(ev_json, "game_id", gid, sizeof(gid));
                     if (!gid[0])
-                        snprintf(gid, sizeof(gid), "%s", s->session_game_id);
+                        snprintf(gid, sizeof(gid), "%.*s",
+                                 (int)(sizeof(gid) - 1), s->session_game_id);
                     playtime_start(s, gid);
                     if (gid[0])
                         snprintf(s->session_game_id,

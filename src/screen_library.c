@@ -164,20 +164,19 @@ validate_and_load_manifest(struct playos_shell *s, int index,
     }
 
     /* Valid — populate the shell arrays. */
-    strncpy(s->game_ids[index], id, sizeof(s->game_ids[0]) - 1);
-    s->game_ids[index][sizeof(s->game_ids[0]) - 1] = '\0';
+    snprintf(s->game_ids[index], sizeof(s->game_ids[0]), "%.*s",
+             (int)(sizeof(s->game_ids[0]) - 1), id);
 
-    strncpy(s->game_names[index], name, sizeof(s->game_names[0]) - 1);
-    s->game_names[index][sizeof(s->game_names[0]) - 1] = '\0';
+    snprintf(s->game_names[index], sizeof(s->game_names[0]), "%.*s",
+             (int)(sizeof(s->game_names[0]) - 1), name);
 
-    strncpy(s->game_versions[index], version, sizeof(s->game_versions[0]) - 1);
-    s->game_versions[index][sizeof(s->game_versions[0]) - 1] = '\0';
+    snprintf(s->game_versions[index], sizeof(s->game_versions[0]), "%.*s",
+             (int)(sizeof(s->game_versions[0]) - 1), version);
 
     char description[256] = {0};
     (void)json_util_get_string(json, "description", description, sizeof(description));
-    strncpy(s->game_descriptions[index], description,
-            sizeof(s->game_descriptions[0]) - 1);
-    s->game_descriptions[index][sizeof(s->game_descriptions[0]) - 1] = '\0';
+    snprintf(s->game_descriptions[index], sizeof(s->game_descriptions[0]), "%.*s",
+             (int)(sizeof(s->game_descriptions[0]) - 1), description);
 
     char icon_path[640];
     snprintf(icon_path, sizeof(icon_path), "%s/%s/assets/icon.png",

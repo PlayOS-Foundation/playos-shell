@@ -56,10 +56,12 @@ recovery_log_load(struct playos_shell *s)
 
         int i = s->recovery_log_count;
         snprintf(s->recovery_log_files[i],
-                 sizeof(s->recovery_log_files[0]), "%s", e->d_name);
+                 sizeof(s->recovery_log_files[0]), "%.*s",
+                 (int)(sizeof(s->recovery_log_files[0]) - 1), e->d_name);
 
         char path[160];
-        snprintf(path, sizeof(path), "/data/log/%s", e->d_name);
+        snprintf(path, sizeof(path), "/data/log/%.*s",
+                 (int)(sizeof(path) - sizeof("/data/log/")), e->d_name);
         struct stat st;
         if (stat(path, &st) == 0) {
             s->recovery_log_sizes[i] = (long)st.st_size;

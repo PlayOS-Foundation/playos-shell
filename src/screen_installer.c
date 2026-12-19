@@ -3,7 +3,7 @@
  *
  * The runtime installer used to be a separate, "foreign"-looking UI that
  * appeared only after init had already torn the session down. This screen makes
- * installing an app: it is reached from Settings, it is drawn with the shell's
+ * installing an app: it is reached from System → Install PlayOS, it is drawn with the shell's
  * own fonts/layout, and it does the two things the user must decide —
  * which disk, and the destructive confirmation — inside the shell.
  *

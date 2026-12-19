@@ -229,7 +229,8 @@ settings_install_payload_present(struct playos_shell *s)
                 continue;                     /* not a partition */
 
             char dev[96], whole[96];
-            snprintf(dev, sizeof(dev), "/dev/%s", de->d_name);
+            snprintf(dev, sizeof(dev), "/dev/%.*s",
+                     (int)(sizeof(dev) - sizeof("/dev/")), de->d_name);
             settings_strip_partition_suffix(dev, whole, sizeof(whole));
             const char *wn = strrchr(whole, '/');
             wn = wn ? wn + 1 : whole;

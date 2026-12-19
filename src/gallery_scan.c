@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define _DEFAULT_SOURCE 1
 #include "gallery_scan.h"
 
 #include <dirent.h>
@@ -13,6 +14,22 @@
 #include <sys/stat.h>
 
 #define GALLERY_SCAN_MAX 4096
+
+static void
+join_path(char *dst, size_t dstsz, const char *a, const char *b)
+{
+    size_t pos = 0;
+
+    if (dstsz == 0)
+        return;
+    while (a && *a && pos + 1 < dstsz)
+        dst[pos++] = *a++;
+    if (pos + 1 < dstsz)
+        dst[pos++] = '/';
+    while (b && *b && pos + 1 < dstsz)
+        dst[pos++] = *b++;
+    dst[pos] = '\0';
+}
 
 int
 gallery_parse_name(const char *name, long *epoch, long *msec)
@@ -89,9 +106,10 @@ collect_dir(const char *dir, const char *album,
             continue;
         if (gallery_parse_name(e->d_name, &epoch, &msec) != 0)
             continue;
-        snprintf(all[*n].name, sizeof(all[*n].name), "%s", e->d_name);
-        snprintf(all[*n].album, sizeof(all[*n].album), "%s",
-                 album ? album : "");
+        snprintf(all[*n].name, sizeof(all[*n].name), "%.*s",
+                 (int)(sizeof(all[*n].name) - 1), e->d_name);
+        snprintf(all[*n].album, sizeof(all[*n].album), "%.*s",
+                 (int)(sizeof(all[*n].album) - 1), album ? album : "");
         all[*n].epoch = epoch;
         all[*n].msec = msec;
         (*n)++;
@@ -115,9 +133,10 @@ gallery_scan_album(const char *root, const char *album,
     if (album && album[0]) {
         if (!gallery_album_name_valid(album))
             return -1;
-        snprintf(dir, sizeof(dir), "%s/%s", root, album);
+        join_path(dir, sizeof(dir), root, album);
     } else {
-        snprintf(dir, sizeof(dir), "%s", root);
+        snprintf(dir, sizeof(dir), "%.*s",
+                 (int)(sizeof(dir) - 1), root);
     }
 
     all = malloc(sizeof(*all) * GALLERY_SCAN_MAX);
@@ -164,7 +183,7 @@ gallery_scan(const char *root, struct gallery_entry *out, int max,
     na = gallery_list_albums(root, albums, 256);
     for (int i = 0; i < na && n < GALLERY_SCAN_MAX; i++) {
         char dir[512];
-        snprintf(dir, sizeof(dir), "%s/%s", root, albums[i]);
+        join_path(dir, sizeof(dir), root, albums[i]);
         (void)collect_dir(dir, albums[i], all, &n);
     }
 
@@ -227,11 +246,12 @@ gallery_list_albums(const char *root,
         struct stat st;
         if (!gallery_album_name_valid(e->d_name))
             continue;
-        snprintf(path, sizeof(path), "%s/%s", root, e->d_name);
+        join_path(path, sizeof(path), root, e->d_name);
         if (lstat(path, &st) != 0 || !S_ISDIR(st.st_mode) ||
             S_ISLNK(st.st_mode))
             continue;
-        snprintf(albums[n], GALLERY_ALBUM_NAME_MAX, "%s", e->d_name);
+        snprintf(albums[n], GALLERY_ALBUM_NAME_MAX, "%.*s",
+                 GALLERY_ALBUM_NAME_MAX - 1, e->d_name);
         n++;
     }
     closedir(d);

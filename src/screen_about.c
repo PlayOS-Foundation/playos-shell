@@ -68,8 +68,12 @@ about_collect(struct shell_about_state *st)
                         st->shell, sizeof(st->shell));
 
     struct utsname uts;
-    if (uname(&uts) == 0)
-        snprintf(st->kernel, sizeof(st->kernel), "%s %s", uts.release, uts.machine);
+    if (uname(&uts) == 0) {
+        char kbuf[160];
+        snprintf(kbuf, sizeof(kbuf), "%s %s", uts.release, uts.machine);
+        snprintf(st->kernel, sizeof(st->kernel), "%.*s",
+                 (int)(sizeof(st->kernel) - 1), kbuf);
+    }
 
     struct statvfs vfs;
     if (statvfs("/data", &vfs) == 0) {

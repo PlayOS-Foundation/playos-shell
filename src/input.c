@@ -270,7 +270,8 @@ static int find_gamepad_device(void)
             /* Keep the first viable fallback */
             if (best_fd < 0) {
                 best_fd = fd;
-                strncpy(best_name, name, sizeof(best_name) - 1);
+                snprintf(best_name, sizeof(best_name), "%.*s",
+                         (int)(sizeof(best_name) - 1), name);
                 PLAYOS_LOG_I("input", "found gamepad (fallback): '%s' (%s)",
                              name, path);
             } else {
