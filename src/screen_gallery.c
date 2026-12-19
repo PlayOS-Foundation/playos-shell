@@ -618,17 +618,23 @@ draw_grid(struct playos_shell *s)
     const struct shell_theme *t = shell_theme_get();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
-    float margin = w * 0.06f;
-    float cell_w = w * 0.26f;
+    float margin = w * 0.055f;
+    float gap_x = w * 0.025f;
+    float cell_w = (w - margin * 2.0f - gap_x * 2.0f) / 3.0f;
     float cell_h = cell_w * 9.0f / 16.0f;
-    float gap_x = (w - margin * 2.0f - cell_w * 3.0f) * 0.5f;
-    float gap_y = h * 0.035f;
+    float gap_y = h * 0.030f;
     float top = h * 0.21f;
+    float footer_bottom = h - (layout_top_inset(h, s->status_bar_mode)
+                               + h * UI_CONTENT_PAD_FRAC);
+    float grid_h = cell_h * 2.0f + gap_y;
     int page = gallery_page_for(s->gallery.cursor);
     char page_text[64];
     float safe_y = layout_top_inset(h, s->status_bar_mode)
                    + h * UI_CONTENT_PAD_FRAC;
     float meta_scale = ui_font_scale(h, UI_FONT_META_FRAC);
+
+    if (footer_bottom > top + grid_h)
+        top += (footer_bottom - (top + grid_h)) * 0.35f;
     snprintf(page_text, sizeof(page_text), "Page %d/%d%s", page + 1,
              gallery_page_count(s->gallery.count), s->gallery.truncated ? "  (newest 512)" : "");
     render_draw_text(page_text, w - margin -

@@ -516,6 +516,9 @@ screen_recovery_draw(struct playos_shell *s)
         float item_px = (float)render_font_size(item_scale);
         float item_step = item_px * 1.65f;
         float menu_top = h * 0.30f;
+        float menu_bottom = h * 0.92f;
+        if (RECOVERY_ITEMS > 1 && (menu_bottom - menu_top) / item_step > (float)RECOVERY_ITEMS)
+            item_step = (menu_bottom - menu_top) / (float)(RECOVERY_ITEMS - 1);
         for (int i = 0; i < RECOVERY_ITEMS; i++) {
             int sel = (i == s->recovery_cursor);
             const char *label = recovery_items[i];

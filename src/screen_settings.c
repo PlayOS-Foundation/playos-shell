@@ -672,7 +672,7 @@ settings_layout_get(struct playos_shell *s, struct settings_layout *l)
     l->panel_x = safe_x;
     l->panel_y = safe_y + 132.0f * l->u;
     l->panel_w = w - 2.0f * safe_x;
-    l->panel_h = h - l->panel_y - (safe_y + 66.0f * l->u);
+    l->panel_h = h - l->panel_y - (safe_y + 12.0f * l->u);
     l->x = l->panel_x + pad;
     l->y = l->panel_y + 30.0f * l->u;
     l->w = l->panel_w - pad * 2.0f;

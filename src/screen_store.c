@@ -173,8 +173,21 @@ screen_store_draw(struct playos_shell *s)
     gap = 16.0f * u;
     hero_w = content_w * 0.44f;
     card_w = (content_w - hero_w - gap * 3.0f) * 0.5f;
-    row_y = header_y + 112.0f * u;
-    hero_h = 300.0f * u;
+    {
+        float base_row_y = header_y + 112.0f * u;
+        float footer_bottom = h - safe_y - 12.0f * u;
+        float avail = footer_bottom - base_row_y;
+        float note_reserve = 46.0f * u;
+
+        hero_h = avail - note_reserve;
+        if (hero_h > 380.0f * u)
+            hero_h = 380.0f * u;
+        if (hero_h < 300.0f * u)
+            hero_h = 300.0f * u;
+        row_y = base_row_y;
+        if (avail > hero_h + note_reserve)
+            row_y += (avail - hero_h - note_reserve) * 0.5f;
+    }
 
     store_draw_card(s, u, content_x, row_y, hero_w, hero_h, &k_featured,
                     XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B, 1);

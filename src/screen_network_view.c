@@ -1051,6 +1051,7 @@ network_draw_tab_card(struct playos_shell *s, float u, float x, float y,
     float row_h = 30.0f * u;
     float row_gap = 6.0f * u;
 
+    float card_bottom = y + h;
     render_draw_rect_rounded(x, y, w, h, 16.0f * u,
                              XMB_SURF_CONT_R, XMB_SURF_CONT_G,
                              XMB_SURF_CONT_B, 0.75f);
@@ -1058,6 +1059,16 @@ network_draw_tab_card(struct playos_shell *s, float u, float x, float y,
                                    XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
                                    XMB_OUTLINE_VAR_B, 0.82f);
 
+    {
+        float natural = pad + icon_d + 12.0f * u + title_px + 8.0f * u
+                      + body_px + pad;
+        float oy = y;
+        if (l0 && l1)
+            natural += 14.0f * u + row_h * 2.0f + row_gap;
+        if (h > natural)
+            oy = y + (h - natural) * 0.5f;
+        y = oy;
+    }
     network_draw_card_icon(s, icon_kind, x + pad + icon_d * 0.5f,
                            y + pad + icon_d * 0.5f, 20.0f * u,
                            XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
@@ -1093,7 +1104,7 @@ network_draw_tab_card(struct playos_shell *s, float u, float x, float y,
         const char *labels[2] = { l0, l1 };
         const char *values[2] = { v0, v1 };
 
-        if (ry + row_h * 2.0f + row_gap + pad > y + h)
+        if (ry + row_h * 2.0f + row_gap + pad > card_bottom)
             return;
         for (int i = 0; i < 2; i++) {
             float cy = ry + (float)i * (row_h + row_gap);
@@ -1145,9 +1156,11 @@ screen_network_view_draw(struct playos_shell *s)
     network_draw_header(s, u, safe_x, safe_y);
 
     if (tab == NET_TAB_OVERVIEW) {
-        float cards_y = spot_y + (NET_SPOT_H_OVERVIEW + 18.0f) * u;
-        float cards_h = NET_CARD_H_OVERVIEW * u;
+        float spot_h = NET_SPOT_H_OVERVIEW * u;
         float gap = 16.0f * u;
+        float vgap = 18.0f * u;
+        float avail = footer_top - spot_y;
+        float cards_h, cards_y;
         float cw = (content_w - gap * 3.0f) / 4.0f;
         static const struct xmb_hint_item hints[4] = {
             { "L1/R1", "Switch Tab", 1, 0 },
@@ -1159,10 +1172,20 @@ screen_network_view_draw(struct playos_shell *s)
 
         if (card < 0 || card >= NET_CARD_COUNT)
             card = 0;
-        network_draw_spotlight(s, u, safe_x, spot_y, content_w,
-                               NET_SPOT_H_OVERVIEW * u, card);
+        if (avail > vgap + 120.0f * u) {
+            spot_h = (avail - vgap) * 0.54f;
+            cards_h = avail - vgap - spot_h;
+            if (spot_h < NET_SPOT_H_OVERVIEW * u)
+                spot_h = NET_SPOT_H_OVERVIEW * u;
+            if (cards_h < 120.0f * u)
+                cards_h = 120.0f * u;
+        } else {
+            cards_h = NET_CARD_H_OVERVIEW * u;
+        }
+        cards_y = spot_y + spot_h + vgap;
         if (cards_y + cards_h > footer_top)
             cards_h = footer_top - cards_y;
+        network_draw_spotlight(s, u, safe_x, spot_y, content_w, spot_h, card);
         if (cards_h > 60.0f * u) {
             for (int i = 0; i < NET_CARD_COUNT; i++) {
                 network_draw_service_card(s, u,
@@ -1331,8 +1354,6 @@ screen_network_view_draw(struct playos_shell *s)
             { "B", "Back", 0, 0 }
         };
 
-        if (card_h > 240.0f * u)
-            card_h = 240.0f * u;
         network_draw_tab_card(s, u, safe_x, spot_y, cw, card_h, 2,
                               "Cloud Saves", "Soon",
                               "Cloud storage is not configured. Local saves continue to work normally.",

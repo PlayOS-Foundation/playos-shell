@@ -134,8 +134,8 @@ screen_about_draw(struct playos_shell *s)
     ui_header_draw(s, "About", "Build and device information");
 
     layout_safe_area(fw, fh, s->status_bar_mode, &safe);
-    panel_y = fh * 0.22f;
-    panel_h = fh * 0.60f;
+    panel_y = safe.y;
+    panel_h = safe.h;
     ui_glass_panel(safe.x + fw * 0.04f, panel_y,
                    safe.w - fw * 0.08f, panel_h,
                    fh * UI_CARD_RADIUS_FRAC, false, 0.82f);
@@ -143,8 +143,8 @@ screen_about_draw(struct playos_shell *s)
     row_x = safe.x + fw * 0.09f;
     value_x = safe.x + safe.w * 0.34f;
     max_w = safe.x + safe.w - value_x - fw * 0.07f;
-    row_y = panel_y + fh * 0.07f;
-    step = fh * 0.066f;
+    row_y = panel_y + panel_h * 0.12f;
+    step = panel_h * 0.76f / 6.0f;
 
     about_row(s, "Version", st->version, row_x, value_x, row_y, scale, max_w);
     about_row(s, "Spec commit", st->spec, row_x, value_x, row_y + step,

@@ -164,7 +164,7 @@ screen_system_view_draw(struct playos_shell *s)
     float u;
     float safe_x, safe_y, main_top, title_px;
     float grid_top, sys_rows_top, power_head_y, power_rows_top;
-    float gap_x, card_w, pitch;
+    float gap_x, card_w, pitch, row_draw_h;
     int sys_count, power_count, total, cursor;
 
     if (w <= 0 || h <= 0)
@@ -197,18 +197,46 @@ screen_system_view_draw(struct playos_shell *s)
                           XMB_ON_SURF_VAR_B, 0.95f);
 
     grid_top = main_top + title_px + 36.0f * u;
-    sys_rows_top = grid_top + SYS_VIEW_HEAD_H * u + 8.0f * u;
-    pitch = (SYS_VIEW_ROW_H + SYS_VIEW_ROW_GAP) * u;
     {
         int sys_rows = (sys_count + SYS_VIEW_COLS - 1) / SYS_VIEW_COLS;
-        float sys_bottom = sys_rows_top
-                         + (float)sys_rows * SYS_VIEW_ROW_H * u
-                         + (float)(sys_rows - 1) * SYS_VIEW_ROW_GAP * u;
-        power_head_y = sys_bottom + 16.0f * u;
-        power_rows_top = power_head_y + SYS_VIEW_HEAD_H * u + 8.0f * u;
+        int power_rows = (power_count + SYS_VIEW_COLS - 1) / SYS_VIEW_COLS;
+        int total_rows = sys_rows + power_rows;
+        int total_gaps = (sys_rows > 0 ? sys_rows - 1 : 0)
+                       + (power_rows > 0 ? power_rows - 1 : 0);
+        float head_h = SYS_VIEW_HEAD_H * u;
+        float row_gap = SYS_VIEW_ROW_GAP * u;
+        float row_h = SYS_VIEW_ROW_H * u;
+        float fixed = (head_h + 8.0f * u) * 2.0f + 16.0f * u;
+        float base_rows = (float)total_rows * row_h
+                        + (float)total_gaps * row_gap;
+        float footer_bottom = h - safe_y - 12.0f * u;
+        float avail = footer_bottom - grid_top;
+
+        if (total_rows > 0 && avail > fixed + base_rows) {
+            float extra = avail - fixed - base_rows;
+            float add_row = extra * 0.6f / (float)total_rows;
+            float add_gap = total_gaps > 0
+                          ? extra * 0.4f / (float)total_gaps
+                          : 0.0f;
+
+            row_h += add_row;
+            row_gap += add_gap;
+        }
+        if (row_h > 70.0f * u)
+            row_h = 70.0f * u;
+        sys_rows_top = grid_top + head_h + 8.0f * u;
+        pitch = row_h + row_gap;
+        row_draw_h = row_h;
+        {
+            float sys_bottom = sys_rows_top
+                             + (float)sys_rows * row_h
+                             + (float)(sys_rows - 1) * row_gap;
+            power_head_y = sys_bottom + 16.0f * u;
+            power_rows_top = power_head_y + head_h + 8.0f * u;
+        }
+        gap_x = 16.0f * u;
+        card_w = (w - 2.0f * safe_x - gap_x) / 2.0f;
     }
-    gap_x = 16.0f * u;
-    card_w = (w - 2.0f * safe_x - gap_x) / 2.0f;
 
     draw_group_heading("System", safe_x, grid_top, u);
     draw_group_heading("Power", safe_x, power_head_y, u);
@@ -231,7 +259,7 @@ screen_system_view_draw(struct playos_shell *s)
             label = screen_system_item_label(local);
             screen_system_item_value(s, local, value, sizeof(value));
         }
-        draw_item_card(s, u, x, y, card_w, SYS_VIEW_ROW_H * u,
+        draw_item_card(s, u, x, y, card_w, row_draw_h,
                        label, value, i == cursor);
     }
 

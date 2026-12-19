@@ -412,8 +412,8 @@ screen_time_draw(struct playos_shell *s)
     shell_background_draw(s);
 
     ui_header_draw(s, "Date & Time", "Clock status, time zone and manual set");
-    ui_glass_panel((float)w * 0.08f, (float)h * 0.21f,
-                   (float)w * 0.84f, (float)h * 0.69f,
+    ui_glass_panel((float)w * 0.08f, (float)h * 0.19f,
+                   (float)w * 0.84f, (float)h * 0.75f,
                    (float)h * UI_CARD_RADIUS_FRAC, false, 0.72f);
 
     if (s->time.editing) {
