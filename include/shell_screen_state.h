@@ -114,6 +114,13 @@ struct shell_network_state {
     int    view_top;
 };
 
+struct shell_splash_state {
+    bool   active;
+    bool   fading;
+    double started_at;
+    double fade_started_at;
+};
+
 struct shell_users_state {
     struct user_entry *users;
     int    count;
@@ -199,6 +206,7 @@ void shell_home_state_reset(struct shell_home_state *st);
 void shell_library_view_state_reset(struct shell_library_view_state *st);
 void shell_system_view_state_reset(struct shell_system_view_state *st);
 void shell_network_state_reset(struct shell_network_state *st);
+void shell_splash_state_reset(struct shell_splash_state *st);
 void shell_users_state_reset(struct shell_users_state *st);
 void shell_gallery_state_reset(struct shell_gallery_state *st);
 void shell_about_state_reset(struct shell_about_state *st);

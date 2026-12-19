@@ -1,0 +1,17 @@
+<svg viewBox="0 0 160 128" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="PlayOS Logo">
+  <defs>
+    <linearGradient id="playos-ice" x1="20" y1="12" x2="132" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E6F2FF"/>
+      <stop offset="65%" stop-color="#90CFFF"/>
+      <stop offset="100%" stop-color="#38B6FF"/>
+    </linearGradient>
+    <linearGradient id="playos-cyan" x1="36" y1="64" x2="144" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38B6FF"/>
+      <stop offset="100%" stop-color="#0B2550" stop-opacity="0.25"/>
+    </linearGradient>
+  </defs>
+  <path d="M16 86C42 70 72 68 106 76C124 80 138 78 148 70C136 86 116 94 92 88C64 81 38 82 16 86Z" fill="url(#playos-cyan)"/>
+  <path d="M46 22C46 18.6863 48.6863 16 52 16H64V104C64 108.418 60.4183 112 56 112H46V22Z" fill="url(#playos-ice)"/>
+  <path d="M68 16H90C109.882 16 126 30.3269 126 48C126 65.6731 109.882 80 90 80H68V62H88.5C98.165 62 106 55.732 106 48C106 40.268 98.165 34 88.5 34H68V16Z" fill="url(#playos-ice)"/>
+  <path d="M78 39L96 48L78 57V39Z" fill="#38B6FF"/>
+</svg>

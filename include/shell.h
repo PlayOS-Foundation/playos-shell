@@ -94,6 +94,7 @@ struct playos_shell {
     struct shell_input_state        input;
     struct shell_network_state      network;
     struct shell_system_view_state  system_view;
+    struct shell_splash_state       splash;
     bool               running;
     bool               configured;
 
@@ -462,6 +463,12 @@ void screen_users_enter(struct playos_shell *s);
 void screen_users_update(struct playos_shell *s);
 void screen_users_draw(struct playos_shell *s);
 bool screen_users_busy(const struct playos_shell *s);
+
+/* S77 follow-up: boot splash overlay shown before the login picker. */
+void screen_splash_enter(struct playos_shell *s);
+void screen_splash_update(struct playos_shell *s);
+void screen_splash_draw(struct playos_shell *s);
+bool screen_splash_busy(const struct playos_shell *s);
 void shell_profile_color_rgb(const char *color, float *r, float *g, float *b);
 
 /* S21: build /data/profiles/<active-or-default>/<sub> (no trailing slash). */

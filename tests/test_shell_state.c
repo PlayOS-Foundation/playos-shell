@@ -21,6 +21,7 @@ static int failures;
 int
 main(void)
 {
+    struct shell_splash_state splash;
     struct shell_home_state home;
     struct shell_library_view_state lib;
     struct shell_system_view_state sys;
@@ -30,6 +31,15 @@ main(void)
     struct shell_about_state about;
     struct shell_time_state time_st;
     struct shell_input_state input;
+
+    memset(&splash, 0x5a, sizeof(splash));
+    splash.active = true;
+    splash.fading = true;
+    splash.started_at = 1.0;
+    shell_splash_state_reset(&splash);
+    CHECK(!splash.active && !splash.fading && splash.started_at == 0.0 &&
+          splash.fade_started_at == 0.0, "splash reset zero");
+    shell_splash_state_reset(NULL);
 
     /* Home reset zeroes controller fields without affecting neighbours. */
     memset(&home, 0x5a, sizeof(home));

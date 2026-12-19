@@ -41,6 +41,13 @@ shell_network_state_reset(struct shell_network_state *st)
 }
 
 void
+shell_splash_state_reset(struct shell_splash_state *st)
+{
+    if (st)
+        memset(st, 0, sizeof(*st));
+}
+
+void
 shell_users_state_reset(struct shell_users_state *st)
 {
     if (!st)

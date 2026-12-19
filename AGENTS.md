@@ -23,6 +23,8 @@ HOME (OpenXMB top-nav: Games / Media / Network / Settings)
   └── Y Options (any focus) ───── SYSTEM (OpenXMB: 10 System + 3 Power rows, modals)
         ├── About / Screenshots / Date & Time / Switch User / Log Out
         └── Power: Sleep / Restart / Power Off (confirms; destructive actions human-only)
+SPLASH     ── boot overlay before the picker (1.8 s hold + 0.55 s cross-fade; A skips;
+              debug-screen/recovery runs bypass it)
 USERS      ── local user picker ("Who's using this console?")
 RECOVERY   ── boot mode (`PLAYOS_RECOVERY=1`), rail-less scene
 INSTALLER  ── launched from System, rail-less flow
@@ -58,6 +60,7 @@ src/
 ├── screen_network_view.c/.h ← OpenXMB Network screen (SCREEN_NETWORK)
 ├── shell_screen_state.c/.h ← owned plain-C screen/controller state + reset hooks (S70)
 ├── json_util.c/.h      ← shared tolerant JSON field/object/array reader (S70)
+├── screen_splash.c     ← PS5-style boot splash overlay (logo SVG + waves + fade)
 ├── screen_recovery.c   ← rail-less recovery scene
 ├── screen_installer.c  ← rail-less install flow
 ├── shell_svg.c/.h      ← pure-C SVG→straight-alpha RGBA rasterizer (PlutoVG/PlutoSVG, S76)
@@ -68,6 +71,8 @@ external/raylib/
 └── src/platforms/rcore_playos.c  ← Raylib 6.0 PlayOS backend (Wayland/EGL/GLES3, frame pacing)
 external/plutovg/ + external/plutosvg/
 └── vendored MIT C SVG rasterizer sources (flat, pinned in each README.md; S76)
+
+assets/xmb/boot/playos-logo.svg  ← boot splash logo (rasterized via shell_svg; text fallback)
 
 include/
 └── shell.h             ← Screen enum, navigation stack, global state struct
@@ -144,6 +149,11 @@ CMakeLists.txt
 - Host tests (18 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
   gallery update_flow shader_compat layout_math xmb_layout library_model home_model
   json_util shell_state hud_model icons sdf_math svg perf_stats`.
+- Boot splash: `screen_splash.c` draws the overlay on top of the `SCREEN_USERS` picker; the
+  picker is already entered so the fade reveals it. While `s->splash.active`, main routes
+  update to `screen_splash_update()` (A starts fade), marks the loop busy, and draws the
+  splash after the current screen. `shell_debug_screen_present()` skips splash for debug
+  runs; recovery and normal picker flow are unchanged. Logo is `assets/xmb/boot/playos-logo.svg`.
 - **State ownership (S70/S71):** screen/input controller state lives in plain-C structs in
   `include/shell_screen_state.h` embedded in `struct playos_shell` (`home`, `library_view`,
   `system_view`, `network`, `users`, `gallery`, `about`, `time`, `input`) with reset hooks in

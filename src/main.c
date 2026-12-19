@@ -1014,6 +1014,27 @@ shell_detect_dpi_scale(void)
     return 1.0f;
 }
 
+/* True when a dev debug-screen override is configured; the boot splash is
+ * skipped for debug/screenshot runs so they land directly on the target. */
+static bool
+shell_debug_screen_present(void)
+{
+    const char *wanted = getenv("PLAYOS_DEBUG_SCREEN");
+    char value[32];
+    FILE *f;
+    bool present;
+
+    if (wanted && wanted[0])
+        return true;
+    f = fopen("/data/config/shell-debug-screen", "r");
+    if (!f)
+        return false;
+    present = fgets(value, sizeof(value), f) != NULL &&
+              value[0] && value[0] != '\n' && value[0] != '\r';
+    fclose(f);
+    return present;
+}
+
 /* Dev-only: start on a named screen so a screenshot run can cover panels
  * without controller input. Set PLAYOS_DEBUG_SCREEN, or write the name to
  * /data/config/shell-debug-screen (absent on production units).
@@ -1253,6 +1274,8 @@ main(int argc, char *argv[])
     }
 
     shell_debug_screen_override(s);
+    if (!s->recovery_mode && !shell_debug_screen_present())
+        screen_splash_enter(s);
 
     /* ── Signal handlers ── */
     signal(SIGTERM, handle_signal);
@@ -1588,7 +1611,9 @@ main(int argc, char *argv[])
          * on B. While suspended the shell's UI must be inert; only the
          * reserved-button gestures above and the volume keys may act. */
         if (!s->is_suspended) {
-            switch (s->current_screen) {
+            if (s->splash.active) {
+                screen_splash_update(s);
+            } else switch (s->current_screen) {
             case SCREEN_HOME:        screen_home_update(s);        break;
             case SCREEN_LIBRARY:     screen_library_view_update(s); break;
             case SCREEN_GAME_DETAIL: screen_game_detail_update(s); break;
@@ -1623,6 +1648,7 @@ main(int argc, char *argv[])
                 s->recovery_log_view ||
                 s->installer_confirm ||
                 s->installer_hold_start > 0.0 ||
+                screen_splash_busy(s) ||
                 (s->current_screen == SCREEN_HOME &&
                  screen_home_busy(s)) ||
                 (s->current_screen == SCREEN_USERS &&
@@ -1671,6 +1697,8 @@ main(int argc, char *argv[])
                 case SCREEN_NETWORK:     screen_network_view_draw(s); break;
                 case SCREEN_SYSTEM:      screen_system_view_draw(s); break;
                 }
+                if (s->splash.active)
+                    screen_splash_draw(s);
                 net_link_tick(s);
                 bool hud_owned =
                     (s->current_screen == SCREEN_HOME &&

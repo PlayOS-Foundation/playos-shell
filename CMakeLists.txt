@@ -208,6 +208,7 @@ set(SHELL_SOURCES
     src/screen_recovery.c
     src/screen_installer.c
     src/screen_users.c
+    src/screen_splash.c
     src/render_util.c
     src/sdf_math.c
     src/shell_svg.c
@@ -447,7 +448,8 @@ if(BUILD_TESTS)
     target_include_directories(test_svg PRIVATE src)
     target_compile_definitions(test_svg PRIVATE
         PLAYOS_SVG_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
-        PLAYOS_ICON_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/icons")
+        PLAYOS_ICON_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/icons"
+        PLAYOS_BOOT_LOGO_SVG="${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/boot/playos-logo.svg")
     target_compile_options(test_svg PRIVATE -Wall -Wextra)
     target_link_libraries(test_svg PRIVATE plutosvg)
     add_test(NAME svg COMMAND test_svg)

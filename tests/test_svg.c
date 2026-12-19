@@ -17,6 +17,10 @@
 #define PLAYOS_ICON_ASSET_DIR "assets/xmb/icons"
 #endif
 
+#ifndef PLAYOS_BOOT_LOGO_SVG
+#define PLAYOS_BOOT_LOGO_SVG "assets/xmb/boot/playos-logo.svg"
+#endif
+
 static int failures;
 
 #define CHECK(cond, msg) do { \
@@ -116,6 +120,26 @@ main(void)
             shell_svg_image_free(&img);
         }
     }
+
+    /* Boot splash logo renders with color (gradients/paths). */
+    CHECK(shell_svg_rasterize(PLAYOS_BOOT_LOGO_SVG, 512, 410, &img) == 0,
+          "boot logo SVG rasterizes");
+    if (img.rgba) {
+        int opaque = 0, colored = 0;
+        unsigned char *px;
+        CHECK(img.width == 512 && img.height == 410,
+              "boot logo dimensions");
+        for (px = img.rgba; px < img.rgba + (size_t)img.width *
+             (size_t)img.height * 4u; px += 4) {
+            if (px[3] > 32)
+                opaque++;
+            if (px[3] > 32 && (px[0] > 80 || px[2] > 120))
+                colored++;
+        }
+        CHECK(opaque > 1000, "boot logo has visible pixels");
+        CHECK(colored > 1000, "boot logo has gradient/color pixels");
+    }
+    shell_svg_image_free(&img);
 
     /* Error paths are clean and bounded. */
     fixture(path, sizeof(path), "malformed.svg");
