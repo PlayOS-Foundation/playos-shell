@@ -9,6 +9,7 @@
 #include "xmb_layout.h"
 #include "ui_metrics.h"
 #include "shell_hud.h"
+#include "shell_bar.h"
 #include "shell_icons.h"
 #include "icon_registry.h"
 #include "playos/playos_system.h"
@@ -318,7 +319,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
     static const char *const nav[3] = { "Games", "Media", "Network" };
     float nav_scale = xmb_font_scale(17.0f, u);
     float nav_px = (float)render_font_size(nav_scale);
-    float tele_x = shell_hud_draw_telemetry(s, w - safe_x, safe_y, u);
+    float tele_x = shell_bar_draw_status(s, w - safe_x, safe_y, u);
     float settings_sz = 42.0f * u;
     float settings_x = tele_x - 16.0f * u - settings_sz;
     float settings_y = safe_y;

@@ -142,6 +142,19 @@ main(void)
     hud_model_build(&in, &m);
     CHECK(m.left_count == 0 && m.right_count == 0, "off hides everything");
 
+    /* Per-item hide masks (S79/unified bar). */
+    in.status_mode = 0;
+    in.hide_mask = HUD_HIDE_TIME | HUD_HIDE_WIFI | HUD_HIDE_BATTERY |
+                   HUD_HIDE_PROFILE | HUD_HIDE_REFRESH;
+    hud_model_build(&in, &m);
+    CHECK(count_ids(&m, HUD_SLOT_CLOCK) == 0, "hide mask hides clock");
+    CHECK(count_ids(&m, HUD_SLOT_NETWORK) == 0, "hide mask hides network");
+    CHECK(count_ids(&m, HUD_SLOT_BATTERY) == 0, "hide mask hides battery");
+    CHECK(count_ids(&m, HUD_SLOT_PROFILE) == 0, "hide mask hides profile");
+    CHECK(count_ids(&m, HUD_SLOT_REFRESH) == 0, "hide mask hides refresh");
+    CHECK(count_ids(&m, HUD_SLOT_USER) == 1, "user still shown");
+    in.hide_mask = 0;
+
     /* Invalid/absent data: no invented values. */
     in.status_mode = 0;
     in.power_valid = false;

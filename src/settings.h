@@ -26,6 +26,11 @@ struct shell_settings {
     bool reduce_motion;
     bool ui_sounds;
     int  text_scale;        /* Sprint 79: per-user typography percent 100..120 */
+    bool status_time;
+    bool status_wifi;
+    bool status_battery;
+    bool status_profile;
+    bool status_hz;
     char time_zone[40];     /* Sprint 49: IANA id, e.g. "Europe/Athens" */
     int  brightness;        /* system-wide backlight 0..100, -1 = not stored */
     int  volume;            /* system-wide master volume 0..100, -1 = default */

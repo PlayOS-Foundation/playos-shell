@@ -89,6 +89,9 @@ main(void)
     CHECK(s.ui_sounds, "default UI sounds on");
     CHECK(s.text_scale == 100 || s.text_scale == 110,
           "default text scale handheld rule");
+    CHECK(s.status_time && s.status_wifi && s.status_battery &&
+          s.status_profile && s.status_hz,
+          "default status items all visible");
     CHECK(ui_metrics_text_scale() >
               ((float)s.text_scale / 100.0f) - 0.001f &&
           ui_metrics_text_scale() <
@@ -153,6 +156,8 @@ main(void)
     s.display_brightness_valid = true;
     s.audio_volume_percent = 45;
     s.text_scale = 120;
+    s.status_wifi = false;
+    s.status_hz = false;
     settings_mark_dirty(&s);
     settings_flush_now(&s);
     {
@@ -176,11 +181,17 @@ main(void)
               "brightness/volume are not per-profile keys");
         CHECK(strstr(profj, "\"text_scale\":120") != NULL,
               "text scale persisted per profile");
+        CHECK(strstr(profj, "\"status_wifi\":false") != NULL &&
+              strstr(profj, "\"status_hz\":false") != NULL,
+              "status item flags persisted per profile");
         memset(&s, 0, sizeof(s));
         settings_load(&s);
         CHECK(s.audio_volume_percent == 45,
               "volume restored on settings load");
         CHECK(s.text_scale == 120, "text scale restored on load");
+        CHECK(!s.status_wifi && !s.status_hz && s.status_time &&
+              s.status_battery && s.status_profile,
+              "status item flags restored on load");
     }
 
     /* 4. Corrupt live profile file falls back to its backup. */

@@ -597,7 +597,7 @@ screen_settings_update(struct playos_shell *s)
 
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) && *cursor > 0)
             (*cursor)--;
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 5)
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 10)
             (*cursor)++;
 
         if (*cursor == 0 && (left || right || south)) {
@@ -615,22 +615,26 @@ screen_settings_update(struct playos_shell *s)
                 shell_accent_apply(shell_accent_at(idx)->id);
             settings_mark_dirty(s);
         } else if (*cursor == 2 && (left || right || south)) {
-            int mode = s->status_bar_mode;
-            if (left)
-                mode = (mode + SHELL_STATUS_BAR_COUNT - 1)
-                       % SHELL_STATUS_BAR_COUNT;
-            else
-                mode = (mode + 1) % SHELL_STATUS_BAR_COUNT;
-            s->status_bar_mode = mode;
+            s->status_bar_mode = (s->status_bar_mode == SHELL_STATUS_BAR_OFF)
+                               ? SHELL_STATUS_BAR_FULL : SHELL_STATUS_BAR_OFF;
             shell_status_bar_setting_save(s);
-        } else if (*cursor == 3 && (left || right || south)) {
+        } else if (*cursor >= 3 && *cursor <= 7 &&
+                   (left || right || south)) {
+            bool *flag = *cursor == 3 ? &s->status_time
+                       : *cursor == 4 ? &s->status_wifi
+                       : *cursor == 5 ? &s->status_battery
+                       : *cursor == 6 ? &s->status_profile
+                                      : &s->status_hz;
+            *flag = south ? !*flag : right;
+            settings_mark_dirty(s);
+        } else if (*cursor == 8 && (left || right || south)) {
             s->reduce_motion = south ? !s->reduce_motion : right;
             shell_reduce_motion_setting_save(s);
-        } else if (*cursor == 4 && (left || right || south)) {
+        } else if (*cursor == 9 && (left || right || south)) {
             s->ui_sounds = south ? !s->ui_sounds : right;
             shell_ui_sounds_setting_save(s);
             shell_ui_sounds_set_enabled(s, s->ui_sounds);
-        } else if (*cursor == 5 && (left || right || south)) {
+        } else if (*cursor == 10 && (left || right || south)) {
             static const int opts[3] = { 100, 110, 120 };
             int idx = s->text_scale >= 120 ? 2
                     : (s->text_scale >= 110 ? 1 : 0);
@@ -1249,6 +1253,57 @@ draw_toggle_row(struct playos_shell *s, const char *label, const char *state,
 }
 
 static void
+draw_check_row(struct playos_shell *s, const char *label, bool on, float y,
+               int selected)
+{
+    struct settings_layout l;
+    float box, bx, tx, sw, ar, ag, ab;
+    const char *state = on ? "On" : "Off";
+
+    l.u = (float)s->output_height / 720.0f;
+    settings_layout_get(s, &l);
+    box = l.body_px * 0.78f;
+    bx = l.x;
+    tx = l.x + box + 12.0f * l.u;
+    sw = render_text_width_face(RENDER_FONT_BODY, state, l.body);
+    shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &ar, &ag, &ab);
+
+    if (selected)
+        xmb_draw_text_glow_face(RENDER_FONT_BODY, label, tx, y, l.body,
+                                XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                XMB_GLOW_CYAN_B, 0.24f);
+    render_draw_text_face(RENDER_FONT_BODY, label, tx, y, l.body,
+                          selected ? XMB_FOCUS_R : XMB_ON_SURF_R,
+                          selected ? XMB_FOCUS_G : XMB_ON_SURF_G,
+                          selected ? XMB_FOCUS_B : XMB_ON_SURF_B, 1.0f);
+    render_draw_text_face(RENDER_FONT_BODY, state,
+                          (float)s->output_width - l.x - 12.0f * l.u - sw,
+                          y, l.body,
+                          on ? ar : XMB_ON_SURF_VAR_R,
+                          on ? ag : XMB_ON_SURF_VAR_G,
+                          on ? ab : XMB_ON_SURF_VAR_B, 1.0f);
+    if (on) {
+        render_draw_rect_rounded(bx, y + (l.body_px - box) * 0.5f,
+                                 box, box, 4.0f * l.u, ar, ag, ab, 0.90f);
+        render_draw_line(bx + box * 0.24f, y + l.body_px * 0.54f,
+                         bx + box * 0.43f, y + l.body_px * 0.72f,
+                         2.2f * l.u, XMB_BG_DEEP_R, XMB_BG_DEEP_G,
+                         XMB_BG_DEEP_B, 1.0f);
+        render_draw_line(bx + box * 0.43f, y + l.body_px * 0.72f,
+                         bx + box * 0.78f, y + l.body_px * 0.32f,
+                         2.2f * l.u, XMB_BG_DEEP_R, XMB_BG_DEEP_G,
+                         XMB_BG_DEEP_B, 1.0f);
+    } else {
+        render_draw_rect_rounded_lines(bx, y + (l.body_px - box) * 0.5f,
+                                       box, box, 4.0f * l.u, 1.4f * l.u,
+                                       selected ? XMB_FOCUS_R : XMB_OUTLINE_R,
+                                       selected ? XMB_FOCUS_G : XMB_OUTLINE_G,
+                                       selected ? XMB_FOCUS_B : XMB_OUTLINE_B,
+                                       selected ? 0.95f : 0.75f);
+    }
+}
+
+static void
 draw_appearance_tab(struct playos_shell *s)
 {
     struct settings_layout l;
@@ -1260,10 +1315,10 @@ draw_appearance_tab(struct playos_shell *s)
     l.u = (float)s->output_height / 720.0f;
     settings_layout_get(s, &l);
     cw = l.w * 0.17f;
-    ch = 92.0f * l.u;
+    ch = 84.0f * l.u;
     gap = l.w * 0.025f;
-    accent_y = l.y + 34.0f * l.u + ch + 58.0f * l.u;
-    toggle_y = accent_y + 94.0f * l.u;
+    accent_y = l.y + 28.0f * l.u + ch + 26.0f * l.u;
+    toggle_y = accent_y + 84.0f * l.u;
 
     if (cursor == 0) {
         float ar, ag, ab;
@@ -1331,23 +1386,36 @@ draw_appearance_tab(struct playos_shell *s)
                            strcmp(shell_accent_id(), a->id) == 0);
     }
 
-    draw_toggle_row(s, "Status bar",
-                    shell_status_bar_mode_label(s->status_bar_mode),
-                    s->status_bar_mode != SHELL_STATUS_BAR_OFF,
-                    toggle_y, cursor == 2);
-    draw_toggle_row(s, "Reduce motion", s->reduce_motion ? "On" : "Off",
-                    s->reduce_motion, toggle_y + l.body_px * 1.55f,
-                    cursor == 3);
-    draw_toggle_row(s, "UI sounds", s->ui_sounds ? "On" : "Off",
-                    s->ui_sounds, toggle_y + l.body_px * 3.10f,
-                    cursor == 4);
     {
-        const char *ts_label = s->text_scale >= 120 ? "Large"
-                             : (s->text_scale >= 110 ? "Standard"
-                                                     : "Compact");
+        bool bar_on = s->status_bar_mode != SHELL_STATUS_BAR_OFF;
+        float step = l.body_px * 1.45f;
 
-        draw_toggle_row(s, "Text size", ts_label, true,
-                        toggle_y + l.body_px * 4.65f, cursor == 5);
+        draw_toggle_row(s, "Status bar", bar_on ? "On" : "Off",
+                        bar_on, toggle_y, cursor == 2);
+        draw_check_row(s, "Time", s->status_time,
+                       toggle_y + step * 1.0f, cursor == 3);
+        draw_check_row(s, "Wi-Fi", s->status_wifi,
+                       toggle_y + step * 2.0f, cursor == 4);
+        draw_check_row(s, "Battery", s->status_battery,
+                       toggle_y + step * 3.0f, cursor == 5);
+        draw_check_row(s, "Profile", s->status_profile,
+                       toggle_y + step * 4.0f, cursor == 6);
+        draw_check_row(s, "Hz", s->status_hz,
+                       toggle_y + step * 5.0f, cursor == 7);
+        draw_toggle_row(s, "Reduce motion", s->reduce_motion ? "On" : "Off",
+                        s->reduce_motion, toggle_y + step * 6.0f,
+                        cursor == 8);
+        draw_toggle_row(s, "UI sounds", s->ui_sounds ? "On" : "Off",
+                        s->ui_sounds, toggle_y + step * 7.0f,
+                        cursor == 9);
+        {
+            const char *ts_label = s->text_scale >= 120 ? "Large"
+                                 : (s->text_scale >= 110 ? "Standard"
+                                                         : "Compact");
+
+            draw_toggle_row(s, "Text size", ts_label, true,
+                            toggle_y + step * 8.0f, cursor == 10);
+        }
     }
 }
 

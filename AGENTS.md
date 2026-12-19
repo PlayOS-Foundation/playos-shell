@@ -217,6 +217,12 @@ draw over `shell_background.c` with `shell_theme` colours, `UI_FONT_*` roles and
 ## Settings and UI Feedback (Sprint 32)
 
 - Persisted options live in the versioned `/data/config/settings.json` store (S37); the legacy `theme`, `status-bar`, `reduce-motion` and `ui-sounds` files are migrated on first load.
+- **Unified Shell Bar (S80):** `shell_bar_draw_status()` is the single renderer and
+  visibility model for Time, Wi-Fi, Battery, Profile and Hz across Login, the XMB top bar
+  and classic screens; `shell_hud_draw()`/`shell_hud_draw_login()` and `xmb_draw_topbar()`
+  all call it. `status_bar_mode == SHELL_STATUS_BAR_OFF` hides the whole cluster everywhere;
+  per-item `status_time/status_wifi/status_battery/status_profile/status_hz` flags persist in
+  the profile settings JSON and are edited in Settings → Appearance (checkboxes).
 - **Power → Performance** is adjustable with D-pad Left/Right or A (Balanced → Performance → Power Save). It calls `playos_power_request_profile()`; the shell applies the `PerfProfileChanged` event immediately and shows the active profile in the status bar. Battery and temperatures stay read-only.
 - Appearance (Settings tab) edits them with the controller: Up/Down selects a row, Left/Right or A changes it. The `Text size` row cycles Compact/Standard/Large (100/110/120%) and applies immediately through `ui_metrics_set_text_scale()`.
 - UI sounds synthesise four tones at runtime (`shell_make_tone`): move 880 Hz, confirm 1320 Hz, back 660 Hz, error 220 Hz, each with a 2 ms attack/release and a −16..−20 dBFS peak. They play through Raylib's audio device, which is **closed before a game starts** and re-acquired afterwards (ADR-0007). Do not add a second playback path.

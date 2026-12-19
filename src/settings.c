@@ -155,6 +155,11 @@ set_defaults(struct shell_settings *st)
     st->reduce_motion = false;
     st->ui_sounds = true;
     st->text_scale = default_text_scale();
+    st->status_time = true;
+    st->status_wifi = true;
+    st->status_battery = true;
+    st->status_profile = true;
+    st->status_hz = true;
     snprintf(st->time_zone, sizeof(st->time_zone), "UTC");
     st->brightness = -1;
     st->volume = -1;
@@ -247,6 +252,16 @@ parse_profile_fields(const char *json, struct shell_settings *st)
             st->reduce_motion = b != 0;
         if (json_util_get_bool(json, "ui_sounds", &b))
             st->ui_sounds = b != 0;
+        if (json_util_get_bool(json, "status_time", &b))
+            st->status_time = b != 0;
+        if (json_util_get_bool(json, "status_wifi", &b))
+            st->status_wifi = b != 0;
+        if (json_util_get_bool(json, "status_battery", &b))
+            st->status_battery = b != 0;
+        if (json_util_get_bool(json, "status_profile", &b))
+            st->status_profile = b != 0;
+        if (json_util_get_bool(json, "status_hz", &b))
+            st->status_hz = b != 0;
     }
     {
         int ts = 0;
@@ -386,11 +401,18 @@ build_profile_json(char *buf, size_t n, const struct shell_settings *st)
         "{\"v\":%d,\"theme\":\"%s\",\"accent\":\"%s\","
         "\"status_bar\":\"%s\",\"screenshot\":%s,"
         "\"reduce_motion\":%s,\"ui_sounds\":%s,\"text_scale\":%d,"
-        "\"favorites\":[",
+        "\"status_time\":%s,\"status_wifi\":%s,"
+        "\"status_battery\":%s,\"status_profile\":%s,"
+        "\"status_hz\":%s,\"favorites\":[",
         SETTINGS_VERSION, st->theme, st->accent, st->status_bar,
         st->screenshot ? "true" : "false",
         st->reduce_motion ? "true" : "false",
-        st->ui_sounds ? "true" : "false", st->text_scale);
+        st->ui_sounds ? "true" : "false", st->text_scale,
+        st->status_time ? "true" : "false",
+        st->status_wifi ? "true" : "false",
+        st->status_battery ? "true" : "false",
+        st->status_profile ? "true" : "false",
+        st->status_hz ? "true" : "false");
     if (off < 0 || (size_t)off >= n)
         return -1;
 
@@ -615,6 +637,11 @@ apply_to_shell(struct playos_shell *s, const struct shell_settings *st)
     shell_theme_apply(st->theme);
     shell_accent_apply(st->accent);
     s->status_bar_mode = status_mode_from(st->status_bar);
+    s->status_time = st->status_time;
+    s->status_wifi = st->status_wifi;
+    s->status_battery = st->status_battery;
+    s->status_profile = st->status_profile;
+    s->status_hz = st->status_hz;
     snprintf(s->hdmi_mode, sizeof(s->hdmi_mode), "%s", st->hdmi_mode);
     (void)settings_write_hdmi_mode(s->hdmi_mode);
     s->screenshot_enabled = st->screenshot;
@@ -735,6 +762,11 @@ capture_store(struct playos_shell *s, struct shell_settings *st)
     snprintf(st->theme, sizeof(st->theme), "%s", shell_theme_id());
     snprintf(st->accent, sizeof(st->accent), "%s", shell_accent_id());
     status_mode_to(s->status_bar_mode, st->status_bar, sizeof(st->status_bar));
+    st->status_time = s->status_time;
+    st->status_wifi = s->status_wifi;
+    st->status_battery = s->status_battery;
+    st->status_profile = s->status_profile;
+    st->status_hz = s->status_hz;
     snprintf(st->hdmi_mode, sizeof(st->hdmi_mode), "%s", s->hdmi_mode);
     st->screenshot = s->screenshot_enabled;
     st->reduce_motion = s->reduce_motion;

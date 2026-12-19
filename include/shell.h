@@ -244,6 +244,11 @@ struct playos_shell {
 
     /* ── Status bar (persisted appearance option) ── */
     int    status_bar_mode;         /* enum shell_status_bar_mode */
+    bool   status_time;             /* show Time in status bar */
+    bool   status_wifi;             /* show Wi-Fi in status bar */
+    bool   status_battery;          /* show Battery in status bar */
+    bool   status_profile;          /* show Perf profile in status bar */
+    bool   status_hz;               /* show Refresh Hz in status bar */
     bool   reduce_motion;           /* disable easing/scale animations */
     bool   ui_sounds;               /* navigation tones enabled */
     /* ── Selectable rows (System tab) ── */

@@ -82,7 +82,8 @@ hud_model_build(const struct hud_input *in, struct hud_model *out)
     if (!compact)
         push_slot(out->left, &out->left_count, 3, HUD_SLOT_BRAND, "PlayOS", 0);
 
-    if (in->clock_valid && in->clock_text && in->clock_text[0])
+    if (!(in->hide_mask & HUD_HIDE_TIME) &&
+        in->clock_valid && in->clock_text && in->clock_text[0])
         push_slot(out->left, &out->left_count, 3, HUD_SLOT_CLOCK,
                   in->clock_text, 6);
 
@@ -96,7 +97,7 @@ hud_model_build(const struct hud_input *in, struct hud_model *out)
         push_slot(out->right, &out->right_count, 8, HUD_SLOT_USER,
                   in->user_name, 2);
 
-    {
+    if (!(in->hide_mask & HUD_HIDE_WIFI)) {
         char net_text[96];
         format_network(in, net_text, sizeof(net_text));
         push_slot(out->right, &out->right_count, 8, HUD_SLOT_NETWORK,
@@ -104,13 +105,16 @@ hud_model_build(const struct hud_input *in, struct hud_model *out)
     }
 
     if (!compact) {
-        char prof[32];
-        snprintf(prof, sizeof(prof), "%s",
-                 in->power_valid ? hud_perf_name(in->active_profile) : "--");
-        push_slot(out->right, &out->right_count, 8, HUD_SLOT_PROFILE,
-                  prof, 4);
+        if (!(in->hide_mask & HUD_HIDE_PROFILE)) {
+            char prof[32];
+            snprintf(prof, sizeof(prof), "%s",
+                     in->power_valid ? hud_perf_name(in->active_profile) : "--");
+            push_slot(out->right, &out->right_count, 8, HUD_SLOT_PROFILE,
+                      prof, 4);
+        }
 
-        if (in->display_valid && in->refresh_hz > 0.0f) {
+        if (!(in->hide_mask & HUD_HIDE_REFRESH) &&
+            in->display_valid && in->refresh_hz > 0.0f) {
             int hz = (int)(in->refresh_hz + 0.5f);
             if (hz >= 1 && hz <= 480) {
                 char ref[24];
@@ -121,7 +125,7 @@ hud_model_build(const struct hud_input *in, struct hud_model *out)
         }
     }
 
-    {
+    if (!(in->hide_mask & HUD_HIDE_BATTERY)) {
         char batt[24];
         if (in->power_valid && in->battery_percent >= 0)
             snprintf(batt, sizeof(batt), "%d%%", in->battery_percent);

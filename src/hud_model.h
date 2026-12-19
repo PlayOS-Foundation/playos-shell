@@ -30,8 +30,17 @@ struct hud_slot {
     int  priority;   /* 0 = never drop; 1 = first to drop ... 6 = last */
 };
 
+enum hud_hide_bits {
+    HUD_HIDE_TIME    = 1u << 0,
+    HUD_HIDE_WIFI    = 1u << 1,
+    HUD_HIDE_BATTERY = 1u << 2,
+    HUD_HIDE_PROFILE = 1u << 3,
+    HUD_HIDE_REFRESH = 1u << 4,
+};
+
 struct hud_input {
     int  status_mode;       /* 0 full, 1 compact, 2 off */
+    unsigned hide_mask;     /* enum hud_hide_bits: user-hidden items */
     bool power_valid;
     int  battery_percent;   /* -1 unknown */
     int  power_state;       /* PlayOSPowerState */
