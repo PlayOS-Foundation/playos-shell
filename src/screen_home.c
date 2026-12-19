@@ -261,8 +261,7 @@ home_activate_sub(struct playos_shell *s)
     int gi;
 
     if (kind == 0) {
-        shell_toast_push(s, s->home.sub == 0 ? "PlayOS Store coming soon"
-                                        : "Store catalog placeholder", 3.0);
+        shell_switch_screen(s, SCREEN_STORE);
         return;
     }
     if (kind == 2) {
@@ -754,7 +753,8 @@ screen_home_update(struct playos_shell *s)
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
             int kind = home_item_kind(&s->home, s->home.tile);
             if (kind == 0) {
-                shell_toast_push(s, "PlayOS Store coming soon", 3.0);
+                shell_switch_screen(s, SCREEN_STORE);
+                return;
             } else if (kind == 2) {
                 screen_library_view_set_filter(s, LIBRARY_FILTER_ALL);
                 shell_switch_screen(s, SCREEN_LIBRARY);

@@ -1,0 +1,155 @@
+# Stitch → PlayOS Shell Screen Contract (Sprint 78)
+
+Stitch project: `projects/7127596099266794835` (“Raylib OpenGL Console Shell”).
+Stitch labels were aligned with shell names on 2026-12-19. Use this contract for every new
+Stitch screen implementation; the memory-map recipe
+`playos-memorymap/RECIPES/18-stitch-to-shell.md` is the operational procedure.
+
+## Canonical screen map
+
+| Stitch label | Shell screen / debug | Module | PERF scene | State reset | Status |
+|---|---|---|---|---|---|
+| Boot Splash | overlay (normal boot; debug overrides skip) | `screen_splash.c` | n/a (overlay) | `shell_splash_state_reset` | implemented |
+| Login | `SCREEN_USERS` / `users` (alias `login`) | `screen_users.c` | `users` | `shell_users_state_reset` | implemented |
+| Home | `SCREEN_HOME` / `home` | `screen_home.c` | `home` | `shell_home_state_reset` | implemented |
+| Game Library | `SCREEN_LIBRARY` / `library` (alias `game-library`) | `screen_library_view.c` | `library` | `shell_library_view_state_reset` | implemented (placeholder provider) |
+| Game Detail | `SCREEN_GAME_DETAIL` / `detail` (`game_detail`) | `screen_game_detail.c` | `game_detail` | n/a | implemented, no dedicated Stitch design |
+| Media | `SCREEN_GALLERY` / `gallery` (alias `media`) | `screen_gallery.c` | `gallery` | `shell_gallery_state_reset` | partial: screenshot gallery/albums, not full Media |
+| Store | `SCREEN_STORE` / `store` | `screen_store.c` | `store` | n/a | placeholder implemented (no backend) |
+| Network | `SCREEN_NETWORK` / `network` | `screen_network_view.c` | `network` | `shell_network_state_reset` | implemented (includes Wi-Fi actions) |
+| Settings | `SCREEN_SETTINGS` / `settings`, tab aliases `display`/`audio`/`power`/`input`/`appearance` | `screen_settings.c` | `settings` | n/a | implemented (OpenXMB parity, S78) |
+| System & Power | `SCREEN_SYSTEM` / `system` | `screen_system_view.c` + `screen_system.c` | `system` | `shell_system_view_state_reset` | implemented, no dedicated Stitch design |
+| About | `SCREEN_ABOUT` / `about` | `screen_about.c` | `about` | `shell_about_state_reset` | implemented, no dedicated Stitch design |
+| Date & Time | `SCREEN_TIME` / `time` | `screen_time.c` | `time` | `shell_time_state_reset` | implemented, no dedicated Stitch design |
+| Recovery | `SCREEN_RECOVERY` / `recovery` | `screen_recovery.c` | `recovery` | n/a | implemented, no dedicated Stitch design |
+| Installer | `SCREEN_INSTALLER` / `installer` | `screen_installer.c` | `installer` | n/a | implemented, no dedicated Stitch design |
+| Cloud & Remote | — | — | — | — | future only (needs backend/entry point) |
+| Wi-Fi (standalone) | folded into `SCREEN_NETWORK` | `screen_network_view.c` | `network` | `shell_network_state_reset` | mapped/merged |
+| Downloads | — | — | — | — | future only (updates use System modal/toasts) |
+| Login — Concentric Halo / Perspective Arc / Spotlight Strip | — | — | — | — | alternate concepts, not implemented |
+
+Unknown debug-screen names log `unknown debug screen override` and leave the initial screen
+unchanged; existing tab aliases remain supported.
+
+## Token and layout mapping
+
+Stitch is a 1280×884 HTML/Tailwind design; the shell renders 1920×1080 using the OpenXMB
+reference canvas `u = H / 720`. Never paste CSS pixels or Tailwind classes; translate through
+`shell_tokens.h` / `shell_theme.h`:
+
+| Stitch token | Shell token / helper |
+|---|---|
+| `backdrop-deep` `#06142E` | `XMB_BG_DEEP_R/G/B` |
+| `backdrop-mid` `#0B2550` | `XMB_BG_MID_R/G/B` |
+| `glass-pill` `#0D2448` | `XMB_GLASS_PILL_R/G/B` |
+| `glow-cyan` `#38B6FF` | `XMB_GLOW_CYAN_R/G/B` |
+| `focus-bracket` `#E6F2FF` | `XMB_FOCUS_R/G/B` |
+| `dark-primary` `#90CFFF` | `XMB_PRIMARY_R/G/B` |
+| `dark-on-surface` / `variant` | `XMB_ON_SURF_*` / `XMB_ON_SURF_VAR_*` |
+| `dark-surface-container-*` | `XMB_SURF_LOW_*` / `XMB_SURF_CONT_*` / `XMB_SURF_HIGH_*` |
+| `dark-outline` / `variant` | `XMB_OUTLINE_*` / `XMB_OUTLINE_VAR_*` |
+| Space Grotesk display/headline | `render_draw_text_face(RENDER_FONT_DISPLAY[_SEMIBOLD], ...)` |
+| Ubuntu body/label | `RENDER_FONT_BODY` / `RENDER_FONT_BODY_MEDIUM` |
+| Space Mono mono | `RENDER_FONT_MONO` |
+| CSS type sizes | `xmb_font_scale(design_px, u)` (e.g. title 34, body 17, meta 13, mono 11) |
+| `px-safe-x` / `px-safe-y` (48/32) | `XMB_SAFE_X * u` / `XMB_SAFE_Y * u` |
+| `rounded-full` capsules | `render_draw_rect_rounded(..., h * 0.5f, ...)` |
+| radii 12/16/24 | `12 * u`, `16 * u`, `24 * u` (`XMB_CARD_RADIUS` for cards) |
+| glass panel | `render_draw_rect_rounded` + `render_draw_rect_rounded_lines` on `XMB_SURF_LOW`, or `ui_glass_panel` only in classic panels |
+| top bar / brand / telemetry | `xmb_draw_topbar(s, u, selected_nav)` |
+| footer hints | `xmb_draw_hint_row` / `xmb_draw_home_footer` / `xmb_draw_footer_item` |
+| icons | `shell_icons_draw_icon` + `icon_registry` (SVG cache via `shell_svg`) |
+| Stitch SVGs / logo | `assets/xmb/...` + `shell_svg_rasterize` (straight-alpha cached texture) |
+
+Colors for themes/accents come from `shell_accent_rgb(SHELL_THEME_SLOT_...)` and
+`shell_theme` palette descriptors; the fixed OpenXMB palette uses `XMB_*` tokens. S75 SDF
+primitives are the preferred drawing API (`render_draw_rect_rounded*`,
+`render_draw_circle*`, `render_draw_ring`, `render_draw_circle_sector`).
+
+## Screen implementation checklist
+
+1. **Design**: fetch Stitch screen via MCP (`list_projects` → `list_screens` → `get_screen` /
+   `download_file`); record the label and note it in the map above.
+2. **Name/routing**: add `SCREEN_<NAME>` to `include/shell.h`; declare
+   `screen_<name>_enter/update/draw` (+ `busy`/`hud_owns` when needed); add all cases in
+   `src/main.c` (`shell_switch_screen`, update switch, draw switch, `shell_perf_scene`); add
+   `shell_switch_screen` enter case; add debug route in `shell_debug_screen_override`;
+   preserve existing names/aliases.
+3. **State**: add `struct shell_<name>_state` to `include/shell_screen_state.h` and a
+   `shell_<name>_state_reset()` hook in `src/shell_screen_state.c` if the screen owns mutable
+   state (no state needed for purely static placeholders).
+4. **Render**: use `render_begin_frame(XMB_BG_DEEP_*)` + `xmb_draw_home_backdrop`/`xmb_draw_backdrop`
+   + `xmb_draw_topbar` + `xmb_draw_hint_row`; keep all drawing in `render_*`/SDF helpers; no
+   classic `ui_chrome`/`shell_background` calls on OpenXMB screens.
+5. **Behavior**: controller-only, B always back to the logical parent, A select/confirm; keep
+   actions free of blocking I/O on the render thread.
+6. **Wiring check**: run `tools/check-screen-wiring.sh` (also a ctest). It must pass clean and
+   fail if any enum screen loses a prototype, definition, switch case, PERF scene, debug route
+   or state reset.
+7. **Docs/tests**: update `AGENTS.md`, this contract/gap register, and host tests/pure models
+   when logic is added; add debug-screen name and PERF scene to the map.
+8. **Verify**: host clean build + `ctest` (19 suites); Buildroot `playos-shell-rebuild`;
+   Ally hot-swap with debug-screen screenshot/OCR; restore debug files and physical controller.
+
+## Copy-paste screen skeleton
+
+```c
+/* src/screen_NAME.c */
+#include "shell.h"
+#include "shell_tokens.h"
+#include "xmb_ui.h"
+#include "raylib.h"
+
+void
+screen_NAME_enter(struct playos_shell *s)
+{
+    (void)s;
+}
+
+void
+screen_NAME_update(struct playos_shell *s)
+{
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+        shell_switch_screen(s, SCREEN_HOME);
+        return;
+    }
+}
+
+bool
+screen_NAME_hud_owns(const struct playos_shell *s)
+{
+    (void)s;
+    return true;
+}
+
+void
+screen_NAME_draw(struct playos_shell *s)
+{
+    float w = (float)s->output_width;
+    float h = (float)s->output_height;
+    float u = h / 720.0f;
+    if (w <= 0.0f || h <= 0.0f)
+        return;
+    render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
+    xmb_draw_home_backdrop(s, u);
+    xmb_draw_topbar(s, u, -1);
+    /* ... content using XMB_* tokens, xmb_font_scale and render_draw_* ... */
+    {
+        static const struct xmb_hint_item hints[1] = { { "B", "Back", 0, 1 } };
+        xmb_draw_hint_row(s, u, hints, 1);
+    }
+}
+```
+
+## Gap register (after Sprint 78)
+
+- **Implemented with Stitch design**: Boot Splash, Login, Home, Game Library, Settings,
+  Store (placeholder), Network.
+- **Mapped/merged**: Media → `SCREEN_GALLERY` (screenshot gallery/albums; full Media design
+  is future work); Wi-Fi details → `SCREEN_NETWORK`.
+- **Future only (no dead screens added)**: Cloud & Remote, Downloads, standalone Wi-Fi
+  detail, full Media library, and the three alternate Login concepts. Add their navigation
+  and backends together in a later sprint rather than creating non-navigable placeholders.
+- **Shell-only utility screens** (no Stitch design): Game Detail, System & Power, About,
+  Date & Time, Recovery, Installer; they remain in the classic panel family with shared
+  tokens until dedicated Stitch designs exist.

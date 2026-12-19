@@ -77,6 +77,7 @@ shell_perf_scene(enum playos_screen screen)
     case SCREEN_INSTALLER:   return "installer";
     case SCREEN_ABOUT:       return "about";
     case SCREEN_TIME:        return "time";
+    case SCREEN_STORE:       return "store";
     default:                 return NULL;
     }
 }
@@ -964,6 +965,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_USERS:       screen_users_enter(s);       break;
     case SCREEN_NETWORK:     screen_network_view_enter(s); break;
     case SCREEN_SYSTEM:      screen_system_view_enter(s); break;
+    case SCREEN_STORE:       screen_store_enter(s); break;
     }
 }
 
@@ -1038,9 +1040,12 @@ shell_debug_screen_present(void)
 /* Dev-only: start on a named screen so a screenshot run can cover panels
  * without controller input. Set PLAYOS_DEBUG_SCREEN, or write the name to
  * /data/config/shell-debug-screen (absent on production units).
- * Values: home, library, users, settings, display, audio, power, input,
- *         appearance, network, system, about, gallery, detail, recovery,
- *         installer. */
+ * Values: boot-splash skips via override; home, library/game-library,
+ * users/login, settings (+ display/audio/power/input/appearance tab aliases),
+ * time, network, system, store, about, gallery/media, detail/game_detail,
+ * recovery, installer, plus test-only games_search/games_nomatch,
+ * installer_confirm, recovery_logs/recovery_confirm. Unknown names log a
+ * warning and leave the initial screen unchanged. */
 static void
 shell_debug_screen_override(struct playos_shell *s)
 {
@@ -1069,17 +1074,17 @@ shell_debug_screen_override(struct playos_shell *s)
         shell_switch_screen(s, SCREEN_HOME);
         return;
     }
-    if (strcmp(wanted, "users") == 0) {
+    if (strcmp(wanted, "users") == 0 || strcmp(wanted, "login") == 0) {
         s->users_from_switch = 0;
         shell_switch_screen(s, SCREEN_USERS);
         return;
     }
-
-    if (strcmp(wanted, "library") == 0) {
+    if (strcmp(wanted, "library") == 0 ||
+        strcmp(wanted, "game-library") == 0 ||
+        strcmp(wanted, "game_library") == 0) {
         shell_switch_screen(s, SCREEN_LIBRARY);
         return;
     }
-
     if (strcmp(wanted, "network") == 0) {
         shell_switch_screen(s, SCREEN_NETWORK);
         return;
@@ -1088,7 +1093,23 @@ shell_debug_screen_override(struct playos_shell *s)
         shell_switch_screen(s, SCREEN_SYSTEM);
         return;
     }
-
+    if (strcmp(wanted, "store") == 0) {
+        shell_switch_screen(s, SCREEN_STORE);
+        return;
+    }
+    if (strcmp(wanted, "time") == 0) {
+        shell_switch_screen(s, SCREEN_TIME);
+        return;
+    }
+    if (strcmp(wanted, "settings") == 0) {
+        s->settings_pending_tab = -1;
+        shell_switch_screen(s, SCREEN_SETTINGS);
+        return;
+    }
+    if (strcmp(wanted, "gallery") == 0 || strcmp(wanted, "media") == 0) {
+        shell_switch_screen(s, SCREEN_GALLERY);
+        return;
+    }
     if (strcmp(wanted, "recovery") == 0) {
         s->recovery_mode = 1;
         shell_switch_screen(s, SCREEN_RECOVERY);
@@ -1096,8 +1117,6 @@ shell_debug_screen_override(struct playos_shell *s)
         shell_switch_screen(s, SCREEN_INSTALLER);
     } else if (strcmp(wanted, "about") == 0) {
         shell_switch_screen(s, SCREEN_ABOUT);
-    } else if (strcmp(wanted, "gallery") == 0) {
-        shell_switch_screen(s, SCREEN_GALLERY);
     } else if (strcmp(wanted, "detail") == 0 ||
                strcmp(wanted, "game_detail") == 0) {
         screen_library_load(s, false);
@@ -1132,7 +1151,11 @@ shell_debug_screen_override(struct playos_shell *s)
         s->recovery_confirm = 1;
         s->recovery_hold_item = 0;
         s->recovery_hold_start = 0.0;
-    } else {
+    } else if (strcmp(wanted, "display") == 0 ||
+               strcmp(wanted, "audio") == 0 ||
+               strcmp(wanted, "power") == 0 ||
+               strcmp(wanted, "input") == 0 ||
+               strcmp(wanted, "appearance") == 0) {
         int tab = SHELL_TAB_DISPLAY;
         if (strcmp(wanted, "audio") == 0)           tab = SHELL_TAB_AUDIO;
         else if (strcmp(wanted, "power") == 0)      tab = SHELL_TAB_POWER;
@@ -1140,6 +1163,9 @@ shell_debug_screen_override(struct playos_shell *s)
         else if (strcmp(wanted, "appearance") == 0) tab = SHELL_TAB_APPEARANCE;
         s->settings_pending_tab = tab;
         shell_switch_screen(s, SCREEN_SETTINGS);
+    } else {
+        PLAYOS_LOG_W("shell", "unknown debug screen override: %s", wanted);
+        return;
     }
 
     PLAYOS_LOG_I("shell", "debug screen override: %s", wanted);
@@ -1626,6 +1652,7 @@ main(int argc, char *argv[])
             case SCREEN_USERS:       screen_users_update(s);       break;
             case SCREEN_NETWORK:     screen_network_view_update(s); break;
             case SCREEN_SYSTEM:      screen_system_view_update(s); break;
+            case SCREEN_STORE:       screen_store_update(s); break;
             }
         }
 
@@ -1696,6 +1723,7 @@ main(int argc, char *argv[])
                 case SCREEN_USERS:       screen_users_draw(s);       break;
                 case SCREEN_NETWORK:     screen_network_view_draw(s); break;
                 case SCREEN_SYSTEM:      screen_system_view_draw(s); break;
+                case SCREEN_STORE:       screen_store_draw(s); break;
                 }
                 if (s->splash.active)
                     screen_splash_draw(s);
@@ -1708,7 +1736,11 @@ main(int argc, char *argv[])
                     (s->current_screen == SCREEN_NETWORK &&
                      screen_network_view_hud_owns(s)) ||
                     (s->current_screen == SCREEN_SYSTEM &&
-                     screen_system_view_hud_owns(s));
+                     screen_system_view_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_SETTINGS &&
+                     screen_settings_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_STORE &&
+                     screen_store_hud_owns(s));
                 if (s->status_bar_mode != SHELL_STATUS_BAR_OFF &&
                     s->current_screen != SCREEN_USERS && !hud_owned)
                     shell_status_bar_draw(s);

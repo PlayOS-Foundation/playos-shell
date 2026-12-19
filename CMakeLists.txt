@@ -209,6 +209,7 @@ set(SHELL_SOURCES
     src/screen_installer.c
     src/screen_users.c
     src/screen_splash.c
+    src/screen_store.c
     src/render_util.c
     src/sdf_math.c
     src/shell_svg.c
@@ -453,6 +454,10 @@ if(BUILD_TESTS)
     target_compile_options(test_svg PRIVATE -Wall -Wextra)
     target_link_libraries(test_svg PRIVATE plutosvg)
     add_test(NAME svg COMMAND test_svg)
+
+    add_test(NAME screen_wiring
+             COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-screen-wiring.sh
+                          ${CMAKE_CURRENT_SOURCE_DIR})
 
     add_executable(test_perf_stats
         tests/test_perf_stats.c

@@ -46,6 +46,7 @@ enum playos_screen {
     SCREEN_LIBRARY,       /* S69: OpenXMB Game Library */
     SCREEN_NETWORK,       /* S71: OpenXMB Network */
     SCREEN_SYSTEM,        /* S71: OpenXMB System & Power */
+    SCREEN_STORE,         /* S78: OpenXMB Store placeholder */
 };
 
 /* S33: persisted status-bar styles. */
@@ -383,6 +384,13 @@ void screen_game_detail_draw(struct playos_shell *s);
 void screen_settings_enter(struct playos_shell *s);
 void screen_settings_update(struct playos_shell *s);
 void screen_settings_draw(struct playos_shell *s);
+bool screen_settings_hud_owns(const struct playos_shell *s);
+
+/* S78: OpenXMB Store placeholder opened from Home. */
+void screen_store_enter(struct playos_shell *s);
+void screen_store_update(struct playos_shell *s);
+void screen_store_draw(struct playos_shell *s);
+bool screen_store_hud_owns(const struct playos_shell *s);
 
 /* S33: build and device information (rail-less panel). */
 void screen_time_enter(struct playos_shell *s);

@@ -1,6 +1,6 @@
 # AGENTS.md — playos-shell
 
-> **Implementation status:** Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). The OpenXMB UI family is live: `screen_home.c` owns Home (PS5 carousel/hero/quick cards), `SCREEN_LIBRARY` (`screen_library_view.c`) owns the Game Library using `library_model.c`, `library_placeholder.c` and `cover_registry.c`, `SCREEN_NETWORK` (`screen_network_view.c`) owns Wi-Fi over the `screen_network.c` model, and `SCREEN_SYSTEM` (`screen_system_view.c`) owns the System (10) + Power (3) grid over `screen_system.c`. Sprint 71 retired the classic Media Bar presentation; `shell_theme.c/.h` owns the blue/dark/high-contrast/oled/midnight palettes and accent slots, and `shell_background.c/.h` owns the shared classic backdrop. `SCREEN_SETTINGS` is the five-tab panel (Display, Audio, Power, Input, Appearance); `screen_system.c` owns update/install/screenshot/about/time actions, row labels/values and `screen_power_activate()`; the internet update flow (check → download → stage → apply) is a pure reducer in `update_flow.c` with host tests (S23.4); `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input covers all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure). Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
+> **Implementation status:** Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). The OpenXMB UI family is live: `screen_home.c` owns Home (PS5 carousel/hero/quick cards), `SCREEN_LIBRARY` (`screen_library_view.c`) owns the Game Library using `library_model.c`, `library_placeholder.c` and `cover_registry.c`, `SCREEN_NETWORK` (`screen_network_view.c`) owns Wi-Fi over the `screen_network.c` model, and `SCREEN_SYSTEM` (`screen_system_view.c`) owns the System (10) + Power (3) grid over `screen_system.c`, and `SCREEN_STORE` (`screen_store.c`) is the OpenXMB Store placeholder opened from Home (no backend). Sprint 71 retired the classic Media Bar presentation; `shell_theme.c/.h` owns the blue/dark/high-contrast/oled/midnight palettes and accent slots, and `shell_background.c/.h` owns the shared classic backdrop. `SCREEN_SETTINGS` is the five-tab panel (Display, Audio, Power, Input, Appearance) rendered in the OpenXMB Kit (S78); `screen_system.c` owns update/install/screenshot/about/time actions, row labels/values and `screen_power_activate()`; the internet update flow (check → download → stage → apply) is a pure reducer in `update_flow.c` with host tests (S23.4); `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input covers all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure). Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
 
 This repository implements the **PlayOS shell** — a controller-first, fullscreen Raylib 6.0 application that runs permanently as a Wayland client (EGL/GLES2 driven by the vendored Raylib PlayOS backend). It is the UI the user sees at boot and between games: the home screen, game library, settings, and system overlay trigger.
 
@@ -10,16 +10,18 @@ Before touching any file here, read:
 - [`playos-spec/src/playos-shell-spec.md`](https://github.com/PlayOS-Foundation/playos-spec/blob/main/src/playos-shell-spec.md) — all screens, navigation rules, launch flow, input handling
 - [`playos-spec/src/playos-overlay-spec.md`](https://github.com/PlayOS-Foundation/playos-spec/blob/main/src/playos-overlay-spec.md) — how the overlay interacts with the shell
 - [`playos-spec/src/architecture.md`](https://github.com/PlayOS-Foundation/playos-spec/blob/main/src/architecture.md) — shell's place in the system
+- [`docs/stitch-screen-contract.md`](docs/stitch-screen-contract.md) — Stitch → shell screen/token mapping, skeleton, checklist and gap register (S78)
 
 ## Shell Screen Map
 
 ```
 HOME (OpenXMB top-nav: Games / Media / Network / Settings)
+  ├── Store tile ──────────────── STORE (OpenXMB placeholder; no backend)
   ├── Games tile / recent game ── GAME_DETAIL (launch panel)
   ├── Library tile ────────────── LIBRARY (OpenXMB Game Library: All/Installed/Demos)
   ├── Media pill ──────────────── GALLERY (screenshots & albums)
   ├── Network pill ────────────── NETWORK (OpenXMB: connection card, AP/action list, OSK)
-  ├── Settings pill ───────────── SETTINGS (five-tab panel, no tab strip)
+  ├── Settings pill ───────────── SETTINGS (five-tab OpenXMB panel, no tab strip)
   └── Y Options (any focus) ───── SYSTEM (OpenXMB: 10 System + 3 Power rows, modals)
         ├── About / Screenshots / Date & Time / Switch User / Log Out
         └── Power: Sleep / Restart / Power Off (confirms; destructive actions human-only)
@@ -52,7 +54,7 @@ src/
 ├── home_model.c/.h     ← pure Home recent-row/tile model
 ├── screen_library.c    ← installed-game manifest/icon loader
 ├── screen_game_detail.c← game detail panel + launch confirm
-├── screen_settings.c   ← five-tab Settings panel (no tab strip)
+├── screen_settings.c   ← five-tab OpenXMB Settings panel (no tab strip)
 ├── screen_system.c     ← System/Power actions, row labels/values and modals (S29/S71)
 ├── screen_system_view.c/.h ← OpenXMB System & Power screen (SCREEN_SYSTEM)
 ├── screen_time.c       ← Date & Time scene (S47): clock status, sync, offset, manual set
@@ -61,6 +63,7 @@ src/
 ├── shell_screen_state.c/.h ← owned plain-C screen/controller state + reset hooks (S70)
 ├── json_util.c/.h      ← shared tolerant JSON field/object/array reader (S70)
 ├── screen_splash.c     ← PS5-style boot splash overlay (logo SVG + waves + fade)
+├── screen_store.c      ← OpenXMB Store placeholder (S78)
 ├── screen_recovery.c   ← rail-less recovery scene
 ├── screen_installer.c  ← rail-less install flow
 ├── shell_svg.c/.h      ← pure-C SVG→straight-alpha RGBA rasterizer (PlutoVG/PlutoSVG, S76)
@@ -73,6 +76,9 @@ external/plutovg/ + external/plutosvg/
 └── vendored MIT C SVG rasterizer sources (flat, pinned in each README.md; S76)
 
 assets/xmb/boot/playos-logo.svg  ← boot splash logo (rasterized via shell_svg; text fallback)
+
+docs/stitch-screen-contract.md   ← Stitch → shell contract/checklist/gap register (S78)
+tools/check-screen-wiring.sh     ← screen contract guard (also ctest `screen_wiring`)
 
 include/
 └── shell.h             ← Screen enum, navigation stack, global state struct
@@ -141,14 +147,21 @@ CMakeLists.txt
   `assets/media_bar/icons/` remains only as its last-resort PNG fallback.
   `CMakeLists.txt` installs `*.svg`, `LICENSE*`, `README` and vendored license files.
 - OpenXMB input: Home D-pad left/right = tiles, up = top nav (Games/Media/Network/Settings),
-  down = quick cards, A select, X/SELECT search, Y Options opens System, B user picker.
+  down = quick cards, A select (Store tile opens `SCREEN_STORE`), X/SELECT search, Y Options
+  opens System, B user picker. Store: B/EAST returns Home; A shows a local placeholder toast.
+  Settings: L1/R1 cycles the five tabs; D-pad/L/R change values; B returns Home.
   Library: L1/R1 filter tabs, D-pad grid, A select, B Home. Network: D-pad list, A activate,
   Y rescan, X disconnect, B Home. System/Power: 2-column grid (D-pad), A activate, B Home;
   modals own input while active. Login picker card order is Create New User → existing users →
   Guest; each profile card shows the persisted `last_active_at` line.
-- Host tests (18 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
+- Host tests (19 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
   gallery update_flow shader_compat layout_math xmb_layout library_model home_model
-  json_util shell_state hud_model icons sdf_math svg perf_stats`.
+  json_util shell_state hud_model icons sdf_math svg screen_wiring perf_stats`. Run
+  `tools/check-screen-wiring.sh` before adding/changing screens; it enforces enum →
+  enter/update/draw/prototype/scene/debug/state-reset wiring. Debug names include existing
+  names plus aliases `login`, `game-library`, `media`, `store`, `time`, `settings`; unknown
+  names log and leave the initial screen unchanged. Stitch labels are aligned via
+  `docs/stitch-screen-contract.md`.
 - Boot splash: `screen_splash.c` draws the overlay on top of the `SCREEN_USERS` picker; the
   picker is already entered so the fade reveals it. While `s->splash.active`, main routes
   update to `screen_splash_update()` (A starts fade), marks the loop busy, and draws the
@@ -183,7 +196,7 @@ The backend owns:
 
 OpenXMB screens draw over `xmb_ui.c`'s shared backdrop/waves (`xmb_draw_home_backdrop`) using
 design-unit fractions (`u = H/720`), Space Grotesk/Ubuntu/Space Mono faces and the `XMB_*`
-tokens from `shell_tokens.h`. Classic panels (Settings/About/Time/Gallery/Recovery/Installer)
+tokens from `shell_tokens.h`. Classic panels (Game Detail/About/Time/Gallery/Recovery/Installer)
 draw over `shell_background.c` with `shell_theme` colours, `UI_FONT_*` roles and semantic
 `SHELL_COLOR_*` tokens; Recovery/Installer stay on `shell_background_static_draw` with
 `render_*` primitives only (no xmb glow/waves/textures/direct Raylib). Game icons come from
