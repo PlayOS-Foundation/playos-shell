@@ -303,15 +303,31 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         int active = (i == 0);
         int selected = (selected_nav == i);
 
-        (void)selected;
+        if (selected) {
+            float gcx = x + bw * 0.5f;
+            float gcy = by + bh * 0.5f;
+
+            xmb_draw_glow(gcx, gcy, bw * 0.85f,
+                          XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                          XMB_GLOW_CYAN_B, 0.45f);
+            xmb_draw_glow(gcx, gcy, bw * 0.55f,
+                          XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                          XMB_GLOW_CYAN_B, 0.30f);
+        }
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, nav[i],
                               x + 16.0f * u,
                               by + (bh - nav_px) * 0.5f,
                               nav_scale,
-                              active ? XMB_ON_SURF_R : XMB_ON_SURF_VAR_R,
-                              active ? XMB_ON_SURF_G : XMB_ON_SURF_VAR_G,
-                              active ? XMB_ON_SURF_B : XMB_ON_SURF_VAR_B,
-                              active ? 1.0f : 0.95f);
+                              selected ? XMB_FOCUS_R
+                                       : (active ? XMB_ON_SURF_R
+                                                 : XMB_ON_SURF_VAR_R),
+                              selected ? XMB_FOCUS_G
+                                       : (active ? XMB_ON_SURF_G
+                                                 : XMB_ON_SURF_VAR_G),
+                              selected ? XMB_FOCUS_B
+                                       : (active ? XMB_ON_SURF_B
+                                                 : XMB_ON_SURF_VAR_B),
+                              selected ? 1.0f : (active ? 1.0f : 0.95f));
         x += bw + 16.0f * u;
     }
 
@@ -319,12 +335,26 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
     {
         int selected = (selected_nav == 3);
         float isz = 22.0f * u;
-        (void)selected;
+
+        if (selected) {
+            float gcx = settings_x + settings_sz * 0.5f;
+            float gcy = settings_y + settings_sz * 0.5f;
+
+            xmb_draw_glow(gcx, gcy, settings_sz * 1.15f,
+                          XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                          XMB_GLOW_CYAN_B, 0.45f);
+            xmb_draw_glow(gcx, gcy, settings_sz * 0.80f,
+                          XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                          XMB_GLOW_CYAN_B, 0.30f);
+        }
         shell_icons_draw_icon(s, SHELL_ICON_SETTINGS,
                               settings_x + (settings_sz - isz) * 0.5f,
                               settings_y + (settings_sz - isz) * 0.5f,
-                              isz, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
-                              XMB_ON_SURF_VAR_B, 0.95f);
+                              isz,
+                              selected ? XMB_FOCUS_R : XMB_ON_SURF_VAR_R,
+                              selected ? XMB_FOCUS_G : XMB_ON_SURF_VAR_G,
+                              selected ? XMB_FOCUS_B : XMB_ON_SURF_VAR_B,
+                              selected ? 1.0f : 0.95f);
     }
 
     /* Active user mini pill. */
