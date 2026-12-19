@@ -247,9 +247,8 @@ xmb_draw_footer_item(float x, float cy, float u,
                      const char *badge, const char *label,
                      const struct xmb_footer_item_cfg *cfg)
 {
-    float h, r, border;
     float lscale, lpx, lab_scale, lab_px;
-    float badge_tw, label_tw, tw, bw, bcx;
+    float badge_tw, label_tw, tw, bcx;
     struct xmb_footer_item_layout lay;
 
     if (!cfg)
@@ -257,9 +256,6 @@ xmb_draw_footer_item(float x, float cy, float u,
     if (!badge) badge = "";
     if (!label) label = "";
 
-    h = XMB_HINT_CIRCLE * u;
-    r = h * 0.5f;
-    border = 1.0f * u;
     lscale = xmb_font_scale(15.0f, u);
     lpx = (float)render_font_size(lscale);
     lab_scale = xmb_font_scale(17.0f, u);
@@ -267,39 +263,9 @@ xmb_draw_footer_item(float x, float cy, float u,
     badge_tw = xmb_footer_badge_text_width(u, badge);
     label_tw = xmb_footer_measure_label(u, label);
     lay = xmb_footer_layout_item(x, cy, u, badge_tw, label_tw, cfg->pill);
-    bw = lay.badge_w;
     tw = badge_tw;
     bcx = lay.badge_cx;
-
-    if (cfg->pill) {
-        render_draw_rect_rounded_lines(x, cy - h * 0.5f, bw, h,
-                                       h * 0.5f, border,
-                                       XMB_OUTLINE_R, XMB_OUTLINE_G,
-                                       XMB_OUTLINE_B, 1.0f);
-    } else {
-        float ccx = x + r;
-        {
-            float rr = cfg->primary ? XMB_FOCUS_R : XMB_OUTLINE_R;
-            float rg = cfg->primary ? XMB_FOCUS_G : XMB_OUTLINE_G;
-            float rb = cfg->primary ? XMB_FOCUS_B : XMB_OUTLINE_B;
-            if (cfg->ring_style == 1) {
-                float radius = r - border * 0.5f;
-                float inner = radius - border * 0.5f;
-                float outer = radius + border * 0.5f;
-                if (inner < 0.0f)
-                    inner = 0.0f;
-                render_draw_ring(ccx, cy, inner, outer, 0.0f, 360.0f,
-                                 rr, rg, rb, 1.0f);
-            } else {
-                float inner = r - border * 1.5f;
-                float outer = r - border * 0.5f;
-                if (inner < 0.0f)
-                    inner = 0.0f;
-                render_draw_ring(ccx, cy, inner, outer, 0.0f, 360.0f,
-                                 rr, rg, rb, 1.0f);
-            }
-        }
-    }
+    (void)lay.badge_w;
 
     render_draw_text_face(RENDER_FONT_MONO, badge,
                           bcx - tw * 0.5f, cy - lpx * 0.50f, lscale,
@@ -337,18 +303,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         int active = (i == 0);
         int selected = (selected_nav == i);
 
-        if (active) {
-            render_draw_rect_rounded_lines(x, by, bw, bh, bh * 0.5f,
-                                           1.0f * u, XMB_FOCUS_R,
-                                           XMB_FOCUS_G, XMB_FOCUS_B, 0.60f);
-        }
-        if (selected) {
-            render_draw_rect_rounded_lines(x - 2.0f * u, by - 2.0f * u,
-                                           bw + 4.0f * u, bh + 4.0f * u,
-                                           bh * 0.5f + 2.0f * u,
-                                           1.5f * u, XMB_FOCUS_R,
-                                           XMB_FOCUS_G, XMB_FOCUS_B, 0.90f);
-        }
+        (void)selected;
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, nav[i],
                               x + 16.0f * u,
                               by + (bh - nav_px) * 0.5f,
@@ -362,16 +317,9 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
 
     /* Settings circle button. */
     {
-        float r = settings_sz * 0.5f;
         int selected = (selected_nav == 3);
         float isz = 22.0f * u;
-        render_draw_rect_rounded_lines(settings_x, settings_y, settings_sz,
-                                       settings_sz, r,
-                                       selected ? 1.5f * u : 1.0f * u,
-                                       selected ? XMB_FOCUS_R : XMB_OUTLINE_VAR_R,
-                                       selected ? XMB_FOCUS_G : XMB_OUTLINE_VAR_G,
-                                       selected ? XMB_FOCUS_B : XMB_OUTLINE_VAR_B,
-                                       selected ? 0.95f : 0.80f);
+        (void)selected;
         shell_icons_draw_icon(s, SHELL_ICON_SETTINGS,
                               settings_x + (settings_sz - isz) * 0.5f,
                               settings_y + (settings_sz - isz) * 0.5f,
@@ -394,19 +342,9 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
 
         user_x = settings_x - 16.0f * u - uw;
         ux = user_x;
-        render_draw_rect_rounded_lines(ux, uy, uw, pill_h, pill_h * 0.5f,
-                                       1.0f * u,
-                                       XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
-                                       XMB_OUTLINE_VAR_B, 0.80f);
         {
             float av_cx = ux + 16.0f * u + avatar * 0.5f;
             float av_cy = uy + pill_h * 0.5f;
-            render_draw_ring(av_cx, av_cy,
-                             avatar * 0.5f - 0.8f * u,
-                             avatar * 0.5f + 0.8f * u,
-                             0.0f, 360.0f,
-                             XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B,
-                             179.0f / 255.0f);
             shell_icons_draw_icon(s, SHELL_ICON_GAMES,
                                   av_cx - isz * 0.5f,
                                   av_cy - isz * 0.5f,

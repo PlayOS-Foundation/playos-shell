@@ -1062,7 +1062,7 @@ users_draw_strip_node(struct playos_shell *s, int idx, float cx,
         char meta[96];
         float mscale = xmb_font_scale(11.0f, u);
         float mpx = (float)render_font_size(mscale);
-        float tw, pw, ph = 22.0f * u;
+        float tw, ph = 22.0f * u;
 
         if (kind == 0)
             users_last_active_text(s->users.users[idx - 1].last_active_at,
@@ -1072,12 +1072,7 @@ users_draw_strip_node(struct playos_shell *s, int idx, float cx,
         else
             snprintf(meta, sizeof(meta), "New Profile");
         tw = render_text_width_face(RENDER_FONT_MONO, meta, mscale);
-        pw = tw + 22.0f * u;
         pill_y = name_y + label_px + 8.0f * u;
-        render_draw_rect_rounded_lines(cx - pw * 0.5f, pill_y, pw, ph,
-                                       ph * 0.5f, 1.0f * u,
-                                       XMB_PRIMARY_R, XMB_PRIMARY_G,
-                                       XMB_PRIMARY_B, 0.45f * meta_a);
         render_draw_text_face(RENDER_FONT_MONO, meta,
                               cx - tw * 0.5f,
                               pill_y + (ph - mpx) * 0.5f, mscale,

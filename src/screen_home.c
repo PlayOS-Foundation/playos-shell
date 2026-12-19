@@ -461,15 +461,6 @@ home_draw_tile(struct playos_shell *s, int item_idx, float cx, float cy,
         float ccy = gtop + circle_d * 0.5f;
         float isz = circle_d * 0.52f;
 
-        render_draw_rect_rounded(cx - circle_d * 0.5f, gtop, circle_d,
-                                 circle_d, circle_d * 0.5f,
-                                 XMB_SURF_HIGH_R, XMB_SURF_HIGH_G,
-                                 XMB_SURF_HIGH_B, 0.90f * card_a);
-        render_draw_rect_rounded_lines(cx - circle_d * 0.5f, gtop,
-                                       circle_d, circle_d,
-                                       circle_d * 0.5f, 1.0f * su,
-                                       XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
-                                       XMB_OUTLINE_VAR_B, 0.85f * card_a);
         if (kind == 0)
             home_draw_store_icon(cx, ccy, isz, XMB_PRIMARY_R, XMB_PRIMARY_G,
                                  XMB_PRIMARY_B, card_a);

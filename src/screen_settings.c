@@ -503,10 +503,6 @@ settings_draw_panel(struct playos_shell *s)
     pill_h = 26.0f * u;
     pill_x = (float)s->output_width - safe_x - pill_w;
     pill_y = header_y + (title_px - pill_h) * 0.5f;
-    render_draw_rect_rounded_lines(pill_x, pill_y, pill_w, pill_h,
-                                   pill_h * 0.5f, 1.0f * u,
-                                   XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
-                                   XMB_OUTLINE_VAR_B, 0.80f);
     render_draw_text_face(RENDER_FONT_MONO, pill, pill_x + 14.0f * u,
                           pill_y + (pill_h - pill_px) * 0.5f,
                           pill_scale, XMB_PRIMARY_R, XMB_PRIMARY_G,
@@ -554,18 +550,9 @@ draw_display_row(struct playos_shell *s, const char *label, const char *value,
                  float x, float y, float scale, bool selected)
 {
     struct settings_layout l;
-    float px = (float)render_font_size(scale);
-    float row_h = px * 1.55f;
     l.u = (float)s->output_height / 720.0f;
     settings_layout_get(s, &l);
 
-    if (selected) {
-        render_draw_rect_rounded_lines(x - 12.0f * l.u, y - px * 0.20f,
-                                       l.w + 24.0f * l.u, row_h,
-                                       12.0f * l.u, 1.0f * l.u,
-                                       XMB_FOCUS_R, XMB_FOCUS_G,
-                                       XMB_FOCUS_B, 0.90f);
-    }
     render_draw_text_face(RENDER_FONT_BODY, label, x, y, scale,
                           selected ? XMB_FOCUS_R : XMB_ON_SURF_VAR_R,
                           selected ? XMB_FOCUS_G : XMB_ON_SURF_VAR_G,
@@ -778,21 +765,12 @@ draw_toggle_row(struct playos_shell *s, const char *label, const char *state,
                 bool on, float y, int selected)
 {
     struct settings_layout l;
-    float row_h, sw, ar, ag, ab;
+    float sw, ar, ag, ab;
 
     l.u = (float)s->output_height / 720.0f;
     settings_layout_get(s, &l);
-    row_h = l.body_px * 1.55f;
     sw = render_text_width_face(RENDER_FONT_BODY, state, l.body);
     shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &ar, &ag, &ab);
-    if (selected) {
-        render_draw_rect_rounded_lines(l.x - 12.0f * l.u,
-                                       y - l.body_px * 0.20f,
-                                       l.w + 24.0f * l.u, row_h,
-                                       12.0f * l.u, 1.0f * l.u,
-                                       XMB_FOCUS_R, XMB_FOCUS_G,
-                                       XMB_FOCUS_B, 0.90f);
-    }
     render_draw_text_face(RENDER_FONT_BODY, label, l.x, y, l.body,
                           selected ? XMB_FOCUS_R : XMB_ON_SURF_R,
                           selected ? XMB_FOCUS_G : XMB_ON_SURF_G,

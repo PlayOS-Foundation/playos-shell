@@ -304,11 +304,6 @@ draw_wifi_pill(float x, float y, float h, const char *text, float scale,
                               XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B,
                               1.0f);
     } else {
-        render_draw_rect_rounded_lines(x, y, pw, h, h * 0.5f, 1.0f * u,
-                                       accent ? XMB_FOCUS_R : XMB_OUTLINE_R,
-                                       accent ? XMB_FOCUS_G : XMB_OUTLINE_G,
-                                       accent ? XMB_FOCUS_B : XMB_OUTLINE_B,
-                                       accent ? 0.90f : 0.80f);
         render_draw_text_face(RENDER_FONT_BODY_MEDIUM, text,
                               x + 11.0f * u, y + (h - px) * 0.5f, scale,
                               accent ? XMB_PRIMARY_R : XMB_ON_SURF_R,
@@ -345,16 +340,10 @@ draw_list_row(struct playos_shell *s, float u, float x, float y, float w,
         render_draw_rect_rounded(x, y, w, h, radius,
                                  XMB_SURF_HIGH_R, XMB_SURF_HIGH_G,
                                  XMB_SURF_HIGH_B, 0.88f);
-        render_draw_rect_rounded_lines(x, y, w, h, radius, 2.0f * u,
-                                       XMB_FOCUS_R, XMB_FOCUS_G,
-                                       XMB_FOCUS_B, 1.0f);
     } else {
         render_draw_rect_rounded(x, y, w, h, radius,
                                  XMB_SURF_CONT_R, XMB_SURF_CONT_G,
                                  XMB_SURF_CONT_B, 0.55f);
-        render_draw_rect_rounded_lines(x, y, w, h, radius, 1.0f * u,
-                                       XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
-                                       XMB_OUTLINE_VAR_B, 0.60f);
     }
 
     if (is_ap) {
@@ -485,10 +474,6 @@ draw_wifi_left_panel(struct playos_shell *s, float u, float x, float y,
                                        0.85f);
     }
 
-    render_draw_rect_rounded_lines(x + pad, card_y + pad, icon_d, icon_d,
-                                   12.0f * u, 1.0f * u,
-                                   XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B,
-                                   0.85f);
     shell_icons_draw_icon(s, SHELL_ICON_NETWORK,
                           x + pad + (icon_d - 22.0f * u) * 0.5f,
                           card_y + pad + (icon_d - 22.0f * u) * 0.5f,
@@ -538,13 +523,6 @@ draw_wifi_left_panel(struct playos_shell *s, float u, float x, float y,
         const char *values[3] = { ip, lan, status };
         float cx = x + pad + (float)i * (cell_w + cell_gap);
 
-        render_draw_rect_rounded(cx, grid_y, cell_w, grid_h, 10.0f * u,
-                                 XMB_SURF_LOW_R, XMB_SURF_LOW_G,
-                                 XMB_SURF_LOW_B, 0.85f);
-        render_draw_rect_rounded_lines(cx, grid_y, cell_w, grid_h,
-                                       10.0f * u, 1.0f * u,
-                                       XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
-                                       XMB_OUTLINE_VAR_B, 0.60f);
         render_draw_text_face_clipped(RENDER_FONT_BODY, labels[i],
                                       cx + 10.0f * u,
                                       grid_y + 8.0f * u, label_scale,
@@ -805,18 +783,7 @@ network_draw_header(struct playos_shell *s, float u, float safe_x, float safe_y)
         float pw = tw + 22.0f * u;
         int active = (s->network.view_tab == i);
 
-        if (active) {
-            render_draw_rect_rounded_lines(x, pill_y, pw, pill_h,
-                                           pill_h * 0.5f, 1.2f * u,
-                                           XMB_FOCUS_R, XMB_FOCUS_G,
-                                           XMB_FOCUS_B, 0.95f);
-        } else {
-            render_draw_rect_rounded_lines(x, pill_y, pw, pill_h,
-                                           pill_h * 0.5f, 1.0f * u,
-                                           XMB_OUTLINE_VAR_R,
-                                           XMB_OUTLINE_VAR_G,
-                                           XMB_OUTLINE_VAR_B, 0.80f);
-        }
+        (void)active;
         render_draw_text_face(RENDER_FONT_BODY_MEDIUM, k_net_tabs[i],
                               x + 11.0f * u,
                               pill_y + (pill_h - tpx) * 0.5f, tscale,
@@ -834,10 +801,6 @@ network_draw_header(struct playos_shell *s, float u, float safe_x, float safe_y)
     sp_w = render_text_width_face(RENDER_FONT_MONO, status_pill, tscale)
            + 40.0f * u;
     sp_x = w - safe_x - sp_w;
-    render_draw_rect_rounded_lines(sp_x, pill_y, sp_w, pill_h,
-                                   pill_h * 0.5f, 1.0f * u,
-                                   XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
-                                   XMB_OUTLINE_VAR_B, 0.80f);
     {
         int live = (s->network.view_tab <= NET_TAB_WIFI)
                 && network_is_connected(s);
@@ -918,10 +881,6 @@ network_draw_spotlight(struct playos_shell *s, float u, float x, float y,
                               btn_scale, XMB_BG_DEEP_R, XMB_BG_DEEP_G,
                               XMB_BG_DEEP_B, 1.0f);
     } else {
-        render_draw_rect_rounded_lines(btn_x, btn_y, btn_w, btn_h,
-                                       btn_h * 0.5f, 1.0f * u,
-                                       XMB_OUTLINE_R, XMB_OUTLINE_G,
-                                       XMB_OUTLINE_B, 0.85f);
         render_draw_text_face(RENDER_FONT_BODY_MEDIUM, d.button,
                               btn_x + 12.0f * u,
                               btn_y + (btn_h - btn_px) * 0.5f,
@@ -940,13 +899,6 @@ network_draw_spotlight(struct playos_shell *s, float u, float x, float y,
         float row_y = ry + (float)i * (row_h + row_gap);
         float val_w = render_text_width_face(RENDER_FONT_MONO, d.values[i],
                                              btn_scale);
-        render_draw_rect_rounded(rx, row_y, right_w, row_h, 8.0f * u,
-                                 XMB_SURF_LOW_R, XMB_SURF_LOW_G,
-                                 XMB_SURF_LOW_B, 0.85f);
-        render_draw_rect_rounded_lines(rx, row_y, right_w, row_h,
-                                       8.0f * u, 1.0f * u,
-                                       XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
-                                       XMB_OUTLINE_VAR_B, 0.65f);
         render_draw_text_face(RENDER_FONT_BODY, d.labels[i],
                               rx + 12.0f * u,
                               row_y + (row_h - btn_px) * 0.5f,
@@ -1061,11 +1013,6 @@ network_draw_service_card(struct playos_shell *s, float u, float x, float y,
                                        XMB_OUTLINE_VAR_B, 0.82f);
     }
 
-    render_draw_circle_lines(icon_cx, icon_cy, icon_d * 0.5f,
-                             focused ? XMB_FOCUS_R : XMB_OUTLINE_R,
-                             focused ? XMB_FOCUS_G : XMB_OUTLINE_G,
-                             focused ? XMB_FOCUS_B : XMB_OUTLINE_B,
-                             focused ? 0.90f : 0.70f);
     network_draw_card_icon(s, idx, icon_cx, icon_cy, 20.0f * u,
                            focused ? XMB_FOCUS_R : XMB_PRIMARY_R,
                            focused ? XMB_FOCUS_G : XMB_PRIMARY_G,
@@ -1119,10 +1066,6 @@ network_draw_tab_card(struct playos_shell *s, float u, float x, float y,
                                    XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
                                    XMB_OUTLINE_VAR_B, 0.82f);
 
-    render_draw_circle_lines(x + pad + icon_d * 0.5f,
-                             y + pad + icon_d * 0.5f, icon_d * 0.5f,
-                             XMB_OUTLINE_R, XMB_OUTLINE_G, XMB_OUTLINE_B,
-                             0.75f);
     network_draw_card_icon(s, icon_kind, x + pad + icon_d * 0.5f,
                            y + pad + icon_d * 0.5f, 20.0f * u,
                            XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
@@ -1164,14 +1107,6 @@ network_draw_tab_card(struct playos_shell *s, float u, float x, float y,
             float cy = ry + (float)i * (row_h + row_gap);
             float vw;
 
-            render_draw_rect_rounded(x + pad, cy, w - 2.0f * pad, row_h,
-                                     8.0f * u, XMB_SURF_LOW_R,
-                                     XMB_SURF_LOW_G, XMB_SURF_LOW_B, 0.85f);
-            render_draw_rect_rounded_lines(x + pad, cy, w - 2.0f * pad,
-                                           row_h, 8.0f * u, 1.0f * u,
-                                           XMB_OUTLINE_VAR_R,
-                                           XMB_OUTLINE_VAR_G,
-                                           XMB_OUTLINE_VAR_B, 0.55f);
             render_draw_text_face(RENDER_FONT_BODY, labels[i],
                                   x + pad + 10.0f * u,
                                   cy + (row_h - (float)render_font_size(

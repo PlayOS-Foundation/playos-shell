@@ -75,8 +75,6 @@ store_draw_card(struct playos_shell *s, float u, float x, float y,
     float sub_px = (float)render_font_size(sub_scale);
     float chip_scale = xmb_font_scale(10.0f, u);
     float chip_px = (float)render_font_size(chip_scale);
-    float chip_w = render_text_width_face(RENDER_FONT_MONO, card->price,
-                                          chip_scale) + 20.0f * u;
     float chip_h = 20.0f * u;
     float art_h = hero ? ch * 0.48f : ch * 0.36f;
     float cy = y + art_h + 18.0f * u;
@@ -111,12 +109,6 @@ store_draw_card(struct playos_shell *s, float u, float x, float y,
     {
         float chip_x = x + pad;
         float chip_y = y + ch - pad - chip_h;
-        render_draw_rect_rounded(chip_x, chip_y, chip_w, chip_h,
-                                 chip_h * 0.5f,
-                                 accent_r, accent_g, accent_b, 0.20f);
-        render_draw_rect_rounded_lines(chip_x, chip_y, chip_w, chip_h,
-                                       chip_h * 0.5f, 1.0f * u,
-                                       accent_r, accent_g, accent_b, 0.75f);
         render_draw_text_face(RENDER_FONT_MONO, card->price,
                               chip_x + 10.0f * u,
                               chip_y + (chip_h - chip_px) * 0.5f,
@@ -167,14 +159,6 @@ screen_store_draw(struct playos_shell *s)
                               sub_scale,
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                               XMB_ON_SURF_VAR_B, 0.95f);
-        render_draw_rect_rounded(chip_x, chip_y, chip_w, chip_h,
-                                 chip_h * 0.5f,
-                                 XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
-                                 XMB_GLOW_CYAN_B, 0.20f);
-        render_draw_rect_rounded_lines(chip_x, chip_y, chip_w, chip_h,
-                                       chip_h * 0.5f, 1.0f * u,
-                                       XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
-                                       XMB_GLOW_CYAN_B, 0.85f);
         render_draw_text_face(RENDER_FONT_MONO, chip,
                               chip_x + 13.0f * u,
                               chip_y + (chip_h - chip_px) * 0.5f,

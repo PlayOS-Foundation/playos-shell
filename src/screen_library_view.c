@@ -206,14 +206,6 @@ library_draw_content(struct playos_shell *s, float u,
                                          XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
                                          XMB_GLOW_CYAN_B, 0.020f);
             }
-            render_draw_rect_rounded_lines(px, by, bw, bh, bh * 0.5f,
-                                           1.0f * u, XMB_FOCUS_R,
-                                           XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
-        } else {
-            render_draw_rect_rounded_lines(px, by, bw, bh, bh * 0.5f,
-                                           1.0f * u, XMB_OUTLINE_VAR_R,
-                                           XMB_OUTLINE_VAR_G,
-                                           XMB_OUTLINE_VAR_B, 0.80f);
         }
         render_draw_text_face(RENDER_FONT_BODY_MEDIUM, label,
                               px + (bw - tw) * 0.5f,
@@ -238,10 +230,6 @@ library_draw_content(struct playos_shell *s, float u,
         tw = render_text_width_face(RENDER_FONT_MONO, storage, scale);
         bw = 16.0f * u * 2.0f + icon_sz + 8.0f * u + tw;
         bx = w - safe_x - bw;
-        render_draw_rect_rounded_lines(bx, by, bw, pill_h,
-                                       pill_h * 0.5f, 1.0f * u,
-                                       XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
-                                       XMB_OUTLINE_VAR_B, 0.80f);
         library_draw_drive_icon(bx + 16.0f * u + icon_sz * 0.5f,
                              by + pill_h * 0.5f, icon_sz,
                              XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,

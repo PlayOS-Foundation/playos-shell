@@ -53,7 +53,7 @@ reference canvas `u = H / 720`. Never paste CSS pixels or Tailwind classes; tran
 | Space Mono mono | `RENDER_FONT_MONO` |
 | CSS type sizes | `xmb_font_scale(design_px, u)` (e.g. title 34, body 17, meta 13, mono 11) |
 | `px-safe-x` / `px-safe-y` (48/32) | `XMB_SAFE_X * u` / `XMB_SAFE_Y * u` |
-| `rounded-full` capsules | outline via `render_draw_rect_rounded_lines(..., h * 0.5f, ...)`; capsule fills are intentionally omitted |
+| `rounded-full` capsules | capsule fills and outlines are intentionally omitted around buttons/info bars; keep text/icon + focus colors (cards may keep outlines) |
 | radii 12/16/24 | `12 * u`, `16 * u`, `24 * u` (`XMB_CARD_RADIUS` for cards) |
 | glass panel | `render_draw_rect_rounded` + `render_draw_rect_rounded_lines` on `XMB_SURF_LOW`, or `ui_glass_panel` only in classic panels |
 | top bar / nav / telemetry | `xmb_draw_topbar(s, u, selected_nav)` (no brand capsule) |
