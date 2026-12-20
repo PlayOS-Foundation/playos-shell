@@ -863,13 +863,16 @@ users_draw_strip_node(struct playos_shell *s, int idx, float cx,
     if (focus > 0.01f) {
         xmb_draw_glow(cx, av_cy, av_r * 1.75f,
                       XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
-                      0.22f * focus * node_op);
-        xmb_draw_glow(cx, av_cy, av_r * 2.40f,
+                      0.30f * focus * node_op);
+        xmb_draw_glow(cx, av_cy, av_r * 2.45f,
                       XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
-                      0.10f * focus * node_op);
+                      0.15f * focus * node_op);
+        xmb_draw_glow(cx, av_cy, av_r * 3.30f,
+                      XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
+                      0.06f * focus * node_op);
         users_ring(cx, av_cy, av_r + 10.0f * u * focus,
                    1.2f * u, XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
-                   XMB_GLOW_CYAN_B, 0.35f * focus * node_op);
+                   XMB_GLOW_CYAN_B, 0.42f * focus * node_op);
         users_ring(cx, av_cy, av_r + 4.0f * u * focus,
                    1.0f * u, XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
                    0.50f * focus * node_op);
