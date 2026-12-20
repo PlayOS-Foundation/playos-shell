@@ -364,22 +364,34 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         float ux, uy = safe_y;
         float isz = 20.0f * u;
 
+        int prof_active = (s->current_screen == SCREEN_PROFILE);
         user_x = settings_x - 16.0f * u - uw;
         ux = user_x;
+        s->topbar_user_x = user_x;
+        s->topbar_user_y = safe_y;
+        s->topbar_user_w = uw;
+        s->topbar_user_h = pill_h;
+        s->topbar_user_valid = true;
         {
             float av_cx = ux + 16.0f * u + avatar * 0.5f;
             float av_cy = uy + pill_h * 0.5f;
             shell_icons_draw_icon(s, SHELL_ICON_GAMES,
                                   av_cx - isz * 0.5f,
                                   av_cy - isz * 0.5f,
-                                  isz, XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B,
+                                  isz,
+                                  prof_active ? XMB_PRIMARY_R : XMB_FOCUS_R,
+                                  prof_active ? XMB_PRIMARY_G : XMB_FOCUS_G,
+                                  prof_active ? XMB_PRIMARY_B : XMB_FOCUS_B,
                                   0.98f);
         }
         render_draw_text_face(RENDER_FONT_BODY_MEDIUM, pname,
                               ux + 16.0f * u + avatar + 8.0f * u,
                               uy + (pill_h - upx) * 0.5f,
-                              uscale, XMB_ON_SURF_R, XMB_ON_SURF_G,
-                              XMB_ON_SURF_B, 0.98f);
+                              uscale,
+                              prof_active ? XMB_PRIMARY_R : XMB_ON_SURF_R,
+                              prof_active ? XMB_PRIMARY_G : XMB_ON_SURF_G,
+                              prof_active ? XMB_PRIMARY_B : XMB_ON_SURF_B,
+                              0.98f);
     }
     (void)safe_y;
 }

@@ -201,6 +201,15 @@ struct shell_time_state {
     int    pick_top;
 };
 
+struct shell_profile_state {
+    char   handle[48];
+    char   member_since[32];
+    long   total_seconds;
+    bool   toggles[3];
+    int    focus;               /* 0 edit, 1 switch, 2..4 privacy toggles */
+    bool   initialized;
+};
+
 struct shell_input_state {
     struct playos_db_remap db_remap;
     int db_from;
@@ -215,6 +224,7 @@ void shell_users_state_reset(struct shell_users_state *st);
 void shell_gallery_state_reset(struct shell_gallery_state *st);
 void shell_about_state_reset(struct shell_about_state *st);
 void shell_time_state_reset(struct shell_time_state *st);
+void shell_profile_state_reset(struct shell_profile_state *st);
 void shell_input_state_reset(struct shell_input_state *st);
 
 #endif /* PLAYOS_SHELL_SCREEN_STATE_H */

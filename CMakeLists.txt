@@ -210,6 +210,7 @@ set(SHELL_SOURCES
     src/screen_users.c
     src/screen_splash.c
     src/screen_store.c
+    src/screen_profile.c
     src/render_util.c
     src/sdf_math.c
     src/shell_svg.c

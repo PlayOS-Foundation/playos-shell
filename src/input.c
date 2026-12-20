@@ -712,6 +712,59 @@ shell_input_read_stick_calibration(struct playos_shell *s)
 
 /* ── Public API ──────────────────────────────────────────────────────── */
 
+static int
+is_touchscreen_device(int fd)
+{
+    unsigned long abs_bits[EVDEV_BITS(ABS_MAX)] = {0};
+    unsigned long key_bits[EVDEV_BITS(KEY_MAX)] = {0};
+    int mt, st;
+
+    if (is_gamepad_device(fd))
+        return 0;
+    if (ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs_bits)), abs_bits) < 0)
+        return 0;
+    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) < 0)
+        return 0;
+    mt = TEST_BIT(ABS_MT_POSITION_X, abs_bits) &&
+         TEST_BIT(ABS_MT_POSITION_Y, abs_bits);
+    st = TEST_BIT(BTN_TOUCH, key_bits) &&
+         TEST_BIT(ABS_X, abs_bits) && TEST_BIT(ABS_Y, abs_bits);
+    return mt || st;
+}
+
+static int
+find_touch_device(void)
+{
+    DIR *d = opendir("/dev/input");
+    struct dirent *e;
+    int found = -1;
+
+    if (!d)
+        return -1;
+    while ((e = readdir(d)) != NULL) {
+        char path[300];
+        char name[128] = {0};
+        int fd;
+
+        if (strncmp(e->d_name, "event", 5) != 0)
+            continue;
+        snprintf(path, sizeof(path), "/dev/input/%s", e->d_name);
+        fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0)
+            continue;
+        if (is_touchscreen_device(fd)) {
+            ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+            PLAYOS_LOG_I("input", "touchscreen wake node '%s' (%s) fd=%d",
+                         name, path, fd);
+            found = fd;
+            break;
+        }
+        close(fd);
+    }
+    closedir(d);
+    return found;
+}
+
 int shell_input_init(struct playos_shell *s)
 {
     shell_input_state_reset(&s->input);
@@ -744,6 +797,8 @@ int shell_input_init(struct playos_shell *s)
      * streams on the ROG Ally and must not block normal input when absent.
      * Open every Asus/vendor/home node exactly once. */
     shell_input_open_reserved_nodes(s);
+    s->touch_fd = find_touch_device();
+    s->touch_event = false;
 
     s->trigger_lt_calibrated = false;
     s->trigger_rt_calibrated = false;
@@ -1120,6 +1175,14 @@ void shell_input_poll(struct playos_shell *s)
 
     double now = s->elapsed_time;
 
+    if (s->touch_fd >= 0) {
+        struct input_event ev[32];
+        ssize_t n;
+
+        while ((n = read(s->touch_fd, ev, sizeof(ev))) > 0)
+            s->touch_event = true;
+    }
+
     /* Hotplug: if /dev/input changed and we still have no gamepad, retry
      * discovery immediately instead of waiting out the 2s throttle. */
     if (s->input_inotify_fd >= 0) {
@@ -1173,7 +1236,7 @@ void shell_input_poll(struct playos_shell *s)
      * session; if it ever becomes a requirement, switch to inotify-based
      * discovery instead of polling. */
 
-    if (s->evdev_fd < 0 && s->reserved_fd_count == 0)
+    if (s->evdev_fd < 0 && s->reserved_fd_count == 0 && s->touch_fd < 0)
         return;
 
     shell_input_drain_fd(s, s->evdev_fd, "gamepad");

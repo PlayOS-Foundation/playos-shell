@@ -78,6 +78,13 @@ shell_time_state_reset(struct shell_time_state *st)
 }
 
 void
+shell_profile_state_reset(struct shell_profile_state *st)
+{
+    if (st)
+        memset(st, 0, sizeof(*st));
+}
+
+void
 shell_input_state_reset(struct shell_input_state *st)
 {
     if (st)

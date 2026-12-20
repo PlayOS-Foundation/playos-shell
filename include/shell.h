@@ -47,6 +47,7 @@ enum playos_screen {
     SCREEN_NETWORK,       /* S71: OpenXMB Network */
     SCREEN_SYSTEM,        /* S71: OpenXMB System & Power */
     SCREEN_STORE,         /* S78: OpenXMB Store placeholder */
+    SCREEN_PROFILE,       /* OpenXMB User Profile (Stitch) */
 };
 
 /* S33: persisted status-bar styles. */
@@ -96,6 +97,7 @@ struct playos_shell {
     struct shell_network_state      network;
     struct shell_system_view_state  system_view;
     struct shell_splash_state       splash;
+    struct shell_profile_state      profile_ui;
     bool               running;
     bool               configured;
 
@@ -112,6 +114,13 @@ struct playos_shell {
                                   internal controller (X/Y wired rotated) */
     int  input_inotify_fd;     /* inotify watch on /dev/input (hotplug) */
     int  input_inotify_wd;     /* watch descriptor for /dev/input */
+    int  touch_fd;             /* touchscreen evdev wake fd (-1 if absent) */
+    bool touch_event;          /* raw touch event drained this loop */
+    bool touch_down;           /* raylib touch state edge tracking */
+    float touch_down_x, touch_down_y;
+    double touch_down_at;
+    float topbar_user_x, topbar_user_y, topbar_user_w, topbar_user_h;
+    bool topbar_user_valid;
     struct shell_reserved_fd reserved_fds[SHELL_MAX_RESERVED_FDS];
     int  reserved_fd_count;    /* Number of valid entries in reserved_fds[] */
     PlayOSControllerState controller;
@@ -400,6 +409,12 @@ void screen_store_enter(struct playos_shell *s);
 void screen_store_update(struct playos_shell *s);
 void screen_store_draw(struct playos_shell *s);
 bool screen_store_hud_owns(const struct playos_shell *s);
+
+/* OpenXMB User Profile screen (Stitch). */
+void screen_profile_enter(struct playos_shell *s);
+void screen_profile_update(struct playos_shell *s);
+void screen_profile_draw(struct playos_shell *s);
+bool screen_profile_hud_owns(const struct playos_shell *s);
 
 /* S33: build and device information (rail-less panel). */
 void screen_time_enter(struct playos_shell *s);

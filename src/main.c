@@ -78,6 +78,7 @@ shell_perf_scene(enum playos_screen screen)
     case SCREEN_ABOUT:       return "about";
     case SCREEN_TIME:        return "time";
     case SCREEN_STORE:       return "store";
+    case SCREEN_PROFILE:     return "profile";
     default:                 return NULL;
     }
 }
@@ -370,7 +371,7 @@ handle_screenshot_signal(int sig)
 static void
 shell_wait_for_events(struct playos_shell *s, int listener_fd, int timeout_ms)
 {
-    struct pollfd fds[2 + SHELL_MAX_RESERVED_FDS + 1];
+    struct pollfd fds[SHELL_MAX_RESERVED_FDS + 8];
     int n = 0;
 
     if (s->evdev_fd >= 0) {
@@ -383,6 +384,12 @@ shell_wait_for_events(struct playos_shell *s, int listener_fd, int timeout_ms)
         if (s->reserved_fds[i].fd < 0)
             continue;
         fds[n].fd = s->reserved_fds[i].fd;
+        fds[n].events = POLLIN;
+        fds[n].revents = 0;
+        n++;
+    }
+    if (s->touch_fd >= 0) {
+        fds[n].fd = s->touch_fd;
         fds[n].events = POLLIN;
         fds[n].revents = 0;
         n++;
@@ -954,6 +961,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     s->current_screen = screen;
     s->screen_change_until = s->elapsed_time +
                              PLAYOS_SCREEN_CHANGE_FULL_RATE_S;
+    s->topbar_user_valid = false;
 
     switch (screen) {
     case SCREEN_HOME:        screen_home_enter(s);        break;
@@ -969,6 +977,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_NETWORK:     screen_network_view_enter(s); break;
     case SCREEN_SYSTEM:      screen_system_view_enter(s); break;
     case SCREEN_STORE:       screen_store_enter(s); break;
+    case SCREEN_PROFILE:     screen_profile_enter(s); break;
     }
 }
 
@@ -1100,6 +1109,10 @@ shell_debug_screen_override(struct playos_shell *s)
         shell_switch_screen(s, SCREEN_STORE);
         return;
     }
+    if (strcmp(wanted, "profile") == 0) {
+        shell_switch_screen(s, SCREEN_PROFILE);
+        return;
+    }
     if (strcmp(wanted, "time") == 0) {
         shell_switch_screen(s, SCREEN_TIME);
         return;
@@ -1205,6 +1218,7 @@ main(int argc, char *argv[])
     s->output_height = 1080;
     s->dpi_scale = shell_detect_dpi_scale();
     s->evdev_fd = -1;
+    s->touch_fd = -1;
     s->reserved_fd_count = 0;
 
     /* Persistent async-event listener (Sprint 7). Opened by
@@ -1346,6 +1360,39 @@ main(int argc, char *argv[])
         /* Input — direct evdev, buttons AND analog axes decoded in
          * shell_input_poll() on one fresh frame (no Raylib one-frame lag). */
         shell_input_poll(s);
+
+        /* Touch wake + tap routing (top-right user pill opens Profile). */
+        if (s->touch_event) {
+            s->touch_event = false;
+            s->last_input_activity = s->elapsed_time;
+        }
+        if (!s->is_suspended && !s->splash.active) {
+            int tc = GetTouchPointCount();
+            if (tc > 0) {
+                Vector2 tp = GetTouchPosition(0);
+                if (!s->touch_down) {
+                    s->touch_down = true;
+                    s->touch_down_x = tp.x;
+                    s->touch_down_y = tp.y;
+                    s->touch_down_at = s->elapsed_time;
+                }
+                s->last_input_activity = s->elapsed_time;
+            } else if (s->touch_down) {
+                bool tap = (s->elapsed_time - s->touch_down_at) <= 0.9;
+                s->touch_down = false;
+                if (tap && s->topbar_user_valid &&
+                    s->current_screen != SCREEN_PROFILE &&
+                    s->touch_down_x >= s->topbar_user_x &&
+                    s->touch_down_x <= s->topbar_user_x + s->topbar_user_w &&
+                    s->touch_down_y >= s->topbar_user_y &&
+                    s->touch_down_y <= s->topbar_user_y + s->topbar_user_h) {
+                    PLAYOS_LOG_I("shell", "topbar user tap -> profile");
+                    shell_switch_screen(s, SCREEN_PROFILE);
+                }
+            }
+        } else {
+            s->touch_down = false;
+        }
 
         /* Reserved-button gestures (Sprint 14).
          *
@@ -1656,6 +1703,7 @@ main(int argc, char *argv[])
             case SCREEN_NETWORK:     screen_network_view_update(s); break;
             case SCREEN_SYSTEM:      screen_system_view_update(s); break;
             case SCREEN_STORE:       screen_store_update(s); break;
+            case SCREEN_PROFILE:     screen_profile_update(s); break;
             }
         }
 
@@ -1672,6 +1720,7 @@ main(int argc, char *argv[])
                 s->elapsed_time < s->toast_until ||
                 s->elapsed_time < s->screenshot_flash_until ||
                 shell_update_busy(&s->update_flow) ||
+                s->touch_down ||
                 s->power_confirm ||
                 s->update_restart_confirm ||
                 s->recovery_confirm ||
@@ -1727,6 +1776,7 @@ main(int argc, char *argv[])
                 case SCREEN_NETWORK:     screen_network_view_draw(s); break;
                 case SCREEN_SYSTEM:      screen_system_view_draw(s); break;
                 case SCREEN_STORE:       screen_store_draw(s); break;
+                case SCREEN_PROFILE:     screen_profile_draw(s); break;
                 }
                 if (s->splash.active)
                     screen_splash_draw(s);
@@ -1743,7 +1793,9 @@ main(int argc, char *argv[])
                     (s->current_screen == SCREEN_SETTINGS &&
                      screen_settings_hud_owns(s)) ||
                     (s->current_screen == SCREEN_STORE &&
-                     screen_store_hud_owns(s));
+                     screen_store_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_PROFILE &&
+                     screen_profile_hud_owns(s));
                 if (s->status_bar_mode != SHELL_STATUS_BAR_OFF &&
                     s->current_screen != SCREEN_USERS && !hud_owned)
                     shell_status_bar_draw(s);
@@ -1852,6 +1904,8 @@ main(int argc, char *argv[])
 
     if (s->evdev_fd >= 0)
         close(s->evdev_fd);
+    if (s->touch_fd >= 0)
+        close(s->touch_fd);
     for (int i = 0; i < s->reserved_fd_count; i++) {
         if (s->reserved_fds[i].fd >= 0)
             close(s->reserved_fds[i].fd);
