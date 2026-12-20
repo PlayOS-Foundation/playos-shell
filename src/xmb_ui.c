@@ -273,6 +273,38 @@ xmb_draw_text_glow_face(int face, const char *text, float x, float y,
     }
 }
 
+/* Glowing capsule backfill behind a focused top-bar item. Drawn before the
+ * label/icon so selection is readable at a glance without hiding the text. */
+static void
+xmb_draw_topbar_selection(float x, float y, float w, float h, float radius,
+                          float u, float pulse)
+{
+    float cx = x + w * 0.5f;
+    float cy = y + h * 0.5f;
+    float r = XMB_GLOW_CYAN_R;
+    float g = XMB_GLOW_CYAN_G;
+    float b = XMB_GLOW_CYAN_B;
+
+    xmb_draw_glow_ellipse(cx, cy, w * 0.66f, h * 1.45f,
+                          r, g, b, 0.28f + 0.06f * pulse);
+    for (int k = 4; k >= 1; k--) {
+        float grow = (float)k * 2.2f * u;
+
+        render_draw_rect_rounded(x - grow, y - grow,
+                                 w + 2.0f * grow, h + 2.0f * grow,
+                                 radius + grow, r, g, b,
+                                 0.035f + 0.008f * (float)(5 - k));
+    }
+    render_draw_rect_rounded(x, y, w, h, radius,
+                             r, g, b, 0.16f + 0.025f * pulse);
+    render_draw_rect_rounded(x + 1.5f * u, y + 1.5f * u,
+                             w - 3.0f * u, h * 0.44f,
+                             radius * 0.72f, 1.0f, 1.0f, 1.0f,
+                             0.06f + 0.015f * pulse);
+    render_draw_rect_rounded_lines(x, y, w, h, radius, 1.2f * u,
+                                   r, g, b, 0.62f + 0.08f * pulse);
+}
+
 void
 xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
 {
@@ -289,6 +321,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
     float settings_x = tele_x - 16.0f * u - settings_sz;
     float settings_y = safe_y;
     float user_x;
+    float pulse = 0.5f + 0.5f * sinf((float)s->elapsed_time * 2.4f);
 
     for (int i = 0; i < 3; i++) {
         float tw = render_text_width_face(RENDER_FONT_DISPLAY_SEMIBOLD,
@@ -309,6 +342,8 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         if (selected_nav >= 0 && selected_nav < 3)
             active = (selected_nav == i);
 
+        if (selected)
+            xmb_draw_topbar_selection(x, by, bw, bh, bh * 0.5f, u, pulse);
         if (selected)
             xmb_draw_text_glow_face(RENDER_FONT_DISPLAY, nav[i],
                                     x + 16.0f * u,
@@ -333,6 +368,10 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         float ix = settings_x + (settings_sz - isz) * 0.5f;
         float iy = settings_y + (settings_sz - isz) * 0.5f;
 
+        if (selected)
+            xmb_draw_topbar_selection(settings_x, settings_y,
+                                      settings_sz, settings_sz,
+                                      settings_sz * 0.5f, u, pulse);
         if (selected) {
             static const float dirs[8][2] = {
                 { 1.0f, 0.0f }, { -1.0f, 0.0f },
@@ -384,9 +423,8 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         s->topbar_user_h = pill_h;
         s->topbar_user_valid = true;
         if (selected_nav == 3)
-            xmb_draw_glow(ux + uw * 0.5f, uy + pill_h * 0.5f,
-                          uw * 0.62f, XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
-                          XMB_GLOW_CYAN_B, 0.22f);
+            xmb_draw_topbar_selection(ux, uy, uw, pill_h,
+                                      pill_h * 0.5f, u, pulse);
         {
             float av_cx = ux + 16.0f * u + avatar * 0.5f;
             float av_cy = uy + pill_h * 0.5f;
