@@ -35,8 +35,6 @@
 #define HOME_TILE_UNSEL   180.0f
 #define HOME_TILE_SEL     196.0f
 #define HOME_TILE_GAP     16.0f
-#define HOME_SUBCARD_MAXW 768.0f
-#define HOME_SUBCARD_GAP  16.0f
 
 static float
 home_clampf(float v, float lo, float hi)
@@ -135,58 +133,6 @@ home_selected_game(struct playos_shell *s)
 }
 
 static void
-home_duration_text(long secs, char *out, size_t outsz)
-{
-    if (secs < 60)
-        snprintf(out, outsz, "%ld sec", secs);
-    else if (secs < 3600)
-        snprintf(out, outsz, "%ld min", secs / 60);
-    else
-        snprintf(out, outsz, "%ldh %ldm", secs / 3600,
-                 (secs % 3600) / 60);
-}
-
-static void
-home_last_played_text(long epoch, char *out, size_t outsz)
-{
-    time_t when = (time_t)epoch;
-    time_t now = time(NULL);
-    struct tm wt, nt;
-    char clock[32];
-
-    if (epoch <= 0) {
-        out[0] = '\0';
-        return;
-    }
-    if (!localtime_r(&when, &wt) || !localtime_r(&now, &nt)) {
-        snprintf(out, outsz, "recently");
-        return;
-    }
-    strftime(clock, sizeof(clock), "%I:%M %p", &wt);
-    if (clock[0] == '0' && clock[1] != '\0')
-        memmove(clock, clock + 1, strlen(clock));
-    if (wt.tm_year == nt.tm_year && wt.tm_yday == nt.tm_yday)
-        snprintf(out, outsz, "Today, %s", clock);
-    else if (wt.tm_year == nt.tm_year && wt.tm_yday + 1 == nt.tm_yday)
-        snprintf(out, outsz, "Yesterday, %s", clock);
-    else {
-        char date[32];
-        strftime(date, sizeof(date), "%b %d", &wt);
-        snprintf(out, outsz, "%s, %s", date, clock);
-    }
-}
-
-static void
-home_upper(char *text)
-{
-    for (char *p = text; *p; p++) {
-        unsigned char c = (unsigned char)*p;
-        if (c >= 'a' && c <= 'z')
-            *p = (char)(c - 'a' + 'A');
-    }
-}
-
-static void
 home_update_meta(struct playos_shell *s, int gi)
 {
     if (gi == s->home.meta_game)
@@ -197,89 +143,6 @@ home_update_meta(struct playos_shell *s, int gi)
     if (gi >= 0 && gi < s->game_count)
         shell_playtime_get(s->game_ids[gi], &s->home.play_seconds,
                            &s->home.last_epoch);
-}
-
-static void
-home_build_meta(struct playos_shell *s, int gi, char *out, size_t outsz)
-{
-    char dur[32];
-    char lastbuf[64];
-    const char *ver = (gi >= 0) ? s->game_versions[gi] : "";
-
-    if (gi < 0) {
-        if (home_item_kind(&s->home, s->home.tile) == 0)
-            snprintf(out, outsz,
-                     "Featured Deals, Demos & Handheld Verified Games");
-        else
-            snprintf(out, outsz,
-                     "%d Games Installed • All Launchers & Systems",
-                     s->game_count);
-        home_upper(out);
-        return;
-    }
-    home_update_meta(s, gi);
-    if (s->home.last_epoch > 0) {
-        home_duration_text(s->home.play_seconds, dur, sizeof(dur));
-        home_last_played_text(s->home.last_epoch, lastbuf, sizeof(lastbuf));
-        snprintf(out, outsz, "PlayOS • v%s • %s played • Last played %s",
-                 ver, dur, lastbuf);
-    } else {
-        snprintf(out, outsz, "PlayOS • v%s • Not played yet", ver);
-    }
-    home_upper(out);
-}
-
-static void
-home_launch_selected(struct playos_shell *s)
-{
-    int gi = home_selected_game(s);
-    const char *game_id;
-
-    if (gi < 0)
-        return;
-    game_id = s->game_ids[gi];
-#ifdef PLAYOS_TRUSTED_IPC
-    PLAYOS_LOG_I("shell", "home: launching '%s' via IPC", game_id);
-    if (playos_trusted_launch_game(-1, game_id) == 0) {
-        snprintf(s->session_game_id, sizeof(s->session_game_id), "%s",
-                 game_id);
-        s->game_running = true;
-    } else {
-        PLAYOS_LOG_E("shell", "home: launch failed for '%s'", game_id);
-        shell_toast_push(s, "Could not launch game", 3.0);
-    }
-#else
-    PLAYOS_LOG_W("shell", "home: launch requested for '%s' (IPC unavailable)",
-                 game_id);
-#endif
-}
-
-static void
-home_activate_sub(struct playos_shell *s)
-{
-    int kind = home_item_kind(&s->home, s->home.tile);
-    int gi;
-
-    if (kind == 0) {
-        shell_switch_screen(s, SCREEN_STORE);
-        return;
-    }
-    if (kind == 2) {
-        screen_library_view_set_filter(s, s->home.sub == 0 ? 0 : (s->home.sub == 1 ? 1 : 2));
-        shell_switch_screen(s, SCREEN_LIBRARY);
-        return;
-    }
-    gi = home_selected_game(s);
-    if (gi < 0)
-        return;
-    if (s->home.sub == 0) {
-        home_launch_selected(s);
-    } else if (s->home.sub == 1) {
-        library_favorite_toggle(s, gi);
-    } else {
-        s->settings_pending_tab = SHELL_TAB_POWER;
-        shell_switch_screen(s, SCREEN_SETTINGS);
-    }
 }
 
 /* ── Layout helper ────────────────────────────────────────────────────── */
@@ -338,33 +201,6 @@ home_update_scroll(struct playos_shell *s)
 }
 
 /* ── Drawing helpers ──────────────────────────────────────────────────── */
-
-static void
-home_draw_chevron(float x, float y, float size, float thick,
-                  float r, float g_out, float b, float a)
-{
-    render_draw_line(x, y, x + size * 0.55f, y + size * 0.5f, thick,
-                     r, g_out, b, a);
-    render_draw_line(x + size * 0.55f, y + size * 0.5f, x,
-                     y + size, thick, r, g_out, b, a);
-}
-
-static void
-home_draw_play_circle(struct playos_shell *s, float cx, float cy, float size,
-                      float r, float g_out, float b, float a)
-{
-    float rr = size * 0.46f;
-    float t = size * 0.075f;
-    float isz = size * 0.56f;
-
-    render_draw_ring(cx, cy, rr - t * 0.5f, rr + t * 0.5f,
-                     0.0f, 360.0f,
-                     home_clampf(r, 0, 1), home_clampf(g_out, 0, 1),
-                     home_clampf(b, 0, 1), home_clampf(a, 0, 1));
-    shell_icons_draw_icon(s, SHELL_ICON_LAUNCH,
-                          cx - isz * 0.5f + size * 0.02f,
-                          cy - isz * 0.5f, isz, r, g_out, b, a);
-}
 
 static void
 home_draw_apps_icon(float cx, float cy, float size,
@@ -479,138 +315,6 @@ home_draw_tile(struct playos_shell *s, int item_idx, float cx, float cy,
     render_draw_rect_rounded_lines(left, top, sz, sz, radius, bt,
                                    br, bg_c, bb,
                                    ui_lerpf(0.80f * card_a, 1.0f, f));
-}
-
-static void
-home_draw_subcards(struct playos_shell *s, float u, float x_left,
-                   float y_top, float total_w, float h)
-{
-    int gi = home_selected_game(s);
-    int kind = home_item_kind(&s->home, s->home.tile);
-    float gap = HOME_SUBCARD_GAP * u;
-    float cw = (total_w - gap * 2.0f) / 3.0f;
-    float pad = 16.0f * u;
-    float icon_sz = 30.0f * u;
-    float title_scale = xmb_font_scale(18.0f, u);
-    float sub_scale = xmb_font_scale(14.0f, u);
-    float title_px = (float)render_font_size(title_scale);
-    float sub_px = (float)render_font_size(sub_scale);
-    float rad = 16.0f * u;
-    char subtitle[96];
-    const char *title;
-    const char *perf;
-    char ref[24] = {0};
-
-    perf = s->power_info_valid
-         ? hud_perf_name(s->power_info.active_profile) : "Balanced";
-    if (s->display_info_valid && s->display_refresh_hz > 0)
-        snprintf(ref, sizeof(ref), " • %dHz", s->display_refresh_hz);
-
-    for (int i = 0; i < 3; i++) {
-        float cx = x_left + (float)i * (cw + gap);
-        int selected = (i == s->home.sub);
-        float op = selected ? 1.0f : 0.92f;
-        float fr = selected ? XMB_SURF_HIGH_R : XMB_SURF_CONT_R;
-        float fg = selected ? XMB_SURF_HIGH_G : XMB_SURF_CONT_G;
-        float fb = selected ? XMB_SURF_HIGH_B : XMB_SURF_CONT_B;
-        float fa = selected ? 0.80f : 0.65f;
-        float br = selected ? XMB_FOCUS_R : XMB_OUTLINE_VAR_R;
-        float bgc = selected ? XMB_FOCUS_G : XMB_OUTLINE_VAR_G;
-        float bb = selected ? XMB_FOCUS_B : XMB_OUTLINE_VAR_B;
-        float ba = selected ? 0.60f : 0.70f;
-        float icr, icg, icb;
-        float cr, cg, cb;
-
-        if (selected) {
-            for (int k = 1; k <= 4; k++) {
-                float grow = 3.0f * u * (float)k;
-                render_draw_rect_rounded(cx - grow, y_top - grow,
-                                         cw + 2.0f * grow,
-                                         h + 2.0f * grow,
-                                         rad + grow,
-                                         XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
-                                         XMB_GLOW_CYAN_B, 0.022f);
-            }
-        }
-        render_draw_rect_rounded(cx, y_top, cw, h, rad,
-                                 fr, fg, fb, fa);
-        render_draw_rect_rounded_lines(cx, y_top, cw, h, rad,
-                                       1.0f * u, br, bgc, bb, ba);
-
-        if (kind == 0) {
-            if (i == 0) {
-                title = "Open Store";
-                snprintf(subtitle, sizeof(subtitle), "Coming soon");
-            } else if (i == 1) {
-                title = "Featured";
-                snprintf(subtitle, sizeof(subtitle), "Placeholder deals");
-            } else {
-                title = "Demos";
-                snprintf(subtitle, sizeof(subtitle), "Placeholder titles");
-            }
-        } else if (kind == 2) {
-            if (i == 0) {
-                title = "Open Library";
-                snprintf(subtitle, sizeof(subtitle), "All games & systems");
-            } else if (i == 1) {
-                title = "Installed";
-                snprintf(subtitle, sizeof(subtitle), "Installed games");
-            } else {
-                title = "Demos";
-                snprintf(subtitle, sizeof(subtitle), "Demo titles");
-            }
-        } else if (i == 0) {
-            title = "Launch";
-            snprintf(subtitle, sizeof(subtitle), "Start game");
-        } else if (i == 1) {
-            title = "Favorite";
-            snprintf(subtitle, sizeof(subtitle), "%s",
-                     library_is_favorite(s, gi) ? "In Favorites"
-                                                : "Add to Favorites");
-        } else {
-            title = "Performance";
-            snprintf(subtitle, sizeof(subtitle), "%s%s", perf, ref);
-        }
-
-        icr = selected ? XMB_FOCUS_R : XMB_ON_SURF_VAR_R;
-        icg = selected ? XMB_FOCUS_G : XMB_ON_SURF_VAR_G;
-        icb = selected ? XMB_FOCUS_B : XMB_ON_SURF_VAR_B;
-        if (i == 0) {
-            home_draw_play_circle(s, cx + pad + icon_sz * 0.5f,
-                                  y_top + h * 0.5f, icon_sz,
-                                  icr, icg, icb, op);
-        } else if (i == 1) {
-            shell_icons_draw_icon(s, SHELL_ICON_FAVORITE,
-                                  cx + pad, y_top + (h - icon_sz) * 0.5f,
-                                  icon_sz, icr, icg, icb, op);
-        } else {
-            shell_icons_draw_icon(s, SHELL_ICON_SETTINGS,
-                                  cx + pad, y_top + (h - icon_sz) * 0.5f,
-                                  icon_sz, icr, icg, icb, op);
-        }
-        {
-            float tx = cx + pad + icon_sz + 16.0f * u;
-            float avail = cx + cw - pad - 22.0f * u - tx;
-            float block_h = title_px + 2.0f * u + sub_px;
-            float ty = y_top + (h - block_h) * 0.5f;
-            render_draw_text_face_clipped(RENDER_FONT_DISPLAY_SEMIBOLD,
-                                          title, tx, ty, title_scale,
-                                          avail, XMB_ON_SURF_R,
-                                          XMB_ON_SURF_G, XMB_ON_SURF_B, op);
-            render_draw_text_face_clipped(RENDER_FONT_BODY, subtitle, tx,
-                                          ty + title_px + 2.0f * u,
-                                          sub_scale, avail,
-                                          XMB_ON_SURF_VAR_R,
-                                          XMB_ON_SURF_VAR_G,
-                                          XMB_ON_SURF_VAR_B, 0.95f * op);
-        }
-        cr = selected ? XMB_PRIMARY_R : XMB_ON_SURF_VAR_R;
-        cg = selected ? XMB_PRIMARY_G : XMB_ON_SURF_VAR_G;
-        cb = selected ? XMB_PRIMARY_B : XMB_ON_SURF_VAR_B;
-        home_draw_chevron(cx + cw - pad - 10.0f * u,
-                          y_top + h * 0.5f - 7.0f * u, 14.0f * u,
-                          2.0f * u, cr, cg, cb, 0.95f * op);
-    }
 }
 
 /* ── Enter / update / draw ────────────────────────────────────────────── */
@@ -742,8 +446,6 @@ screen_home_update(struct playos_shell *s)
                    shell_input_button_pressed(s, PLAYOS_BUTTON_R1)) {
             if (s->home.tile + 1 < total)
                 s->home.tile++;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
-            s->home.focus = 1;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
             s->home.focus = 2;
             s->home.nav = 0;
@@ -771,18 +473,6 @@ screen_home_update(struct playos_shell *s)
                 s->users_from_switch = 1;
                 shell_switch_screen(s, SCREEN_USERS);
             }
-            return;
-        }
-    } else if (s->home.focus == 1) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
-            s->home.sub = (s->home.sub + 2) % 3;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
-            s->home.sub = (s->home.sub + 1) % 3;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) ||
-                   shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            s->home.focus = 0;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            home_activate_sub(s);
             return;
         }
     } else if (s->home.focus == 2) {
@@ -820,7 +510,6 @@ screen_home_draw(struct playos_shell *s)
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     float u;
-    int gi;
 
     if (w <= 0 || h <= 0)
         return;
@@ -836,27 +525,11 @@ screen_home_draw(struct playos_shell *s)
         float safe_y = XMB_SAFE_Y * u;
         float header_h = 38.0f * u;
         float header_bottom = safe_y + header_h;
-        float footer_top = h - safe_y;
-        (void)footer_top;
-        float meta_scale = xmb_font_scale(15.0f, u);
-        float title_scale = xmb_font_scale(42.0f, u);
-        float meta_px = (float)render_font_size(meta_scale);
-        float title_px = (float)render_font_size(title_scale);
-        float gap_xs = 4.0f * u;
-        float gap_main = 32.0f * u;
-        float gap_section = 24.0f * u;
         float tile_h = HOME_TILE_SEL * u;
-        float sub_h = 66.0f * u;
-        float hero_h = meta_px + gap_xs + title_px;
         float tile_top = header_bottom + 44.0f * u;
         float tile_cy = tile_top + tile_h * 0.5f;
-        float hero_top = tile_top + tile_h + gap_main;
-        float sub_top = hero_top + hero_h + gap_section;
         float gap_tiles = HOME_TILE_GAP * u;
         float x_cursor = safe_x - s->home.scroll;
-        char meta[256];
-        const char *title_text;
-        int kind = home_item_kind(&s->home, s->home.tile);
 
         /* Cover-tile row: Store | games | Library. */
         for (int i = 0; i < home_item_count(s); i++) {
@@ -872,7 +545,6 @@ screen_home_draw(struct playos_shell *s)
             x_cursor += base_w + gap_tiles;
         }
 
-        gi = home_selected_game(s);
         if (s->library.filter[0] && s->home.count == 0) {
             const char *msg = "No games match your search";
             float scale = xmb_font_scale(28.0f, u);
@@ -884,39 +556,6 @@ screen_home_draw(struct playos_shell *s)
                                   tile_cy - px * 0.5f, scale,
                                   XMB_ON_SURF_R, XMB_ON_SURF_G,
                                   XMB_ON_SURF_B, 0.90f);
-        } else {
-            float dot_r = 4.0f * u;
-            float dot_cx = safe_x + dot_r;
-            float dot_cy = hero_top + meta_px * 0.5f;
-            float meta_x = safe_x + 16.0f * u;
-
-            title_text = kind == 0 ? "PlayOS Store"
-                       : kind == 2 ? "Game Library"
-                       : (gi >= 0 ? s->game_names[gi] : "Game");
-            home_build_meta(s, gi, meta, sizeof(meta));
-                xmb_draw_glow(dot_cx, dot_cy, 12.0f * u,
-                           XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
-                           XMB_GLOW_CYAN_B, 0.55f);
-            render_draw_circle(dot_cx, dot_cy, dot_r,
-                               XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
-            render_draw_text_face(RENDER_FONT_BODY_MEDIUM, meta, meta_x,
-                                  hero_top, meta_scale,
-                                  XMB_PRIMARY_R, XMB_PRIMARY_G,
-                                  XMB_PRIMARY_B, 0.98f);
-            render_draw_text_face_clipped(RENDER_FONT_DISPLAY,
-                                          title_text,
-                                          safe_x, hero_top + meta_px
-                                                   + gap_xs,
-                                          title_scale,
-                                          w - 2.0f * safe_x,
-                                          XMB_ON_SURF_R, XMB_ON_SURF_G,
-                                          XMB_ON_SURF_B, 1.0f);
-            {
-                float total_w = HOME_SUBCARD_MAXW * u;
-                if (total_w > w - 2.0f * safe_x)
-                    total_w = w - 2.0f * safe_x;
-                home_draw_subcards(s, u, safe_x, sub_top, total_w, sub_h);
-            }
         }
     }
 
