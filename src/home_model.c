@@ -30,8 +30,8 @@ home_model_recent(const struct home_recent_input *in, int *out, int max)
 
     if (mode) {
         int out_n = in->order_count < max ? in->order_count : max;
-        if (out_n > 64)
-            out_n = 64;
+        if (out_n > HOME_RECENT_LIMIT)
+            out_n = HOME_RECENT_LIMIT;
         for (int i = 0; i < out_n; i++)
             out[i] = in->order[i];
         return out_n;
@@ -39,7 +39,7 @@ home_model_recent(const struct home_recent_input *in, int *out, int max)
 
     {
         int out_n = 0;
-        int limit = max < 5 ? max : 5;
+        int limit = max < HOME_RECENT_LIMIT ? max : HOME_RECENT_LIMIT;
         int count = in->order_count < 64 ? in->order_count : 64;
 
         if (limit > count)

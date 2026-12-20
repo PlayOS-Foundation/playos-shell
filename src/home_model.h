@@ -7,6 +7,9 @@
 #ifndef PLAYOS_HOME_MODEL_H
 #define PLAYOS_HOME_MODEL_H
 
+/* Maximum number of recent games on the Home row (Store + games + Library). */
+#define HOME_RECENT_LIMIT 10
+
 struct home_recent_input {
     const int *order;
     int order_count;
