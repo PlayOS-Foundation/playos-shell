@@ -517,18 +517,18 @@ screen_home_update(struct playos_shell *s)
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
             if (s->home.nav == 0) {
                 s->home.focus = 0;
-            } else if (s->home.nav == 1) {
-                shell_switch_screen(s, SCREEN_MEDIA);
-                return;
-            } else if (s->home.nav == 2) {
-                shell_switch_screen(s, SCREEN_NETWORK);
-                return;
-            } else if (s->home.nav == 3) {
-                shell_switch_screen(s, SCREEN_PROFILE);
-                return;
             } else {
-                s->settings_pending_tab = -1;
-                shell_switch_screen(s, SCREEN_SETTINGS);
+                s->home.focus = 0;
+                if (s->home.nav == 1) {
+                    shell_switch_screen(s, SCREEN_MEDIA);
+                } else if (s->home.nav == 2) {
+                    shell_switch_screen(s, SCREEN_NETWORK);
+                } else if (s->home.nav == 3) {
+                    shell_switch_screen(s, SCREEN_PROFILE);
+                } else {
+                    s->settings_pending_tab = -1;
+                    shell_switch_screen(s, SCREEN_SETTINGS);
+                }
                 return;
             }
         }

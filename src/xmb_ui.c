@@ -339,7 +339,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         else if (s->current_screen == SCREEN_PROFILE ||
                  s->current_screen == SCREEN_SETTINGS)
             active = 0;
-        if (selected_nav >= 0 && selected_nav < 3)
+        if (selected_nav >= 0 && selected_nav <= 4)
             active = (selected_nav == i);
 
         if (selected)
@@ -364,7 +364,8 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
     /* Settings circle button. */
     {
         int selected = (selected_nav == 4);
-        int active = (s->current_screen == SCREEN_SETTINGS);
+        int active = (selected_nav < 0 &&
+                      s->current_screen == SCREEN_SETTINGS);
         float isz = 24.0f * u;
         float ix = settings_x + (settings_sz - isz) * 0.5f;
         float iy = settings_y + (settings_sz - isz) * 0.5f;
@@ -420,8 +421,9 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         float ux, uy = safe_y;
         float isz = 20.0f * u;
 
-        int prof_active = (s->current_screen == SCREEN_PROFILE) ||
-                          (selected_nav == 3);
+        int prof_active = (selected_nav == 3) ||
+                          (selected_nav < 0 &&
+                           s->current_screen == SCREEN_PROFILE);
         user_x = settings_x - 16.0f * u - uw;
         ux = user_x;
         s->topbar_user_x = user_x;

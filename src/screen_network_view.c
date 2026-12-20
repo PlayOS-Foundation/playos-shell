@@ -137,6 +137,10 @@ screen_network_view_update(struct playos_shell *s)
     }
 
     if (n->view_tab != NET_TAB_WIFI) {
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+            shell_topbar_focus_enter(s);
+            return;
+        }
         if (n->view_tab == NET_TAB_OVERVIEW) {
             if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
                 n->view_card = (n->view_card + NET_CARD_COUNT - 1)
@@ -190,9 +194,13 @@ screen_network_view_update(struct playos_shell *s)
         n->view_cursor = rows > 0 ? rows - 1 : 0;
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-        if (n->view_cursor > 0)
+        if (n->view_cursor > 0) {
             n->view_cursor--;
-        shell_ui_tone_play(s, SHELL_TONE_MOVE);
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        } else {
+            shell_topbar_focus_enter(s);
+            return;
+        }
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
         if (n->view_cursor + 1 < rows)
             n->view_cursor++;
@@ -1107,7 +1115,7 @@ screen_network_view_draw(struct playos_shell *s)
 
     render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
     xmb_draw_home_backdrop(s, u);
-    xmb_draw_topbar(s, u, -1);
+    xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
     network_draw_header(s, u, safe_x, safe_y);
 
     if (tab == NET_TAB_OVERVIEW) {

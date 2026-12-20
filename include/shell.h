@@ -123,6 +123,8 @@ struct playos_shell {
     double touch_down_at;
     float topbar_user_x, topbar_user_y, topbar_user_w, topbar_user_h;
     bool topbar_user_valid;
+    bool topbar_focus;          /* top bar owns D-pad input (non-Home screens) */
+    int  topbar_nav;            /* 0 Games, 1 Media, 2 Network, 3 User, 4 Settings */
     struct shell_reserved_fd reserved_fds[SHELL_MAX_RESERVED_FDS];
     int  reserved_fd_count;    /* Number of valid entries in reserved_fds[] */
     PlayOSControllerState controller;
@@ -360,6 +362,8 @@ void shell_ui_sounds_set_enabled(struct playos_shell *s, bool enabled);
  * Every screen transition goes through this, so the state machine and the
  * enter-time data loading (library scan, Wi-Fi scan, ...) stay in one place. */
 void shell_switch_screen(struct playos_shell *s, enum playos_screen screen);
+void shell_topbar_focus_enter(struct playos_shell *s);
+int  shell_topbar_selected_nav(const struct playos_shell *s);
 
 /* ── Screen functions (defined in screen_*.c) ────────────────────────── */
 

@@ -71,8 +71,11 @@ screen_system_view_update(struct playos_shell *s)
             cursor++;
         shell_ui_tone_play(s, SHELL_TONE_MOVE);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-        if (cursor >= SYS_VIEW_COLS)
-            cursor -= SYS_VIEW_COLS;
+        if (cursor < SYS_VIEW_COLS) {
+            shell_topbar_focus_enter(s);
+            return;
+        }
+        cursor -= SYS_VIEW_COLS;
         shell_ui_tone_play(s, SHELL_TONE_MOVE);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
         if (cursor + SYS_VIEW_COLS < total)
@@ -189,7 +192,7 @@ screen_system_view_draw(struct playos_shell *s)
 
     render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
     xmb_draw_home_backdrop(s, u);
-    xmb_draw_topbar(s, u, -1);
+    xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
 
     main_top = safe_y + 62.0f * u;
     render_draw_text_face(RENDER_FONT_DISPLAY, "System", safe_x,

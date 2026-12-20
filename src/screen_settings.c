@@ -481,6 +481,10 @@ screen_settings_update(struct playos_shell *s)
                 % SETTINGS_HUB_CARDS;
             shell_ui_tone_play(s, SHELL_TONE_MOVE);
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+            if (s->settings_hub_cursor < 4) {
+                shell_topbar_focus_enter(s);
+                return;
+            }
             s->settings_hub_cursor = (s->settings_hub_cursor
                 + SETTINGS_HUB_CARDS - 4) % SETTINGS_HUB_CARDS;
             shell_ui_tone_play(s, SHELL_TONE_MOVE);
@@ -540,6 +544,12 @@ screen_settings_update(struct playos_shell *s)
         return;
     }
 
+    if ((s->settings_tab == TAB_AUDIO || s->settings_tab == TAB_INPUT) &&
+        shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+        shell_topbar_focus_enter(s);
+        return;
+    }
+
     if (s->settings_hub_cursor == 4)
         settings_area_summary_power(s);
 
@@ -567,8 +577,13 @@ screen_settings_update(struct playos_shell *s)
         bool right = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT);
         bool south = shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH);
 
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) && *cursor > 0)
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+            if (*cursor == 0) {
+                shell_topbar_focus_enter(s);
+                return;
+            }
             (*cursor)--;
+        }
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 1)
             (*cursor)++;
 
@@ -586,6 +601,10 @@ screen_settings_update(struct playos_shell *s)
             settings_mark_dirty(s);
         }
     } else if (s->settings_tab == TAB_POWER) {
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+            shell_topbar_focus_enter(s);
+            return;
+        }
         if (!s->power_info_valid &&
             playos_power_get_info(&s->power_info) == 0)
             s->power_info_valid = true;
@@ -627,8 +646,13 @@ screen_settings_update(struct playos_shell *s)
         bool right = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT);
         bool south = shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH);
 
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) && *cursor > 0)
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+            if (*cursor == 0) {
+                shell_topbar_focus_enter(s);
+                return;
+            }
             (*cursor)--;
+        }
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 12)
             (*cursor)++;
 
@@ -1560,7 +1584,7 @@ screen_settings_draw(struct playos_shell *s)
         return;
     render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
     xmb_draw_home_backdrop(s, u);
-    xmb_draw_topbar(s, u, -1);
+    xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
 
     if (!s->settings_hub_open) {
         settings_draw_hub(s, u);

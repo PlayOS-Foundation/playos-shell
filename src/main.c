@@ -954,10 +954,82 @@ shell_refresh_elapsed(struct playos_shell *s)
                     + (double)(now.tv_nsec - s->start_time.tv_nsec) / 1e9;
 }
 
+static int
+topbar_section_for_screen(enum playos_screen sc)
+{
+    switch (sc) {
+    case SCREEN_MEDIA:    return 1;
+    case SCREEN_NETWORK:  return 2;
+    case SCREEN_PROFILE:  return 3;
+    case SCREEN_SETTINGS: return 4;
+    case SCREEN_SYSTEM:   return -1;
+    default:              return 0;
+    }
+}
+
+void
+shell_topbar_focus_enter(struct playos_shell *s)
+{
+    if (!s)
+        return;
+    s->topbar_focus = true;
+    s->topbar_nav = topbar_section_for_screen(s->current_screen);
+    if (s->topbar_nav < 0)
+        s->topbar_nav = 0;
+    shell_ui_tone_play(s, SHELL_TONE_MOVE);
+}
+
+int
+shell_topbar_selected_nav(const struct playos_shell *s)
+{
+    return (s && s->topbar_focus) ? s->topbar_nav : -1;
+}
+
+static void
+shell_topbar_update(struct playos_shell *s)
+{
+    if (!s || !s->topbar_focus)
+        return;
+
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
+        s->topbar_nav = (s->topbar_nav + 4) % 5;
+        shell_ui_tone_play(s, SHELL_TONE_MOVE);
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
+        s->topbar_nav = (s->topbar_nav + 1) % 5;
+        shell_ui_tone_play(s, SHELL_TONE_MOVE);
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) ||
+               shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+        s->topbar_focus = false;
+        shell_ui_tone_play(s, SHELL_TONE_BACK);
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        int nav = s->topbar_nav;
+        int section = topbar_section_for_screen(s->current_screen);
+
+        shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+        s->topbar_focus = false;
+        if (nav == section)
+            return;
+        switch (nav) {
+        case 0:
+            s->home.focus = 0;
+            shell_switch_screen(s, SCREEN_HOME);
+            break;
+        case 1: shell_switch_screen(s, SCREEN_MEDIA); break;
+        case 2: shell_switch_screen(s, SCREEN_NETWORK); break;
+        case 3: shell_switch_screen(s, SCREEN_PROFILE); break;
+        case 4:
+            s->settings_pending_tab = -1;
+            shell_switch_screen(s, SCREEN_SETTINGS);
+            break;
+        }
+    }
+}
+
 void
 shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
 {
     shell_refresh_elapsed(s);
+    s->topbar_focus = false;
     s->previous_screen = s->current_screen;
     s->current_screen = screen;
     s->screen_change_until = s->elapsed_time +
@@ -1696,6 +1768,8 @@ main(int argc, char *argv[])
         if (!s->is_suspended) {
             if (s->splash.active) {
                 screen_splash_update(s);
+            } else if (s->topbar_focus) {
+                shell_topbar_update(s);
             } else switch (s->current_screen) {
             case SCREEN_HOME:        screen_home_update(s);        break;
             case SCREEN_LIBRARY:     screen_library_view_update(s); break;

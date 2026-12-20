@@ -495,8 +495,11 @@ screen_library_view_update(struct playos_shell *s)
         shell_toast_push(s, "Sort coming soon", 2.5);
         return;
     }
-    if (n <= 0)
+    if (n <= 0) {
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP))
+            shell_topbar_focus_enter(s);
         return;
+    }
     if (cursor < 0)
         cursor = 0;
     if (cursor >= n)
@@ -506,6 +509,10 @@ screen_library_view_update(struct playos_shell *s)
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
         cursor = library_model_move(cursor, LIBRARY_MOVE_RIGHT, n, 3);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+        if (cursor < 3) {
+            shell_topbar_focus_enter(s);
+            return;
+        }
         cursor = library_model_move(cursor, LIBRARY_MOVE_UP, n, 3);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
         cursor = library_model_move(cursor, LIBRARY_MOVE_DOWN, n, 3);
@@ -536,6 +543,6 @@ screen_library_view_draw(struct playos_shell *s)
     u = h / 720.0f;
     render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
     xmb_draw_home_backdrop(s, u);
-    xmb_draw_topbar(s, u, -1);
+    xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
     library_draw_content(s, u, provider);
 }
