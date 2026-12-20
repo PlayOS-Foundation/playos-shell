@@ -572,6 +572,28 @@ screen_home_draw(struct playos_shell *s)
             x_cursor += base_w + gap_tiles;
         }
 
+        {
+            int gi = home_selected_game(s);
+            int kind = home_item_kind(&s->home, s->home.tile);
+            const char *title = kind == 0 ? "PlayOS Store"
+                              : kind == 2 ? "Game Library"
+                              : (gi >= 0 ? s->game_names[gi] : "Game");
+            float scale = xmb_font_scale(30.0f, u);
+            float px = (float)render_font_size(scale);
+            float tw = render_text_width_face(RENDER_FONT_DISPLAY, title,
+                                              scale);
+            float gap_cy = tile_top
+                         + (HOME_TILE_UNSEL + HOME_TILE_SEL) * 0.5f * u;
+            float tx = w - safe_x - tw;
+
+            if (tx < safe_x)
+                tx = safe_x;
+            render_draw_text_face_clipped(RENDER_FONT_DISPLAY, title,
+                                          tx, gap_cy - px * 0.5f, scale,
+                                          w - 2.0f * safe_x,
+                                          XMB_ON_SURF_R, XMB_ON_SURF_G,
+                                          XMB_ON_SURF_B, 0.95f);
+        }
         if (s->library.filter[0] && s->home.count == 0) {
             const char *msg = "No games match your search";
             float scale = xmb_font_scale(28.0f, u);
