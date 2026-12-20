@@ -289,13 +289,13 @@ xmb_draw_selection_backfill(float x, float y, float w, float h, float radius,
      * capsule fill. Each nested rounded layer adds a little opacity; pixels
      * near the edges are covered by fewer layers, so the glow falls off
      * smoothly all the way to transparent. */
-    const int layers = 18;
-    float a = 0.016f * (0.82f + 0.28f * pulse);
+    const int layers = 12;
+    float a = 0.019f * (0.82f + 0.28f * pulse);
 
-    xmb_draw_glow_ellipse(cx, cy, w * 0.62f, h * 1.40f,
-                          r, g, b, 0.16f + 0.04f * pulse);
+    xmb_draw_glow_ellipse(cx, cy, w * 0.54f, h * 1.05f,
+                          r, g, b, 0.12f + 0.03f * pulse);
     for (int k = layers; k >= 1; k--) {
-        float grow = (float)k * 1.05f * u;
+        float grow = (float)k * 0.55f * u;
 
         render_draw_rect_rounded(x - grow, y - grow,
                                  w + 2.0f * grow, h + 2.0f * grow,
