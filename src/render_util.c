@@ -11,6 +11,7 @@
 
 #include "shell.h"
 #include "ui_metrics.h"
+#include "shell_fonts.h"
 #include "raylib.h"
 #include "rlgl.h"
 #include "playos/playos_logging.h"
@@ -755,66 +756,146 @@ load_first_font(const char *const *paths, size_t count)
     return (Font){ 0 };
 }
 
-void
-render_font_init(void)
-{
-    /* S60: prefer the OFL Inter UI font (modern sans, matching the concept
-     * direction). Installed path first, then repo-relative for host runs;
-     * legacy Silkscreen remains the fallback so text never disappears. */
-    static const char *regular[] = {
-        "/usr/share/playos-shell/assets/fonts/Inter-Regular.ttf",
-        "assets/fonts/Inter-Regular.ttf",
-        "Inter-Regular.ttf",
-        "/usr/share/playos-shell/assets/Silkscreen-Regular.ttf",
-        "assets/Silkscreen-Regular.ttf",
-        "Silkscreen-Regular.ttf",
-    };
-    static const char *bold[] = {
-        "/usr/share/playos-shell/assets/fonts/Inter-SemiBold.ttf",
-        "assets/fonts/Inter-SemiBold.ttf",
-        "Inter-SemiBold.ttf",
-        "/usr/share/playos-shell/assets/Silkscreen-Bold.ttf",
-        "assets/Silkscreen-Bold.ttf",
-        "Silkscreen-Bold.ttf",
-    };
-    static const char *login_body[] = {
-        "/usr/share/playos-shell/assets/fonts/Ubuntu-Regular.ttf",
-        "assets/fonts/Ubuntu-Regular.ttf",
-    };
-    static const char *login_body_medium[] = {
-        "/usr/share/playos-shell/assets/fonts/Ubuntu-Medium.ttf",
-        "assets/fonts/Ubuntu-Medium.ttf",
-    };
-    static const char *login_display[] = {
-        "/usr/share/playos-shell/assets/fonts/SpaceGrotesk-Bold.ttf",
-        "assets/fonts/SpaceGrotesk-Bold.ttf",
-    };
-    static const char *login_display_semibold[] = {
-        "/usr/share/playos-shell/assets/fonts/SpaceGrotesk-SemiBold.ttf",
-        "assets/fonts/SpaceGrotesk-SemiBold.ttf",
-    };
-    static const char *login_mono[] = {
-        "/usr/share/playos-shell/assets/fonts/SpaceMono-Regular.ttf",
-        "assets/fonts/SpaceMono-Regular.ttf",
-    };
+#define FONT_PATHS(name) \
+    { "/usr/share/playos-shell/assets/fonts/" name ".ttf", \
+      "assets/fonts/" name ".ttf", name ".ttf" }
 
-    s_ui_font = load_first_font(regular, sizeof(regular) / sizeof(regular[0]));
+static const char *const k_inter_reg[] = FONT_PATHS("Inter-Regular");
+static const char *const k_inter_semi[] = FONT_PATHS("Inter-SemiBold");
+static const char *const k_ubuntu_reg[] = FONT_PATHS("Ubuntu-Regular");
+static const char *const k_ubuntu_med[] = FONT_PATHS("Ubuntu-Medium");
+static const char *const k_grotesk_bold[] = FONT_PATHS("SpaceGrotesk-Bold");
+static const char *const k_grotesk_semi[] = FONT_PATHS("SpaceGrotesk-SemiBold");
+static const char *const k_space_mono[] = FONT_PATHS("SpaceMono-Regular");
+static const char *const k_plex_reg[] = FONT_PATHS("IBMPlexSans-Regular");
+static const char *const k_plex_med[] = FONT_PATHS("IBMPlexSans-Medium");
+static const char *const k_plex_semi[] = FONT_PATHS("IBMPlexSans-SemiBold");
+static const char *const k_plex_mono[] = FONT_PATHS("IBMPlexMono-Regular");
+static const char *const k_fallback_reg[] = {
+    "/usr/share/playos-shell/assets/Silkscreen-Regular.ttf",
+    "assets/Silkscreen-Regular.ttf", "Silkscreen-Regular.ttf"
+};
+static const char *const k_fallback_bold[] = {
+    "/usr/share/playos-shell/assets/Silkscreen-Bold.ttf",
+    "assets/Silkscreen-Bold.ttf", "Silkscreen-Bold.ttf"
+};
+
+static char s_font_family_loaded[16];
+static int  s_fonts_ready;
+
+#define N_OF(a) (sizeof(a) / sizeof((a)[0]))
+
+static Font
+load_family_face(const char *const *paths, size_t n,
+                 const char *const *fallback, size_t fn)
+{
+    Font f = load_first_font(paths, n);
+    if (f.texture.id == 0)
+        f = load_first_font(fallback, fn);
+    return f;
+}
+
+static void
+render_font_unload_all(void)
+{
+    Font *faces[] = {
+        &s_ui_font, &s_ui_font_bold, &s_login_body,
+        &s_login_body_medium, &s_login_display,
+        &s_login_display_semibold, &s_login_mono
+    };
+    for (size_t i = 0; i < N_OF(faces); i++) {
+        if (faces[i]->texture.id != 0)
+            UnloadFont(*faces[i]);
+        memset(faces[i], 0, sizeof(*faces[i]));
+    }
+}
+
+static void
+render_font_load_family(const char *id)
+{
+    const char *const *ui_reg = k_inter_reg;
+    const char *const *ui_bold = k_inter_semi;
+    const char *const *body = k_ubuntu_reg;
+    const char *const *body_med = k_ubuntu_med;
+    const char *const *disp = k_grotesk_bold;
+    const char *const *disp_semi = k_grotesk_semi;
+    const char *const *mono = k_space_mono;
+
+    if (!id || strcmp(id, "default") == 0) {
+        /* Stitch mix: Inter classic UI, Ubuntu body, Space Grotesk display. */
+    } else if (strcmp(id, "inter") == 0) {
+        ui_reg = k_inter_reg;
+        ui_bold = k_inter_semi;
+        body = k_inter_reg;
+        body_med = k_inter_semi;
+        disp = k_inter_semi;
+        disp_semi = k_inter_semi;
+        mono = k_space_mono;
+    } else if (strcmp(id, "ubuntu") == 0) {
+        ui_reg = k_ubuntu_reg;
+        ui_bold = k_ubuntu_med;
+        body = k_ubuntu_reg;
+        body_med = k_ubuntu_med;
+        disp = k_ubuntu_med;
+        disp_semi = k_ubuntu_med;
+        mono = k_space_mono;
+    } else if (strcmp(id, "plex") == 0) {
+        ui_reg = k_plex_reg;
+        ui_bold = k_plex_semi;
+        body = k_plex_reg;
+        body_med = k_plex_med;
+        disp = k_plex_semi;
+        disp_semi = k_plex_semi;
+        mono = k_plex_mono;
+    }
+
+    s_ui_font = load_family_face(ui_reg, N_OF(k_inter_reg),
+                                 k_fallback_reg, N_OF(k_fallback_reg));
     if (s_ui_font.texture.id == 0) {
         PLAYOS_LOG_W("shell", "UI font not found - using raylib default");
         return;
     }
-    s_ui_font_bold = load_first_font(bold, sizeof(bold) / sizeof(bold[0]));
+    s_ui_font_bold = load_family_face(ui_bold, N_OF(k_inter_semi),
+                                      k_fallback_bold, N_OF(k_fallback_bold));
+    s_login_body = load_family_face(body, N_OF(k_inter_reg),
+                                    k_fallback_reg, N_OF(k_fallback_reg));
+    s_login_body_medium = load_family_face(body_med, N_OF(k_inter_reg),
+                                           k_fallback_reg,
+                                           N_OF(k_fallback_reg));
+    s_login_display = load_family_face(disp, N_OF(k_inter_reg),
+                                       k_fallback_bold,
+                                       N_OF(k_fallback_bold));
+    s_login_display_semibold = load_family_face(disp_semi, N_OF(k_inter_reg),
+                                                k_fallback_bold,
+                                                N_OF(k_fallback_bold));
+    s_login_mono = load_family_face(mono, N_OF(k_space_mono),
+                                    k_fallback_reg, N_OF(k_fallback_reg));
+}
 
-    s_login_body = load_first_font(login_body,
-                                   sizeof(login_body) / sizeof(login_body[0]));
-    s_login_body_medium = load_first_font(
-        login_body_medium,
-        sizeof(login_body_medium) / sizeof(login_body_medium[0]));
-    s_login_display = load_first_font(
-        login_display, sizeof(login_display) / sizeof(login_display[0]));
-    s_login_display_semibold = load_first_font(
-        login_display_semibold,
-        sizeof(login_display_semibold) / sizeof(login_display_semibold[0]));
-    s_login_mono = load_first_font(login_mono,
-                                   sizeof(login_mono) / sizeof(login_mono[0]));
+void
+render_font_init(void)
+{
+    if (s_fonts_ready)
+        return;
+    render_font_load_family(shell_font_id());
+    snprintf(s_font_family_loaded, sizeof(s_font_family_loaded), "%s",
+             shell_font_id());
+    s_fonts_ready = 1;
+}
+
+void
+render_font_sync_family(void)
+{
+    const char *want = shell_font_id();
+
+    if (!s_fonts_ready) {
+        render_font_init();
+        return;
+    }
+    if (strcmp(want, s_font_family_loaded) == 0)
+        return;
+    render_font_unload_all();
+    render_font_load_family(want);
+    snprintf(s_font_family_loaded, sizeof(s_font_family_loaded), "%s", want);
+    PLAYOS_LOG_I("shell", "font family -> %s", want);
 }

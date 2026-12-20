@@ -15,6 +15,8 @@
 #include "xmb_ui.h"
 #include "ui_metrics.h"
 #include "settings.h"
+#include "shell_fonts.h"
+#include "ui_chrome.h"
 
 #include "playos/playos_audio.h"
 #include "playos/playos_display.h"
@@ -448,6 +450,7 @@ screen_settings_enter(struct playos_shell *s)
     int pending = s->settings_pending_tab;
 
     s->settings_pending_tab = -1;
+    s->settings_font_open = 0;
     if (pending >= 0 && pending < TAB_COUNT) {
         settings_open_area(s, pending);
     } else {
@@ -504,6 +507,30 @@ screen_settings_update(struct playos_shell *s)
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             shell_switch_screen(s, SCREEN_HOME);
+        }
+        return;
+    }
+
+    if (s->settings_font_open) {
+        int count = shell_font_count();
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP))
+            s->settings_font_cursor =
+                (s->settings_font_cursor + count - 1) % count;
+        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN))
+            s->settings_font_cursor =
+                (s->settings_font_cursor + 1) % count;
+        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+            const struct shell_font_desc *fd =
+                shell_font_at(s->settings_font_cursor);
+            if (fd) {
+                shell_font_apply(fd->id);
+                settings_mark_dirty(s);
+                shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+            }
+            s->settings_font_open = 0;
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+            s->settings_font_open = 0;
+            shell_ui_tone_play(s, SHELL_TONE_BACK);
         }
         return;
     }
@@ -597,7 +624,7 @@ screen_settings_update(struct playos_shell *s)
 
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) && *cursor > 0)
             (*cursor)--;
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 11)
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 12)
             (*cursor)++;
 
         if (*cursor == 0 && (left || right || south)) {
@@ -647,6 +674,21 @@ screen_settings_update(struct playos_shell *s)
             ui_metrics_set_text_scale((float)s->text_scale / 100.0f);
             shell_ui_tone_play(s, SHELL_TONE_MOVE);
             settings_mark_dirty(s);
+        } else if (*cursor == 12 && (left || right || south)) {
+            if (south) {
+                s->settings_font_open = 1;
+                s->settings_font_cursor = shell_font_index();
+                shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+            } else {
+                int count = shell_font_count();
+                int idx = shell_font_index();
+                idx = (idx + (left ? count - 1 : 1)) % count;
+                if (shell_font_at(idx)) {
+                    shell_font_apply(shell_font_at(idx)->id);
+                    settings_mark_dirty(s);
+                    shell_ui_tone_play(s, SHELL_TONE_MOVE);
+                }
+            }
         }
 
     }
@@ -1270,10 +1312,48 @@ draw_check_row(struct playos_shell *s, const char *label, bool on, float y,
 }
 
 static void
+draw_dropdown_row(struct playos_shell *s, const char *label,
+                  const char *value, float y, int selected, int open)
+{
+    struct settings_layout l;
+    float sw, ar, ag, ab, chev_x, chev_y;
+
+    l.u = (float)s->output_height / 720.0f;
+    settings_layout_get(s, &l);
+    sw = render_text_width_face(RENDER_FONT_BODY, value, l.body);
+    shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &ar, &ag, &ab);
+    if (selected)
+        xmb_draw_text_glow_face(RENDER_FONT_BODY, label, l.x, y, l.body,
+                                XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                                XMB_GLOW_CYAN_B, 0.24f);
+    render_draw_text_face(RENDER_FONT_BODY, label, l.x, y, l.body,
+                          selected ? XMB_FOCUS_R : XMB_ON_SURF_R,
+                          selected ? XMB_FOCUS_G : XMB_ON_SURF_G,
+                          selected ? XMB_FOCUS_B : XMB_ON_SURF_B, 1.0f);
+    chev_x = (float)s->output_width - l.x - 12.0f * l.u;
+    chev_y = y + l.body_px * 0.50f;
+    render_draw_text_face(RENDER_FONT_BODY, value,
+                          chev_x - 16.0f * l.u - sw, y, l.body,
+                          open || selected ? ar : XMB_ON_SURF_VAR_R,
+                          open || selected ? ag : XMB_ON_SURF_VAR_G,
+                          open || selected ? ab : XMB_ON_SURF_VAR_B, 1.0f);
+    render_draw_line(chev_x - 9.0f * l.u, chev_y - 2.0f * l.u,
+                     chev_x - 5.0f * l.u, chev_y + 2.5f * l.u,
+                     1.8f * l.u, open || selected ? ar : XMB_ON_SURF_VAR_R,
+                     open || selected ? ag : XMB_ON_SURF_VAR_G,
+                     open || selected ? ab : XMB_ON_SURF_VAR_B, 0.95f);
+    render_draw_line(chev_x - 5.0f * l.u, chev_y + 2.5f * l.u,
+                     chev_x - 1.0f * l.u, chev_y - 2.0f * l.u,
+                     1.8f * l.u, open || selected ? ar : XMB_ON_SURF_VAR_R,
+                     open || selected ? ag : XMB_ON_SURF_VAR_G,
+                     open || selected ? ab : XMB_ON_SURF_VAR_B, 0.95f);
+}
+
+static void
 draw_appearance_tab(struct playos_shell *s)
 {
     struct settings_layout l;
-    float cw, ch, gap, accent_y, toggle_y;
+    float cw, ch, gap, accent_y, toggle_y, step;
     int cursor = s->settings_appearance_cursor;
     int palette_count = shell_palette_count();
     int accent_count = shell_accent_count();
@@ -1283,8 +1363,8 @@ draw_appearance_tab(struct playos_shell *s)
     cw = l.w * 0.17f;
     ch = 84.0f * l.u;
     gap = l.w * 0.025f;
-    accent_y = l.y + 28.0f * l.u + ch + 26.0f * l.u;
-    toggle_y = accent_y + 84.0f * l.u;
+    accent_y = l.y + 28.0f * l.u + ch + 20.0f * l.u;
+    toggle_y = accent_y + 74.0f * l.u;
 
     if (cursor == 0) {
         float ar, ag, ab;
@@ -1354,7 +1434,7 @@ draw_appearance_tab(struct playos_shell *s)
 
     {
         bool bar_on = s->status_bar_mode != SHELL_STATUS_BAR_OFF;
-        float step = l.body_px * 1.30f;
+        step = l.body_px * 1.08f;
 
         draw_toggle_row(s, "Status bar", bar_on ? "On" : "Off",
                         bar_on, toggle_y, cursor == 2);
@@ -1384,6 +1464,65 @@ draw_appearance_tab(struct playos_shell *s)
 
             draw_toggle_row(s, "Text size", ts_label, true,
                             toggle_y + step * 9.0f, cursor == 11);
+        }
+        {
+            const struct shell_font_desc *fd =
+                shell_font_at(shell_font_index());
+            draw_dropdown_row(s, "Font", fd ? fd->label : "PlayOS Default",
+                              toggle_y + step * 10.0f, cursor == 12,
+                              s->settings_font_open);
+        }
+    }
+
+    /* Font dropdown overlay (opens upward from the Font row). */
+    if (s->settings_font_open) {
+        int count = shell_font_count();
+        float item_h = 40.0f * l.u;
+        float pw = 240.0f * l.u;
+        float px = l.x + l.w - pw;
+        float py = toggle_y + step * 10.0f - item_h * (float)count
+                   - 4.0f * l.u;
+        if (py < l.panel_y + 8.0f * l.u)
+            py = l.panel_y + 8.0f * l.u;
+        ui_glass_panel(px, py, pw, item_h * (float)count, 12.0f * l.u,
+                       true, 1.0f);
+        for (int i = 0; i < count; i++) {
+            const struct shell_font_desc *fd = shell_font_at(i);
+            float iy = py + (float)i * item_h;
+            int hi = (i == s->settings_font_cursor);
+            int cur = (strcmp(fd->id, shell_font_id()) == 0);
+            float scale = l.body;
+            float ipx = (float)render_font_size(scale);
+            if (hi)
+                render_draw_rect_rounded(px + 6.0f * l.u,
+                                         iy + 4.0f * l.u,
+                                         pw - 12.0f * l.u,
+                                         item_h - 8.0f * l.u,
+                                         8.0f * l.u,
+                                         XMB_SURF_HIGH_R, XMB_SURF_HIGH_G,
+                                         XMB_SURF_HIGH_B, 0.60f);
+            if (hi)
+                render_draw_rect_rounded_lines(px + 6.0f * l.u,
+                                               iy + 4.0f * l.u,
+                                               pw - 12.0f * l.u,
+                                               item_h - 8.0f * l.u,
+                                               8.0f * l.u, 1.5f * l.u,
+                                               XMB_FOCUS_R, XMB_FOCUS_G,
+                                               XMB_FOCUS_B, 0.70f);
+            render_draw_text_face(RENDER_FONT_BODY, fd->label,
+                                  px + 18.0f * l.u,
+                                  iy + (item_h - ipx) * 0.5f, scale,
+                                  hi ? XMB_FOCUS_R : XMB_ON_SURF_R,
+                                  hi ? XMB_FOCUS_G : XMB_ON_SURF_G,
+                                  hi ? XMB_FOCUS_B : XMB_ON_SURF_B,
+                                  hi ? 1.0f : 0.92f);
+            if (cur) {
+                float cx = px + pw - 24.0f * l.u;
+                float cy = iy + item_h * 0.5f;
+                render_draw_circle(cx, cy, 3.0f * l.u,
+                                   XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                   XMB_PRIMARY_B, 1.0f);
+            }
         }
     }
 }

@@ -1366,6 +1366,7 @@ main(int argc, char *argv[])
         /* Input — direct evdev, buttons AND analog axes decoded in
          * shell_input_poll() on one fresh frame (no Raylib one-frame lag). */
         shell_input_poll(s);
+        render_font_sync_family();
 
         /* Touch wake + tap routing (top-right user pill opens Profile). */
         if (s->touch_event) {

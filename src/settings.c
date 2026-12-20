@@ -16,6 +16,7 @@
 
 #include "shell.h"
 #include "settings.h"
+#include "shell_fonts.h"
 #include "shell_theme.h"
 #include "json_util.h"
 #include "ui_metrics.h"
@@ -149,6 +150,7 @@ set_defaults(struct shell_settings *st)
     memset(st, 0, sizeof(*st));
     snprintf(st->theme, sizeof(st->theme), "blue");
     snprintf(st->accent, sizeof(st->accent), "auto");
+    snprintf(st->font, sizeof(st->font), "default");
     snprintf(st->status_bar, sizeof(st->status_bar), "full");
     snprintf(st->hdmi_mode, sizeof(st->hdmi_mode), "mirror");
     st->screenshot = true;
@@ -239,6 +241,10 @@ parse_profile_fields(const char *json, struct shell_settings *st)
     if (json_util_get_string(json, "accent", tmp, sizeof(tmp)) &&
         in_list(tmp, k_accents, sizeof(k_accents) / sizeof(k_accents[0])))
         snprintf(st->accent, sizeof(st->accent), "%.*s", (int)sizeof(st->accent) - 1, tmp);
+
+    if (json_util_get_string(json, "font", tmp, sizeof(tmp)) &&
+        shell_font_valid(tmp))
+        snprintf(st->font, sizeof(st->font), "%.*s", (int)sizeof(st->font) - 1, tmp);
 
     if (json_util_get_string(json, "status_bar", tmp, sizeof(tmp)) &&
         (strcmp(tmp, "full") == 0 || strcmp(tmp, "compact") == 0 ||
@@ -401,13 +407,13 @@ static int
 build_profile_json(char *buf, size_t n, const struct shell_settings *st)
 {
     int off = snprintf(buf, n,
-        "{\"v\":%d,\"theme\":\"%s\",\"accent\":\"%s\","
+        "{\"v\":%d,\"theme\":\"%s\",\"accent\":\"%s\",\"font\":\"%s\","
         "\"status_bar\":\"%s\",\"screenshot\":%s,"
         "\"reduce_motion\":%s,\"ui_sounds\":%s,\"text_scale\":%d,"
         "\"status_time\":%s,\"status_wifi\":%s,"
         "\"status_battery\":%s,\"status_profile\":%s,"
         "\"status_hz\":%s,\"waves_stars\":%s,\"favorites\":[",
-        SETTINGS_VERSION, st->theme, st->accent, st->status_bar,
+        SETTINGS_VERSION, st->theme, st->accent, st->font, st->status_bar,
         st->screenshot ? "true" : "false",
         st->reduce_motion ? "true" : "false",
         st->ui_sounds ? "true" : "false", st->text_scale,
@@ -640,6 +646,7 @@ apply_to_shell(struct playos_shell *s, const struct shell_settings *st)
 {
     shell_theme_apply(st->theme);
     shell_accent_apply(st->accent);
+    shell_font_apply(shell_font_valid(st->font) ? st->font : "default");
     s->status_bar_mode = status_mode_from(st->status_bar);
     s->status_time = st->status_time;
     s->status_wifi = st->status_wifi;
@@ -766,6 +773,7 @@ capture_store(struct playos_shell *s, struct shell_settings *st)
     set_defaults(st);
     snprintf(st->theme, sizeof(st->theme), "%s", shell_theme_id());
     snprintf(st->accent, sizeof(st->accent), "%s", shell_accent_id());
+    snprintf(st->font, sizeof(st->font), "%s", shell_font_id());
     status_mode_to(s->status_bar_mode, st->status_bar, sizeof(st->status_bar));
     st->status_time = s->status_time;
     st->status_wifi = s->status_wifi;

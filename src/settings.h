@@ -20,6 +20,7 @@
 struct shell_settings {
     char theme[16];
     char accent[16];
+    char font[16];
     char status_bar[8];
     char hdmi_mode[16];
     bool screenshot;

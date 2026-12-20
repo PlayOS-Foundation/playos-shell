@@ -212,6 +212,7 @@ set(SHELL_SOURCES
     src/screen_store.c
     src/screen_profile.c
     src/screen_media.c
+    src/shell_fonts.c
     src/render_util.c
     src/sdf_math.c
     src/shell_svg.c
@@ -317,7 +318,8 @@ if(BUILD_TESTS)
     src/settings.c
     src/gallery_scan.c
     src/screen_gallery.c
-        src/shell_theme.c)
+        src/shell_theme.c
+        src/shell_fonts.c)
     target_include_directories(test_theme PRIVATE
         src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src)
@@ -344,7 +346,8 @@ if(BUILD_TESTS)
         src/ui_metrics.c
     src/gallery_scan.c
     src/screen_gallery.c
-        src/shell_theme.c)
+        src/shell_theme.c
+        src/shell_fonts.c)
     target_include_directories(test_settings PRIVATE
         src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src)

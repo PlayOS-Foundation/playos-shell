@@ -247,7 +247,9 @@ struct playos_shell {
     char   recovery_log_path[256];  /* currently open log file */
     float  settings_tab_scroll;     /* horizontal tab-bar scroll offset (px) */
     float  settings_content_scroll; /* vertical content scroll offset (px) */
-    int    settings_appearance_cursor; /* 0 = theme, 1 = status bar */
+    int    settings_appearance_cursor; /* 0 = palette, 1 = accent, ... 12 = font */
+    int    settings_font_open;         /* Appearance font dropdown open */
+    int    settings_font_cursor;       /* highlighted font in dropdown */
     int    settings_display_cursor;    /* 0 = brightness, 1 = HDMI output (S40) */
     int    settings_hub_cursor;        /* Settings hub card 0..7 */
     int    settings_hub_open;          /* 1 = inside a settings area */
@@ -646,5 +648,6 @@ void render_draw_text_face_clipped(int face, const char *text, float x,
                                    float r, float g, float b, float a);
 float render_text_width_face(int face, const char *text, float scale);
 void render_font_init(void);
+void render_font_sync_family(void);
 
 #endif /* PLAYOS_SHELL_H */

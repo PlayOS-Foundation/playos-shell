@@ -7,6 +7,7 @@
 #include "settings.h"
 #include "shell.h"
 #include "shell_theme.h"
+#include "shell_fonts.h"
 #include "ui_metrics.h"
 
 #include <stdio.h>
@@ -99,6 +100,7 @@ main(void)
               ((float)s.text_scale / 100.0f) + 0.001f,
           "text scale applied to resolver");
     CHECK(strcmp(shell_theme_id(), "blue") == 0, "default theme blue");
+    CHECK(strcmp(shell_font_id(), "default") == 0, "default font family");
     CHECK(strcmp(s.hdmi_mode, "mirror") == 0, "default hdmi mirror");
     char policy[32];
     read_file(dir, "hdmi-mode", policy, sizeof(policy));
@@ -157,6 +159,7 @@ main(void)
     s.display_brightness_valid = true;
     s.audio_volume_percent = 45;
     s.text_scale = 120;
+    CHECK(shell_font_apply("plex") == 0, "apply plex font");
     s.status_wifi = false;
     s.status_hz = false;
     s.waves_stars = false;
@@ -183,6 +186,8 @@ main(void)
               "brightness/volume are not per-profile keys");
         CHECK(strstr(profj, "\"text_scale\":120") != NULL,
               "text scale persisted per profile");
+        CHECK(strstr(profj, "\"font\":\"plex\"") != NULL,
+              "font family persisted per profile");
         CHECK(strstr(profj, "\"status_wifi\":false") != NULL &&
               strstr(profj, "\"status_hz\":false") != NULL &&
               strstr(profj, "\"waves_stars\":false") != NULL,
@@ -192,6 +197,8 @@ main(void)
         CHECK(s.audio_volume_percent == 45,
               "volume restored on settings load");
         CHECK(s.text_scale == 120, "text scale restored on load");
+        CHECK(strcmp(shell_font_id(), "plex") == 0,
+              "font family restored on load");
         CHECK(!s.status_wifi && !s.status_hz && s.status_time &&
               s.status_battery && s.status_profile,
               "status item flags restored on load");
@@ -339,6 +346,15 @@ main(void)
         memset(&s, 0, sizeof(s));
         settings_load(&s);
         CHECK(s.text_scale == 100, "text scale clamps low to 100");
+        cf = fopen(ppath, "w");
+        if (cf) {
+            fputs("{\"v\":1,\"font\":\"bogus\"}", cf);
+            fclose(cf);
+        }
+        memset(&s, 0, sizeof(s));
+        settings_load(&s);
+        CHECK(strcmp(shell_font_id(), "default") == 0,
+              "invalid font falls back to default");
     }
 
     if (failures == 0)
