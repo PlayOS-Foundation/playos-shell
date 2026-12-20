@@ -35,9 +35,9 @@
 #define HOME_TILE_UNSEL   180.0f
 #define HOME_TILE_SEL     225.0f
 #define HOME_TILE_GAP     16.0f
-#define HOME_TITLE_TILE_EPS    0.05f   /* "nearly settled" tile progress */
-#define HOME_TITLE_SCROLL_EPS  20.0f   /* px of remaining scroll */
-#define HOME_TITLE_FADE_SECONDS 0.07f
+#define HOME_TITLE_TILE_EPS    0.12f   /* "nearly settled" tile progress */
+#define HOME_TITLE_SCROLL_EPS  48.0f   /* px of remaining scroll */
+#define HOME_TITLE_FADE_SECONDS 0.045f
 
 static float
 home_clampf(float v, float lo, float hi)
