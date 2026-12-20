@@ -35,6 +35,9 @@
 #define HOME_TILE_UNSEL   180.0f
 #define HOME_TILE_SEL     225.0f
 #define HOME_TILE_GAP     16.0f
+#define HOME_TITLE_TILE_EPS    0.05f   /* "nearly settled" tile progress */
+#define HOME_TITLE_SCROLL_EPS  20.0f   /* px of remaining scroll */
+#define HOME_TITLE_FADE_SECONDS 0.07f
 
 static float
 home_clampf(float v, float lo, float hi)
@@ -385,6 +388,20 @@ home_tiles_settled(const struct playos_shell *s)
     return true;
 }
 
+static bool
+home_title_ready(const struct playos_shell *s)
+{
+    if (!s)
+        return true;
+    if (s->reduce_motion)
+        return true;
+    if (fabsf(s->home.tile_pos - (float)s->home.tile) > HOME_TITLE_TILE_EPS)
+        return false;
+    if (fabsf(s->home.scroll - s->home.scroll_target) > HOME_TITLE_SCROLL_EPS)
+        return false;
+    return true;
+}
+
 bool
 screen_home_busy(const struct playos_shell *s)
 {
@@ -516,12 +533,12 @@ screen_home_update(struct playos_shell *s)
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_SELECT)) {
         library_search_start(s);
     }
-    if (!home_tiles_settled(s))
+    if (!home_title_ready(s))
         s->home.title_alpha = 0.0f;
     else if (s->reduce_motion)
         s->home.title_alpha = 1.0f;
     else if (s->home.title_alpha < 1.0f) {
-        s->home.title_alpha += dt / 0.18f;
+        s->home.title_alpha += dt / HOME_TITLE_FADE_SECONDS;
         if (s->home.title_alpha > 1.0f)
             s->home.title_alpha = 1.0f;
     }
