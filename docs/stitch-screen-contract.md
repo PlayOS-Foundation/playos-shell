@@ -16,7 +16,7 @@ Stitch screen implementation; the memory-map recipe
 | Game Detail | `SCREEN_GAME_DETAIL` / `detail` (`game_detail`) | `screen_game_detail.c` | `game_detail` | n/a | implemented, no dedicated Stitch design |
 | Media | `SCREEN_GALLERY` / `gallery` (alias `media`) | `screen_gallery.c` | `gallery` | `shell_gallery_state_reset` | partial: screenshot gallery/albums, not full Media |
 | Store | `SCREEN_STORE` / `store` | `screen_store.c` | `store` | n/a | placeholder implemented (no backend) |
-| Network | `SCREEN_NETWORK` / `network` | `screen_network_view.c` | `network` | `shell_network_state_reset` | implemented (tabbed Overview / Wi-Fi / Downloads / Cloud & Remote; Wi-Fi live) |
+| Network | `SCREEN_NETWORK` / `network` | `screen_network_view.c` | `network` | `shell_network_state_reset` | implemented (card-driven: selecting the Wi-Fi & Ethernet, Downloads or Cloud Saves card opens that detail view; B returns to the cards; Wi-Fi live) |
 | Settings | `SCREEN_SETTINGS` / `settings`, tab aliases `display`/`audio`/`power`/`input`/`appearance` | `screen_settings.c` | `settings` | n/a | implemented (Stitch hub + 5 detail areas, S78) |
 | System & Power | `SCREEN_SYSTEM` / `system` | `screen_system_view.c` + `screen_system.c` | `system` | `shell_system_view_state_reset` | implemented, no dedicated Stitch design |
 | About | `SCREEN_ABOUT` / `about` | `screen_about.c` | `about` | `shell_about_state_reset` | implemented, no dedicated Stitch design |

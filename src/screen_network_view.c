@@ -41,10 +41,6 @@
 #define NET_SPOT_Y_OFF       112.0f
 #define NET_SPOT_H_OVERVIEW  230.0f
 
-static const char *const k_net_tabs[NET_TAB_COUNT] = {
-    "Overview", "Wi-Fi", "Downloads", "Cloud & Remote"
-};
-
 static int
 network_row_count(struct playos_shell *s)
 {
@@ -130,43 +126,17 @@ screen_network_view_update(struct playos_shell *s)
     if (n->view_card < 0 || n->view_card >= NET_CARD_COUNT)
         n->view_card = 0;
 
-    if (shell_input_button_pressed(s, PLAYOS_BUTTON_L1)) {
-        n->view_tab = (n->view_tab + NET_TAB_COUNT - 1) % NET_TAB_COUNT;
-        shell_ui_tone_play(s, SHELL_TONE_MOVE);
-        return;
-    }
-    if (shell_input_button_pressed(s, PLAYOS_BUTTON_R1)) {
-        n->view_tab = (n->view_tab + 1) % NET_TAB_COUNT;
-        shell_ui_tone_play(s, SHELL_TONE_MOVE);
-        return;
-    }
-
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-        shell_switch_screen(s, SCREEN_HOME);
-        return;
-    }
-
-    if (n->view_tab_focus) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
-            n->view_tab = (n->view_tab + NET_TAB_COUNT - 1) % NET_TAB_COUNT;
-            shell_ui_tone_play(s, SHELL_TONE_MOVE);
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
-            n->view_tab = (n->view_tab + 1) % NET_TAB_COUNT;
-            shell_ui_tone_play(s, SHELL_TONE_MOVE);
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) ||
-                   shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            n->view_tab_focus = 0;
-            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        if (n->view_tab != NET_TAB_OVERVIEW) {
+            n->view_tab = NET_TAB_OVERVIEW;
+            shell_ui_tone_play(s, SHELL_TONE_BACK);
+        } else {
+            shell_switch_screen(s, SCREEN_HOME);
         }
         return;
     }
 
     if (n->view_tab != NET_TAB_WIFI) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-            n->view_tab_focus = 1;
-            shell_ui_tone_play(s, SHELL_TONE_MOVE);
-            return;
-        }
         if (n->view_tab == NET_TAB_OVERVIEW) {
             if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
                 n->view_card = (n->view_card + NET_CARD_COUNT - 1)
@@ -179,13 +149,19 @@ screen_network_view_update(struct playos_shell *s)
                 shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
                 if (n->view_card == 0) {
                     n->view_tab = NET_TAB_WIFI;
+                    n->view_cursor = 0;
+                    n->view_top = 0;
                     return;
                 }
-                shell_toast_push(s, n->view_card == 1
-                    ? "Downloads are not wired yet"
-                    : (n->view_card == 2
-                       ? "Cloud saves are not configured"
-                       : "Remote Play is not available yet"), 2.5);
+                if (n->view_card == 1) {
+                    n->view_tab = NET_TAB_DOWNLOADS;
+                    return;
+                }
+                if (n->view_card == 2) {
+                    n->view_tab = NET_TAB_CLOUD;
+                    return;
+                }
+                shell_toast_push(s, "Remote Play is not available yet", 2.5);
                 return;
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
@@ -214,13 +190,9 @@ screen_network_view_update(struct playos_shell *s)
         n->view_cursor = rows > 0 ? rows - 1 : 0;
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-        shell_ui_tone_play(s, SHELL_TONE_MOVE);
-        if (n->view_cursor > 0) {
+        if (n->view_cursor > 0)
             n->view_cursor--;
-        } else {
-            n->view_tab_focus = 1;
-            return;
-        }
+        shell_ui_tone_play(s, SHELL_TONE_MOVE);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
         if (n->view_cursor + 1 < rows)
             n->view_cursor++;
@@ -759,11 +731,8 @@ network_draw_header(struct playos_shell *s, float u, float safe_x, float safe_y)
     float title_y = safe_y + NET_HEADER_Y_OFF * u;
     float title_scale = xmb_font_scale(34.0f, u);
     float title_px = (float)render_font_size(title_scale);
-    float title_w = render_text_width_face(RENDER_FONT_DISPLAY, title,
-                                           title_scale);
     float pill_h = 25.0f * u;
     float pill_y = title_y + (title_px - pill_h) * 0.5f;
-    float x = safe_x + title_w + 28.0f * u;
     float tscale = xmb_font_scale(11.0f, u);
     float tpx = (float)render_font_size(tscale);
     char status_pill[48];
@@ -773,36 +742,6 @@ network_draw_header(struct playos_shell *s, float u, float safe_x, float safe_y)
     render_draw_text_face(RENDER_FONT_DISPLAY, title, safe_x, title_y,
                           title_scale, XMB_ON_SURF_R, XMB_ON_SURF_G,
                           XMB_ON_SURF_B, 1.0f);
-
-    for (int i = 0; i < NET_TAB_COUNT; i++) {
-        float tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM,
-                                          k_net_tabs[i], tscale);
-        float pw = tw + 22.0f * u;
-        int active = (s->network.view_tab == i);
-
-        if (active && s->network.view_tab_focus) {
-            float pulse = 0.5f + 0.5f * sinf((float)s->elapsed_time * 2.4f);
-
-            xmb_draw_selection_backfill(x, pill_y, pw, pill_h,
-                                        pill_h * 0.5f, u, pulse);
-        }
-        if (active)
-            xmb_draw_text_glow_face(RENDER_FONT_BODY_MEDIUM,
-                                    k_net_tabs[i], x + 11.0f * u,
-                                    pill_y + (pill_h - tpx) * 0.5f,
-                                    tscale, XMB_GLOW_CYAN_R,
-                                    XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B, 0.20f);
-        render_draw_text_face(RENDER_FONT_BODY_MEDIUM, k_net_tabs[i],
-                              x + 11.0f * u,
-                              pill_y + (pill_h - tpx) * 0.5f, tscale,
-                              active ? XMB_ON_SURF_R
-                                     : XMB_ON_SURF_VAR_R,
-                              active ? XMB_ON_SURF_G
-                                     : XMB_ON_SURF_VAR_G,
-                              active ? XMB_ON_SURF_B
-                                     : XMB_ON_SURF_VAR_B, 1.0f);
-        x += pw + 8.0f * u;
-    }
 
     snprintf(status_pill, sizeof(status_pill), "%s",
              network_pill_for_tab(s, s->network.view_tab));
