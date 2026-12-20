@@ -113,8 +113,9 @@ xmb_draw_glow(float cx, float cy, float radius,
 }
 
 void
-xmb_draw_backdrop(struct playos_shell *s, float u,
-                  const struct xmb_backdrop_cfg *cfg)
+xmb_draw_backdrop_at(struct playos_shell *s, float u,
+                     const struct xmb_backdrop_cfg *cfg,
+                     float glow_cx, float glow_cy)
 {
     float w, h;
 
@@ -135,13 +136,35 @@ xmb_draw_backdrop(struct playos_shell *s, float u,
         shell_effects_draw_xmb_waves(s, u, cfg);
     xmb_glow_ensure();
     for (int i = 0; i < cfg->glow_layer_count && i < 2; i++) {
-        xmb_draw_glow_ellipse(w * 0.5f, h * 0.5f,
+        xmb_draw_glow_ellipse(glow_cx, glow_cy,
                               cfg->glow_layers[i].rx * u,
                               cfg->glow_layers[i].ry * u,
                               XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
                               XMB_GLOW_CYAN_B,
                               cfg->glow_layers[i].alpha);
     }
+}
+
+void
+xmb_draw_backdrop(struct playos_shell *s, float u,
+                  const struct xmb_backdrop_cfg *cfg)
+{
+    if (!s)
+        return;
+    xmb_draw_backdrop_at(s, u, cfg, (float)s->output_width * 0.5f,
+                         (float)s->output_height * 0.5f);
+}
+
+void
+xmb_draw_home_backdrop_at(struct playos_shell *s, float u,
+                          float glow_cx, float glow_cy)
+{
+    struct xmb_backdrop_cfg cfg = k_home_backdrop_cfg;
+
+    cfg.wave_r = XMB_GLOW_CYAN_R;
+    cfg.wave_g = XMB_GLOW_CYAN_G;
+    cfg.wave_b = XMB_GLOW_CYAN_B;
+    xmb_draw_backdrop_at(s, u, &cfg, glow_cx, glow_cy);
 }
 
 void

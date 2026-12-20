@@ -504,30 +504,53 @@ screen_home_update(struct playos_shell *s)
     }
 }
 
+static void
+home_tile_geometry(const struct playos_shell *s, float u,
+                   float *tile_cy_out, float *sel_cx_out)
+{
+    float safe_y = XMB_SAFE_Y * u;
+    float header_h = 38.0f * u;
+    float header_bottom = safe_y + header_h;
+    float tile_h = HOME_TILE_SEL * u;
+    float tile_top = header_bottom + 44.0f * u;
+    float tile_cy = tile_top + tile_h * 0.5f;
+    float gap_tiles = HOME_TILE_GAP * u;
+    float x = XMB_SAFE_X * u - s->home.scroll;
+    float sel_cx = (float)s->output_width * 0.5f;
+
+    for (int i = 0; i < home_item_count(s); i++) {
+        float base_w = home_tile_base(i, s->home.tile_pos, u);
+        if (i == s->home.tile)
+            sel_cx = x + base_w * 0.5f;
+        x += base_w + gap_tiles;
+    }
+    if (tile_cy_out)
+        *tile_cy_out = tile_cy;
+    if (sel_cx_out)
+        *sel_cx_out = sel_cx;
+}
+
 void
 screen_home_draw(struct playos_shell *s)
 {
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     float u;
+    float tile_cy;
+    float glow_cx;
 
     if (w <= 0 || h <= 0)
         return;
 
     u = h / 720.0f;
+    home_tile_geometry(s, u, &tile_cy, &glow_cx);
     render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
-    xmb_draw_home_backdrop(s, u);
+    xmb_draw_home_backdrop_at(s, u, glow_cx, tile_cy);
 
     xmb_draw_topbar(s, u, (s->home.focus == 2) ? s->home.nav : -1);
 
     {
         float safe_x = XMB_SAFE_X * u;
-        float safe_y = XMB_SAFE_Y * u;
-        float header_h = 38.0f * u;
-        float header_bottom = safe_y + header_h;
-        float tile_h = HOME_TILE_SEL * u;
-        float tile_top = header_bottom + 44.0f * u;
-        float tile_cy = tile_top + tile_h * 0.5f;
         float gap_tiles = HOME_TILE_GAP * u;
         float x_cursor = safe_x - s->home.scroll;
 
