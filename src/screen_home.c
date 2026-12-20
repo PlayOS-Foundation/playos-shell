@@ -178,8 +178,8 @@ home_update_scroll(struct playos_shell *s)
         s->home.scroll_target = 0.0f;
         return;
     }
-    if (s->home.tile >= 3) {
-        /* From the 3rd recent game onward keep the selected tile centered
+    if (s->home.tile >= 1) {
+        /* From the first recent game onward keep the selected tile centered
          * while the row scrolls underneath it. */
         target = safe_x + (sel_left + sel_right) * 0.5f - w * 0.5f;
     } else {
