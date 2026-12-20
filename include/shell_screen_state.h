@@ -45,6 +45,7 @@ struct shell_home_state {
     long   play_seconds;
     long   last_epoch;
     int    meta_game;
+    float  title_alpha;
     bool   initialized;
 };
 

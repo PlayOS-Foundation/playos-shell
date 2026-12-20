@@ -354,6 +354,7 @@ screen_home_enter(struct playos_shell *s)
     s->home.tile_pos = (float)s->home.tile;
     s->home.scroll = 0.0f;
     s->home.scroll_target = 0.0f;
+    s->home.title_alpha = 0.0f;
     home_update_scroll(s);
     s->home.scroll = s->home.scroll_target;
     s->home.meta_game = -1;
@@ -370,14 +371,28 @@ screen_home_hud_owns(const struct playos_shell *s)
     return true;
 }
 
+static bool
+home_tiles_settled(const struct playos_shell *s)
+{
+    if (!s)
+        return true;
+    if (s->reduce_motion)
+        return true;
+    if (fabsf(s->home.tile_pos - (float)s->home.tile) > 0.002f)
+        return false;
+    if (fabsf(s->home.scroll - s->home.scroll_target) > 0.5f)
+        return false;
+    return true;
+}
+
 bool
 screen_home_busy(const struct playos_shell *s)
 {
     if (s && s->reduce_motion)
         return false;
-    if (fabsf(s->home.tile_pos - (float)s->home.tile) > 0.002f)
+    if (!home_tiles_settled(s))
         return true;
-    if (fabsf(s->home.scroll - s->home.scroll_target) > 0.5f)
+    if (s && s->home.title_alpha < 0.999f)
         return true;
     return false;
 }
@@ -501,6 +516,15 @@ screen_home_update(struct playos_shell *s)
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_SELECT)) {
         library_search_start(s);
     }
+    if (!home_tiles_settled(s))
+        s->home.title_alpha = 0.0f;
+    else if (s->reduce_motion)
+        s->home.title_alpha = 1.0f;
+    else if (s->home.title_alpha < 1.0f) {
+        s->home.title_alpha += dt / 0.18f;
+        if (s->home.title_alpha > 1.0f)
+            s->home.title_alpha = 1.0f;
+    }
 }
 
 static float
@@ -572,13 +596,13 @@ screen_home_draw(struct playos_shell *s)
             x_cursor += base_w + gap_tiles;
         }
 
-        {
+        if (s->home.title_alpha > 0.01f) {
             int gi = home_selected_game(s);
             int kind = home_item_kind(&s->home, s->home.tile);
             const char *title = kind == 0 ? "PlayOS Store"
                               : kind == 2 ? "Game Library"
                               : (gi >= 0 ? s->game_names[gi] : "Game");
-            float scale = xmb_font_scale(30.0f, u);
+            float scale = xmb_font_scale(27.0f, u);
             float px = (float)render_font_size(scale);
             float gap_cy = tile_top
                          + (HOME_TILE_UNSEL + HOME_TILE_SEL) * 0.5f * u;
@@ -588,7 +612,8 @@ screen_home_draw(struct playos_shell *s)
                                           tx, gap_cy - px * 0.5f, scale,
                                           w - safe_x - tx,
                                           XMB_ON_SURF_R, XMB_ON_SURF_G,
-                                          XMB_ON_SURF_B, 0.95f);
+                                          XMB_ON_SURF_B,
+                                          0.95f * s->home.title_alpha);
         }
         if (s->library.filter[0] && s->home.count == 0) {
             const char *msg = "No games match your search";
