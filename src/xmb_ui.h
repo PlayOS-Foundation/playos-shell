@@ -68,6 +68,9 @@ void xmb_draw_home_backdrop(struct playos_shell *s, float u);
 void xmb_draw_home_backdrop_at(struct playos_shell *s, float u,
                                float glow_cx, float glow_cy);
 void xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav);
+/* Glowing capsule backfill used behind focused top-bar/tab items. */
+void xmb_draw_selection_backfill(float x, float y, float w, float h,
+                                 float radius, float u, float pulse);
 void xmb_draw_text_glow_face(int face, const char *text, float x, float y,
                              float scale, float r, float g, float b,
                              float alpha);

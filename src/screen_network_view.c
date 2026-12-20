@@ -146,7 +146,27 @@ screen_network_view_update(struct playos_shell *s)
         return;
     }
 
+    if (n->view_tab_focus) {
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
+            n->view_tab = (n->view_tab + NET_TAB_COUNT - 1) % NET_TAB_COUNT;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
+            n->view_tab = (n->view_tab + 1) % NET_TAB_COUNT;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) ||
+                   shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+            n->view_tab_focus = 0;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        }
+        return;
+    }
+
     if (n->view_tab != NET_TAB_WIFI) {
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+            n->view_tab_focus = 1;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+            return;
+        }
         if (n->view_tab == NET_TAB_OVERVIEW) {
             if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
                 n->view_card = (n->view_card + NET_CARD_COUNT - 1)
@@ -194,9 +214,13 @@ screen_network_view_update(struct playos_shell *s)
         n->view_cursor = rows > 0 ? rows - 1 : 0;
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-        if (n->view_cursor > 0)
-            n->view_cursor--;
         shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        if (n->view_cursor > 0) {
+            n->view_cursor--;
+        } else {
+            n->view_tab_focus = 1;
+            return;
+        }
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
         if (n->view_cursor + 1 < rows)
             n->view_cursor++;
@@ -756,7 +780,12 @@ network_draw_header(struct playos_shell *s, float u, float safe_x, float safe_y)
         float pw = tw + 22.0f * u;
         int active = (s->network.view_tab == i);
 
-        (void)active;
+        if (active && s->network.view_tab_focus) {
+            float pulse = 0.5f + 0.5f * sinf((float)s->elapsed_time * 2.4f);
+
+            xmb_draw_selection_backfill(x, pill_y, pw, pill_h,
+                                        pill_h * 0.5f, u, pulse);
+        }
         if (active)
             xmb_draw_text_glow_face(RENDER_FONT_BODY_MEDIUM,
                                     k_net_tabs[i], x + 11.0f * u,

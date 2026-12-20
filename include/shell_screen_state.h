@@ -115,6 +115,7 @@ struct shell_network_state {
     int    view_top;
     int    view_tab;           /* S78 Network tabs: 0 Overview, 1 Wi-Fi,
                                   2 Downloads, 3 Cloud & Remote */
+    int    view_tab_focus;     /* D-pad focus is on the tab row */
     int    view_card;          /* focused Overview service card (0..3) */
 };
 

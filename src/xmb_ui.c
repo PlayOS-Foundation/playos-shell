@@ -275,9 +275,9 @@ xmb_draw_text_glow_face(int face, const char *text, float x, float y,
 
 /* Glowing capsule backfill behind a focused top-bar item. Drawn before the
  * label/icon so selection is readable at a glance without hiding the text. */
-static void
-xmb_draw_topbar_selection(float x, float y, float w, float h, float radius,
-                          float u, float pulse)
+void
+xmb_draw_selection_backfill(float x, float y, float w, float h, float radius,
+                            float u, float pulse)
 {
     float cx = x + w * 0.5f;
     float cy = y + h * 0.5f;
@@ -343,7 +343,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
             active = (selected_nav == i);
 
         if (selected)
-            xmb_draw_topbar_selection(x, by, bw, bh, bh * 0.5f, u, pulse);
+            xmb_draw_selection_backfill(x, by, bw, bh, bh * 0.5f, u, pulse);
         if (selected)
             xmb_draw_text_glow_face(RENDER_FONT_DISPLAY, nav[i],
                                     x + 16.0f * u,
@@ -369,7 +369,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         float iy = settings_y + (settings_sz - isz) * 0.5f;
 
         if (selected)
-            xmb_draw_topbar_selection(settings_x, settings_y,
+            xmb_draw_selection_backfill(settings_x, settings_y,
                                       settings_sz, settings_sz,
                                       settings_sz * 0.5f, u, pulse);
         if (selected) {
@@ -423,7 +423,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         s->topbar_user_h = pill_h;
         s->topbar_user_valid = true;
         if (selected_nav == 3)
-            xmb_draw_topbar_selection(ux, uy, uw, pill_h,
+            xmb_draw_selection_backfill(ux, uy, uw, pill_h,
                                       pill_h * 0.5f, u, pulse);
         {
             float av_cx = ux + 16.0f * u + avatar * 0.5f;
