@@ -157,8 +157,8 @@ screen_splash_draw(struct playos_shell *s)
                           XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
                           0.10f * alpha);
 
-    logo_w = 180.0f * u;
-    logo_h = 144.0f * u;
+    logo_w = 270.0f * u;
+    logo_h = 216.0f * u;
     splash_logo_ensure();
     if (s_logo_tex.id != 0) {
         xmb_draw_glow(cx, cy, 130.0f * u,

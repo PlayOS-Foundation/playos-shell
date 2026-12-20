@@ -52,7 +52,7 @@ static const struct xmb_backdrop_cfg k_users_backdrop_cfg = {
     .particle_count = 0,
     .glow_layer_count = 1,
     .glow_layers = {
-        { 380.0f, 210.0f, 0.16f },
+        { 570.0f, 315.0f, 0.16f },
         { 0.0f, 0.0f, 0.0f },
     },
 };
@@ -1255,7 +1255,7 @@ screen_users_draw(struct playos_shell *s)
     footer_top = h - safe_y;
     main_cy = (header_bottom + footer_top) * 0.5f;
 
-    xmb_draw_glow(w * 0.5f, main_cy - 18.0f * u, 250.0f * u,
+    xmb_draw_glow(w * 0.5f, main_cy - 18.0f * u, 375.0f * u,
                   XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
                   0.12f);
 
