@@ -340,7 +340,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
             active = (selected_nav == i);
 
         if (selected)
-            xmb_draw_selection_backfill(x, by, bw, bh, bh * 0.5f, u);
+            xmb_draw_selection_backfill(x, by, bw, bh, 6.0f * u, u);
         if (selected)
             xmb_draw_text_glow_face(RENDER_FONT_DISPLAY, nav[i],
                                     x + 16.0f * u,
@@ -370,7 +370,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         if (selected)
             xmb_draw_selection_backfill(settings_x, settings_y,
                                       settings_sz, settings_sz,
-                                      settings_sz * 0.5f, u);
+                                      6.0f * u, u);
         if (selected) {
             static const float dirs[8][2] = {
                 { 1.0f, 0.0f }, { -1.0f, 0.0f },
@@ -430,7 +430,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         s->topbar_user_valid = true;
         if (selected_nav == 3)
             xmb_draw_selection_backfill(ux, uy, uw, pill_h,
-                                      pill_h * 0.5f, u);
+                                      6.0f * u, u);
         {
             float av_cx = ux + 16.0f * u + avatar * 0.5f;
             float av_cy = uy + pill_h * 0.5f;
