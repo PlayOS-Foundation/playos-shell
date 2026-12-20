@@ -467,7 +467,7 @@ screen_profile_draw(struct playos_shell *s)
             float sw = render_text_width_face(RENDER_FONT_BODY,
                                               switch_txt, bscale);
 
-            if (st->focus == 0) {
+            if (st->focus == 0 && !s->topbar_focus) {
                 render_draw_rect_rounded_lines(btn_x - 4.0f * u,
                                                btn_y - 4.0f * u,
                                                btn_w + 8.0f * u,
@@ -492,19 +492,19 @@ screen_profile_draw(struct playos_shell *s)
                                   XMB_BG_DEEP_B, 1.0f);
 
             btn_y += btn_h + 12.0f * u;
-            if (st->focus == 1) {
+            if (st->focus == 1 && !s->topbar_focus) {
                 xmb_draw_glow(x + cw * 0.5f, btn_y + bpx * 0.5f,
                               44.0f * u, XMB_GLOW_CYAN_R,
                               XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B, 0.20f);
             }
             render_draw_text_face(RENDER_FONT_BODY, switch_txt,
                                   x + (cw - sw) * 0.5f, btn_y, bscale,
-                                  st->focus == 1 ? XMB_PRIMARY_R
-                                                 : XMB_ON_SURF_VAR_R,
-                                  st->focus == 1 ? XMB_PRIMARY_G
-                                                 : XMB_ON_SURF_VAR_G,
-                                  st->focus == 1 ? XMB_PRIMARY_B
-                                                 : XMB_ON_SURF_VAR_B,
+                                  st->focus == 1 && !s->topbar_focus
+                                      ? XMB_PRIMARY_R : XMB_ON_SURF_VAR_R,
+                                  st->focus == 1 && !s->topbar_focus
+                                      ? XMB_PRIMARY_G : XMB_ON_SURF_VAR_G,
+                                  st->focus == 1 && !s->topbar_focus
+                                      ? XMB_PRIMARY_B : XMB_ON_SURF_VAR_B,
                                   0.95f);
         }
     }
@@ -588,7 +588,7 @@ screen_profile_draw(struct playos_shell *s)
             float th = 24.0f * u;
             float tx = x + pad;
             float max_text_w = cw - pad * 2.0f - tw - 18.0f * u;
-            bool focused = (st->focus == 2 + i);
+            bool focused = (st->focus == 2 + i) && !s->topbar_focus;
 
             profile_toggle_text(i, &title, &detail);
             if (focused) {

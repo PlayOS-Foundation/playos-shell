@@ -528,7 +528,8 @@ screen_media_draw(struct playos_shell *s)
     gap_tiles = MEDIA_TILE_GAP * u;
     x_cursor = safe_x;
     for (int i = 0; i < 7; i++) {
-        float focus = media_clampf(1.0f - fabsf((float)i - st->tile_pos),
+        float focus = s->topbar_focus ? 0.0f
+                    : media_clampf(1.0f - fabsf((float)i - st->tile_pos),
                                    0.0f, 1.0f);
         float sz = (MEDIA_TILE_UNSEL +
                     (MEDIA_TILE_SEL - MEDIA_TILE_UNSEL) * focus) * u;
@@ -573,5 +574,6 @@ screen_media_draw(struct playos_shell *s)
     sub_h = 72.0f * u;
     sub_y = hero_y + meta_px + 5.0f * u + title_px + 22.0f * u;
     media_draw_subcards(s, u, safe_x, sub_y, sub_w, sub_h,
-                        st->focus == 1, st->sub);
+                        st->focus == 1 && !s->topbar_focus,
+                        s->topbar_focus ? -1 : st->sub);
 }

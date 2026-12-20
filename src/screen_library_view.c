@@ -373,7 +373,7 @@ library_draw_content(struct playos_shell *s, float u,
         const struct library_entry *e = provider->get(provider->ctx, ei);
         if (!e)
             continue;
-        int focused = (k == s->library_view.cursor);
+        int focused = (k == s->library_view.cursor) && !s->topbar_focus;
         float col = (float)(slot % 3);
         float row = (float)(slot / 3);
         float x = grid_x + col * (card_w + gap);

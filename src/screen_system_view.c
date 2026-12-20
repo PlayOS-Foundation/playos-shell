@@ -268,7 +268,7 @@ screen_system_view_draw(struct playos_shell *s)
             screen_system_item_value(s, local, value, sizeof(value));
         }
         draw_item_card(s, u, x, y, card_w, row_draw_h,
-                       label, value, i == cursor);
+                       label, value, i == cursor && !s->topbar_focus);
     }
 
     xmb_draw_hint_row(s, u, hints, 2);

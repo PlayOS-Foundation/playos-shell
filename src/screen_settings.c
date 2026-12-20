@@ -972,7 +972,7 @@ settings_draw_hub(struct playos_shell *s, float u)
         float cy = grid_top + row * (card_h + gap);
 
         settings_draw_hub_card(s, u, cx, cy, card_w, card_h, i,
-                               i == focused);
+                               i == focused && !s->topbar_focus);
     }
 
     if (preview_actual >= 40.0f * u) {
@@ -1082,7 +1082,7 @@ static void
 draw_display_tab(struct playos_shell *s)
 {
     struct settings_layout l;
-    int cursor = s->settings_display_cursor;
+    int cursor = s->topbar_focus ? -1 : s->settings_display_cursor;
     char val[32];
     int p = s->display_brightness_valid ? s->display_brightness : -1;
     float bar_x, bar_y, bar_w, bar_h;
@@ -1388,7 +1388,7 @@ draw_appearance_tab(struct playos_shell *s)
 {
     struct settings_layout l;
     float cw, ch, gap, accent_y, toggle_y, step;
-    int cursor = s->settings_appearance_cursor;
+    int cursor = s->topbar_focus ? -1 : s->settings_appearance_cursor;
     int palette_count = shell_palette_count();
     int accent_count = shell_accent_count();
 

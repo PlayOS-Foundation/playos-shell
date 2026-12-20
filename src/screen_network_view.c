@@ -1153,7 +1153,7 @@ screen_network_view_draw(struct playos_shell *s)
             for (int i = 0; i < NET_CARD_COUNT; i++) {
                 network_draw_service_card(s, u,
                     safe_x + (float)i * (cw + gap), cards_y, cw, cards_h,
-                    i, i == card);
+                    i, i == card && !s->topbar_focus);
             }
         }
         xmb_draw_hint_row(s, u, hints, 4);
@@ -1247,7 +1247,7 @@ screen_network_view_draw(struct playos_shell *s)
 
             draw_list_row(s, u, right_x + pad, ry,
                           right_w - 2.0f * pad, NET_WIFI_ROW_H * u,
-                          r, apc, r == n->view_cursor);
+                          r, apc, r == n->view_cursor && !s->topbar_focus);
         }
         xmb_draw_hint_row(s, u, hints, 5);
         return;
