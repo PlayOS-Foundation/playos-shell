@@ -277,7 +277,7 @@ xmb_draw_text_glow_face(int face, const char *text, float x, float y,
  * label/icon so selection is readable at a glance without hiding the text. */
 void
 xmb_draw_selection_backfill(float x, float y, float w, float h, float radius,
-                            float u, float pulse)
+                            float u)
 {
     float cx = x + w * 0.5f;
     float cy = y + h * 0.5f;
@@ -289,13 +289,13 @@ xmb_draw_selection_backfill(float x, float y, float w, float h, float radius,
      * capsule fill. Each nested rounded layer adds a little opacity; pixels
      * near the edges are covered by fewer layers, so the glow falls off
      * smoothly all the way to transparent. */
-    const int layers = 12;
-    float a = 0.019f * (0.82f + 0.28f * pulse);
+    const int layers = 10;
+    const float a = 0.024f;
 
-    xmb_draw_glow_ellipse(cx, cy, w * 0.54f, h * 1.05f,
-                          r, g, b, 0.12f + 0.03f * pulse);
+    xmb_draw_glow_ellipse(cx, cy, w * 0.50f, h * 0.76f,
+                          r, g, b, 0.10f);
     for (int k = layers; k >= 1; k--) {
-        float grow = (float)k * 0.55f * u;
+        float grow = (float)k * 0.40f * u;
 
         render_draw_rect_rounded(x - grow, y - grow,
                                  w + 2.0f * grow, h + 2.0f * grow,
@@ -319,7 +319,6 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
     float settings_x = tele_x - 16.0f * u - settings_sz;
     float settings_y = safe_y;
     float user_x;
-    float pulse = 0.5f + 0.5f * sinf((float)s->elapsed_time * 2.4f);
 
     for (int i = 0; i < 3; i++) {
         float tw = render_text_width_face(RENDER_FONT_DISPLAY_SEMIBOLD,
@@ -341,7 +340,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
             active = (selected_nav == i);
 
         if (selected)
-            xmb_draw_selection_backfill(x, by, bw, bh, bh * 0.5f, u, pulse);
+            xmb_draw_selection_backfill(x, by, bw, bh, bh * 0.5f, u);
         if (selected)
             xmb_draw_text_glow_face(RENDER_FONT_DISPLAY, nav[i],
                                     x + 16.0f * u,
@@ -371,7 +370,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         if (selected)
             xmb_draw_selection_backfill(settings_x, settings_y,
                                       settings_sz, settings_sz,
-                                      settings_sz * 0.5f, u, pulse);
+                                      settings_sz * 0.5f, u);
         if (selected) {
             static const float dirs[8][2] = {
                 { 1.0f, 0.0f }, { -1.0f, 0.0f },
@@ -431,7 +430,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         s->topbar_user_valid = true;
         if (selected_nav == 3)
             xmb_draw_selection_backfill(ux, uy, uw, pill_h,
-                                      pill_h * 0.5f, u, pulse);
+                                      pill_h * 0.5f, u);
         {
             float av_cx = ux + 16.0f * u + avatar * 0.5f;
             float av_cy = uy + pill_h * 0.5f;
