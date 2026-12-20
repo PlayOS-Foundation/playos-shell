@@ -435,7 +435,7 @@ draw_wifi_left_panel(struct playos_shell *s, float u, float x, float y,
     const char *ssid = net_ssid(s);
     char line[96];
     char ip[48], lan[48], status[32];
-    float grid_y, grid_h, cell_gap = 8.0f * u, cell_w;
+    float grid_y, cell_gap = 8.0f * u, cell_w;
 
     if (adapter_y + adapter_h > footer_top)
         adapter_h = footer_top - adapter_y;
@@ -504,7 +504,6 @@ draw_wifi_left_panel(struct playos_shell *s, float u, float x, float y,
                                   XMB_ON_SURF_VAR_B, 0.95f);
 
     grid_y = card_y + pad + icon_d + 18.0f * u;
-    grid_h = 52.0f * u;
     cell_w = (w - pad * 2.0f - cell_gap * 2.0f) / 3.0f;
     snprintf(ip, sizeof(ip), "%s",
              net_ip(s)[0] ? net_ip(s) : "Not set");
@@ -530,17 +529,6 @@ draw_wifi_left_panel(struct playos_shell *s, float u, float x, float y,
                                       i == 2 ? XMB_PRIMARY_G : XMB_ON_SURF_G,
                                       i == 2 ? XMB_PRIMARY_B : XMB_ON_SURF_B,
                                       0.98f);
-    }
-
-    {
-        float row_y = card_y + card_h - pad - 26.0f * u;
-        const char *pill = connected ? "Connected" : network_status_short(s);
-        float pscale = xmb_font_scale(11.0f, u);
-
-        if (row_y > grid_y + grid_h + 6.0f * u) {
-            draw_wifi_pill(x + pad, row_y, 26.0f * u, pill, pscale, u,
-                           connected, connected);
-        }
     }
 
     if (adapter_h >= 48.0f * u) {
