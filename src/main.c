@@ -811,12 +811,15 @@ shell_toast_draw(struct playos_shell *s)
     float y = layout_top_inset(h, s->status_bar_mode) + h * 0.012f;
 
     render_draw_rect_rounded(x, y, pw, ph, ph * 0.5f,
-                             0.0f, 0.0f, 0.0f, 0.72f);
+                             XMB_SURF_LOW_R, XMB_SURF_LOW_G, XMB_SURF_LOW_B,
+                             0.88f);
     render_draw_rect_rounded_lines(x, y, pw, ph, ph * 0.5f, 1.0f,
-                                   1.0f, 1.0f, 1.0f, 0.18f);
+                                   XMB_OUTLINE_R, XMB_OUTLINE_G,
+                                   XMB_OUTLINE_B, 0.55f);
     render_draw_text_clipped(s->toast_msg, x + pad_x,
                              y + (ph - px) * 0.42f, scale, tw + 1.0f,
-                             1.0f, 1.0f, 1.0f, 1.0f);
+                             XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
+                             1.0f);
 }
 
 void

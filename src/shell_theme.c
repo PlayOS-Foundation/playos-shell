@@ -162,6 +162,7 @@ static const struct xmb_colors k_xmb_palettes[] = {
 static int g_palette_idx = 0;
 static int g_accent_idx = 0;
 static struct xmb_colors g_xmb_active;
+static struct shell_theme g_classic_active;
 static int g_xmb_ready = 0;
 
 static void
@@ -193,6 +194,24 @@ xmb_refresh_colors(void)
         g_xmb_active.primary_g = g * 0.65f + 0.35f;
         g_xmb_active.primary_b = b * 0.65f + 0.35f;
     }
+    /* Classic screens derive their active colours from the same XMB tokens,
+     * so palette + accent selection is consistent across every screen. */
+    g_classic_active = k_palettes[idx].colors;
+    g_classic_active.bg_r = g_xmb_active.bg_deep_r;
+    g_classic_active.bg_g = g_xmb_active.bg_deep_g;
+    g_classic_active.bg_b = g_xmb_active.bg_deep_b;
+    g_classic_active.text_r = g_xmb_active.on_surf_r;
+    g_classic_active.text_g = g_xmb_active.on_surf_g;
+    g_classic_active.text_b = g_xmb_active.on_surf_b;
+    g_classic_active.dim_r = g_xmb_active.on_surf_var_r;
+    g_classic_active.dim_g = g_xmb_active.on_surf_var_g;
+    g_classic_active.dim_b = g_xmb_active.on_surf_var_b;
+    g_classic_active.accent_r = g_xmb_active.primary_r;
+    g_classic_active.accent_g = g_xmb_active.primary_g;
+    g_classic_active.accent_b = g_xmb_active.primary_b;
+    g_classic_active.focus_r = g_xmb_active.focus_r;
+    g_classic_active.focus_g = g_xmb_active.focus_g;
+    g_classic_active.focus_b = g_xmb_active.focus_b;
     g_xmb_ready = 1;
 }
 
@@ -200,14 +219,16 @@ const struct xmb_colors *
 xmb_colors(void)
 {
     if (!g_xmb_ready)
-        return &k_xmb_palettes[g_palette_idx];
+        xmb_refresh_colors();
     return &g_xmb_active;
 }
 
 const struct shell_theme *
 shell_theme_get(void)
 {
-    return &k_palettes[g_palette_idx].colors;
+    if (!g_xmb_ready)
+        xmb_refresh_colors();
+    return &g_classic_active;
 }
 
 const char *

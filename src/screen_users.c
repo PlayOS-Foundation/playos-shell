@@ -1009,7 +1009,6 @@ users_draw_modal_box(struct playos_shell *s, float bw_frac, float bh_frac,
 static void
 users_draw_power(struct playos_shell *s)
 {
-    const struct shell_theme *t = shell_theme_get();
     float h = (float)s->output_height;
     float base = h / 240.0f * s->dpi_scale;
     float bx, by, bw, bh;
@@ -1021,20 +1020,20 @@ users_draw_power(struct playos_shell *s)
                                                   : "Turn Off PlayOS?";
         users_draw_modal_box(s, 0.42f, 0.30f, &bx, &by, &bw, &bh);
         render_draw_text_bold("POWER", bx + bw * 0.07f, by + bh * 0.09f,
-                              base * 0.28f, 0.68f, 0.78f, 0.95f, 0.85f);
+                              base * 0.28f, XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.85f);
         users_text_center(title, bx + bw * 0.5f, by + bh * 0.30f,
-                          base * 0.50f, 1.0f, 1.0f, 1.0f, 1.0f, true);
+                          base * 0.50f, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f, true);
         users_text_center("Any open games will close.",
                           bx + bw * 0.5f, by + bh * 0.50f, base * 0.34f,
-                          t->dim_r, t->dim_g, t->dim_b, 0.9f, false);
+                          XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.9f, false);
         return;
     }
 
     users_draw_modal_box(s, 0.38f, 0.45f, &bx, &by, &bw, &bh);
     render_draw_text_bold("POWER", bx + bw * 0.07f, by + bh * 0.075f,
-                          base * 0.28f, 0.68f, 0.78f, 0.95f, 0.85f);
+                          base * 0.28f, XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.85f);
     render_draw_text_bold("Console", bx + bw * 0.07f, by + bh * 0.17f,
-                          base * 0.54f, 1.0f, 1.0f, 1.0f, 1.0f);
+                          base * 0.54f, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     for (i = 0; i < 3; i++) {
         float rx = bx + bw * 0.06f;
         float rw = bw * 0.88f;
@@ -1046,22 +1045,22 @@ users_draw_power(struct playos_shell *s)
         bool sel = (i == s->users.power_cursor);
         if (sel) {
             users_draw_pill(rx, ry, rw, row_h,
-                            t->focus_r, t->focus_g, t->focus_b, 0.28f);
+                            XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 0.28f);
             users_draw_pill(rx + rw * 0.02f, ry + row_h * 0.22f,
                             rw * 0.012f + h * 0.005f, row_h * 0.56f,
                             1.0f, 1.0f, 1.0f, 0.90f);
         }
         render_draw_text(rows[i], rx + rw * 0.07f,
                          ry + (row_h - rf) * 0.32f, row_scale,
-                         sel ? 1.0f : 0.68f, sel ? 1.0f : 0.72f,
-                         sel ? 1.0f : 0.82f, sel ? 1.0f : 0.88f);
+                         sel ? XMB_ON_SURF_R : XMB_ON_SURF_VAR_R,
+                         sel ? XMB_ON_SURF_G : XMB_ON_SURF_VAR_G,
+                         sel ? XMB_ON_SURF_B : XMB_ON_SURF_VAR_B, 0.88f);
     }
 }
 
 static void
 users_draw_manage(struct playos_shell *s)
 {
-    const struct shell_theme *t = shell_theme_get();
     float h = (float)s->output_height;
     float base = h / 240.0f * s->dpi_scale;
     float bx, by, bw, bh;
@@ -1077,17 +1076,17 @@ users_draw_manage(struct playos_shell *s)
     shell_profile_color_rgb(s->users.target_color, &cr, &cg, &cb);
 
     render_draw_text_bold("USER OPTIONS", bx + bw * 0.08f, by + bh * 0.075f,
-                          base * 0.28f, 0.68f, 0.78f, 0.95f, 0.85f);
+                          base * 0.28f, XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.85f);
     {
         float r = h * 0.028f;
         float ax = bx + bw * 0.13f;
         float ay = by + bh * 0.20f;
         float name_font = (float)render_font_size(base * 0.55f);
         users_fill_circle(ax, ay, r, cr, cg, cb, 1.0f);
-        users_ring(ax, ay, r, r * 0.06f, 1.0f, 1.0f, 1.0f, 0.35f);
+        users_ring(ax, ay, r, r * 0.06f, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 0.35f);
         render_draw_text_bold(s->users.target_name, ax + r * 1.5f,
                               ay - name_font * 0.42f, base * 0.55f,
-                              1.0f, 1.0f, 1.0f, 1.0f);
+                              XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     }
 
     for (i = 0; i < 3; i++) {
@@ -1099,15 +1098,16 @@ users_draw_manage(struct playos_shell *s)
         bool sel = (i == s->users.manage_cursor);
         if (sel) {
             users_draw_pill(rx, ry, rw, row_h,
-                            t->focus_r, t->focus_g, t->focus_b, 0.28f);
+                            XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 0.28f);
             users_draw_pill(rx + rw * 0.02f, ry + row_h * 0.22f,
                             rw * 0.012f + h * 0.005f, row_h * 0.56f,
                             1.0f, 1.0f, 1.0f, 0.90f);
         }
         render_draw_text(rows[i], rx + rw * 0.07f,
                          ry + (row_h - rf) * 0.32f, row_scale,
-                         sel ? 1.0f : 0.68f, sel ? 1.0f : 0.72f,
-                         sel ? 1.0f : 0.82f, sel ? 1.0f : 0.88f);
+                         sel ? XMB_ON_SURF_R : XMB_ON_SURF_VAR_R,
+                         sel ? XMB_ON_SURF_G : XMB_ON_SURF_VAR_G,
+                         sel ? XMB_ON_SURF_B : XMB_ON_SURF_VAR_B, 0.88f);
     }
 
 }
@@ -1115,7 +1115,6 @@ users_draw_manage(struct playos_shell *s)
 static void
 users_draw_color(struct playos_shell *s)
 {
-    const struct shell_theme *t = shell_theme_get();
     float h = (float)s->output_height;
     float base = h / 240.0f * s->dpi_scale;
     float bx, by, bw, bh;
@@ -1129,9 +1128,9 @@ users_draw_color(struct playos_shell *s)
              s->users.pending_create ? s->users.pending_name : s->users.target_name);
     render_draw_text_bold(s->users.pending_create ? "NEW USER" : "CHANGE COLOUR",
                           bx + bw * 0.07f, by + bh * 0.085f,
-                          base * 0.28f, 0.68f, 0.78f, 0.95f, 0.85f);
+                          base * 0.28f, XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.85f);
     render_draw_text_bold(title, bx + bw * 0.07f, by + bh * 0.18f,
-                          base * 0.54f, 1.0f, 1.0f, 1.0f, 1.0f);
+                          base * 0.54f, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
 
     cy = by + bh * 0.48f;
     step = (bw * 0.86f) / 8.0f;
@@ -1165,15 +1164,13 @@ users_draw_color(struct playos_shell *s)
     for (i = 0; cname[i]; i++)
         cname[i] = (char)toupper((unsigned char)cname[i]);
     users_text_center(cname, bx + bw * 0.5f, by + bh * 0.67f,
-                      base * 0.38f, 0.86f, 0.90f, 0.96f, 0.92f, true);
+                      base * 0.38f, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 0.92f, true);
 
-    (void)t;
 }
 
 static void
 users_draw_delete(struct playos_shell *s)
 {
-    const struct shell_theme *t = shell_theme_get();
     float h = (float)s->output_height;
     float base = h / 240.0f * s->dpi_scale;
     float bx, by, bw, bh;
@@ -1191,7 +1188,7 @@ users_draw_delete(struct playos_shell *s)
     render_draw_text_bold("DELETE USER", bx + bw * 0.07f, by + bh * 0.085f,
                           base * 0.28f, 1.0f, 0.55f, 0.52f, 0.90f);
     render_draw_text_bold(title, bx + bw * 0.07f, by + bh * 0.18f,
-                          base * 0.54f, 1.0f, 1.0f, 1.0f, 1.0f);
+                          base * 0.54f, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
 
     for (i = 0; i < 2; i++) {
         float rx = bx + bw * 0.06f;
@@ -1215,7 +1212,7 @@ users_draw_delete(struct playos_shell *s)
     users_text_center(s->users.delete_cursor == 0 ? "This cannot be undone."
                                            : "The profile is removed; files stay on disk.",
                       bx + bw * 0.5f, by + bh * 0.72f, base * 0.32f,
-                      t->dim_r, t->dim_g, t->dim_b, 0.85f, false);
+                      XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.85f, false);
 
 }
 

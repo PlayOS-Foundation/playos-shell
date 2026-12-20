@@ -194,6 +194,7 @@ shell_effects_draw_splash(struct playos_shell *s, float u, float alpha)
         if (py < 0.0f)
             py += 720.0f;
         render_draw_circle(px * u, py * u, r * u,
-                           0.564706f, 0.811765f, 1.0f, pa * alpha);
+                           XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
+                           pa * alpha);
     }
 }

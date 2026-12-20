@@ -19,14 +19,6 @@
 #include <math.h>
 #include <string.h>
 
-static float
-clamp01(float v)
-{
-    if (v < 0.0f) return 0.0f;
-    if (v > 1.0f) return 1.0f;
-    return v;
-}
-
 static void
 draw_glow(float cx, float cy, float radius, float r, float g, float b,
           float alpha)
@@ -45,16 +37,17 @@ shell_background_static_draw(struct playos_shell *s)
     int h = s->output_height;
     if (w <= 0 || h <= 0 || !s)
         return;
-    const struct shell_theme *t = shell_theme_get();
-    float r0 = clamp01(t->bg_r * 1.50f + t->accent_r * 0.06f);
-    float g0 = clamp01(t->bg_g * 1.50f + t->accent_g * 0.06f);
-    float b0 = clamp01(t->bg_b * 1.50f + t->accent_b * 0.06f);
-    float r1 = clamp01(t->bg_r * 0.50f);
-    float g1 = clamp01(t->bg_g * 0.50f);
-    float b1 = clamp01(t->bg_b * 0.50f);
-    render_draw_rect_gradient_v(0.0f, 0.0f, (float)w, (float)h,
-                                r0, g0, b0, 1.0f,
-                                r1, g1, b1, 1.0f);
+    /* Same palette gradient as the OpenXMB backdrop so every screen shares
+     * the active palette's exact background tones. */
+    render_draw_rect_gradient_v(0.0f, 0.0f, (float)w, (float)h * 0.5f,
+                                XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B,
+                                1.0f,
+                                XMB_BG_MID_R, XMB_BG_MID_G, XMB_BG_MID_B, 1.0f);
+    render_draw_rect_gradient_v(0.0f, (float)h * 0.5f, (float)w,
+                                (float)h * 0.5f,
+                                XMB_BG_MID_R, XMB_BG_MID_G, XMB_BG_MID_B, 1.0f,
+                                XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B,
+                                1.0f);
 }
 
 void

@@ -35,7 +35,7 @@ main(void)
     /* Palettes + fallback. */
     CHECK(shell_theme_apply("midnight") == 0, "apply midnight");
     CHECK(strcmp(shell_theme_id(), "midnight") == 0, "id midnight");
-    CHECK(near(shell_theme_get()->bg_b, 0.31f), "midnight navy bg");
+    CHECK(near(shell_theme_get()->bg_b, 0.16f), "midnight navy bg (XMB deep)");
 
     CHECK(shell_theme_apply("bogus") != 0, "unknown palette rejected");
     CHECK(strcmp(shell_theme_id(), "midnight") == 0,
@@ -84,7 +84,13 @@ main(void)
             continue;
         CHECK(shell_theme_apply(d->id) == 0, "apply palette by descriptor");
         CHECK(shell_palette_index() == i, "palette index tracks apply");
-        CHECK(shell_theme_get() == &d->colors, "get returns descriptor colors");
+        CHECK(near(shell_theme_get()->bg_b, xmb_colors()->bg_deep_b),
+              "classic bg matches XMB deep");
+        CHECK(near(shell_theme_get()->text_r, xmb_colors()->on_surf_r) &&
+              near(shell_theme_get()->dim_g, xmb_colors()->on_surf_var_g),
+              "classic text/dim match XMB");
+        CHECK(near(shell_theme_get()->focus_r, xmb_colors()->focus_r),
+              "classic focus matches XMB focus");
         CHECK(strcmp(shell_theme_id(), d->id) == 0, "theme id matches");
     }
     CHECK(shell_theme_apply("blue") == 0 && shell_palette_index() == 0,
@@ -101,6 +107,10 @@ main(void)
     shell_accent_apply("teal");
     CHECK(near(xmb_colors()->primary_g, 0.75f * 0.65f + 0.35f),
           "fixed accent drives XMB primary");
+    CHECK(near(shell_theme_get()->accent_r, xmb_colors()->primary_r) &&
+          near(shell_theme_get()->accent_g, xmb_colors()->primary_g) &&
+          near(shell_theme_get()->accent_b, xmb_colors()->primary_b),
+          "classic accent matches XMB primary for fixed accent");
     shell_accent_apply("auto");
     shell_theme_apply("blue");
     CHECK(near(xmb_colors()->bg_deep_b, 0.180392f), "blue XMB restored");
