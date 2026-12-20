@@ -315,7 +315,11 @@ home_update_scroll(struct playos_shell *s)
         s->home.scroll_target = 0.0f;
         return;
     }
-    {
+    if (s->home.tile >= 3) {
+        /* From the 3rd recent game onward keep the selected tile centered
+         * while the row scrolls underneath it. */
+        target = safe_x + (sel_left + sel_right) * 0.5f - w * 0.5f;
+    } else {
         float dmin = sel_right - (w - safe_x);
         float dmax = sel_left - safe_x;
         target = 0.0f;
@@ -732,10 +736,12 @@ screen_home_update(struct playos_shell *s)
         int total = home_item_count(s);
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT) ||
             shell_input_button_pressed(s, PLAYOS_BUTTON_L1)) {
-            s->home.tile = (s->home.tile + total - 1) % total;
+            if (s->home.tile > 0)
+                s->home.tile--;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT) ||
                    shell_input_button_pressed(s, PLAYOS_BUTTON_R1)) {
-            s->home.tile = (s->home.tile + 1) % total;
+            if (s->home.tile + 1 < total)
+                s->home.tile++;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
             s->home.focus = 1;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
