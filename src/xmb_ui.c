@@ -285,24 +285,22 @@ xmb_draw_selection_backfill(float x, float y, float w, float h, float radius,
     float g = XMB_GLOW_CYAN_G;
     float b = XMB_GLOW_CYAN_B;
 
-    xmb_draw_glow_ellipse(cx, cy, w * 0.66f, h * 1.45f,
-                          r, g, b, 0.28f + 0.06f * pulse);
-    for (int k = 4; k >= 1; k--) {
-        float grow = (float)k * 2.2f * u;
+    /* Soft shade that fades out into the backdrop: no outline and no solid
+     * capsule fill. Each nested rounded layer adds a little opacity; pixels
+     * near the edges are covered by fewer layers, so the glow falls off
+     * smoothly all the way to transparent. */
+    const int layers = 18;
+    float a = 0.016f * (0.82f + 0.28f * pulse);
+
+    xmb_draw_glow_ellipse(cx, cy, w * 0.62f, h * 1.40f,
+                          r, g, b, 0.16f + 0.04f * pulse);
+    for (int k = layers; k >= 1; k--) {
+        float grow = (float)k * 1.05f * u;
 
         render_draw_rect_rounded(x - grow, y - grow,
                                  w + 2.0f * grow, h + 2.0f * grow,
-                                 radius + grow, r, g, b,
-                                 0.035f + 0.008f * (float)(5 - k));
+                                 radius + grow, r, g, b, a);
     }
-    render_draw_rect_rounded(x, y, w, h, radius,
-                             r, g, b, 0.16f + 0.025f * pulse);
-    render_draw_rect_rounded(x + 1.5f * u, y + 1.5f * u,
-                             w - 3.0f * u, h * 0.44f,
-                             radius * 0.72f, 1.0f, 1.0f, 1.0f,
-                             0.06f + 0.015f * pulse);
-    render_draw_rect_rounded_lines(x, y, w, h, radius, 1.2f * u,
-                                   r, g, b, 0.62f + 0.08f * pulse);
 }
 
 void
