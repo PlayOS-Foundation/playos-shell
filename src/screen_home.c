@@ -33,7 +33,7 @@
 #endif
 
 #define HOME_TILE_UNSEL   180.0f
-#define HOME_TILE_SEL     196.0f
+#define HOME_TILE_SEL     225.0f
 #define HOME_TILE_GAP     16.0f
 
 static float
@@ -181,7 +181,7 @@ home_update_scroll(struct playos_shell *s)
     if (s->home.tile >= 1) {
         /* From the first recent game onward the selector stays at the
          * leftmost tile slot and the row scrolls leftwards underneath it. */
-        target = (sel_left + sel_right) * 0.5f - HOME_TILE_SEL * u * 0.5f;
+        target = sel_left;
         if (target < 0.0f)
             target = 0.0f;
     } else {
@@ -240,11 +240,9 @@ home_draw_tile(struct playos_shell *s, int item_idx, float cx, float cy,
     int kind = home_item_kind(&s->home, item_idx);
     int gi = home_item_game(s, item_idx);
     float f = home_clampf(focus, 0.0f, 1.0f);
-    float base_sz = (HOME_TILE_UNSEL + (HOME_TILE_SEL - HOME_TILE_UNSEL)
-                     * f) * u;
-    float cs = 1.0f + 0.05f * f;
-    float su = u * cs;
-    float sz = base_sz * cs;
+    float sz = (HOME_TILE_UNSEL + (HOME_TILE_SEL - HOME_TILE_UNSEL)
+                * f) * u;
+    float su = u;
     float left = cx - sz * 0.5f;
     float top = cy - sz * 0.5f;
     float radius = XMB_CARD_RADIUS * su;
@@ -505,28 +503,32 @@ screen_home_update(struct playos_shell *s)
     }
 }
 
+static float
+home_tile_top(float u)
+{
+    return (XMB_SAFE_Y + 38.0f + 44.0f) * u;
+}
+
 static void
 home_tile_geometry(const struct playos_shell *s, float u,
-                   float *tile_cy_out, float *sel_cx_out)
+                   float *sel_cy_out, float *sel_cx_out)
 {
-    float safe_y = XMB_SAFE_Y * u;
-    float header_h = 38.0f * u;
-    float header_bottom = safe_y + header_h;
-    float tile_h = HOME_TILE_SEL * u;
-    float tile_top = header_bottom + 44.0f * u;
-    float tile_cy = tile_top + tile_h * 0.5f;
+    float tile_top = home_tile_top(u);
     float gap_tiles = HOME_TILE_GAP * u;
     float x = XMB_SAFE_X * u - s->home.scroll;
     float sel_cx = (float)s->output_width * 0.5f;
+    float sel_cy = tile_top + HOME_TILE_SEL * u * 0.5f;
 
     for (int i = 0; i < home_item_count(s); i++) {
         float base_w = home_tile_base(i, s->home.tile_pos, u);
-        if (i == s->home.tile)
+        if (i == s->home.tile) {
             sel_cx = x + base_w * 0.5f;
+            sel_cy = tile_top + base_w * 0.5f;
+        }
         x += base_w + gap_tiles;
     }
-    if (tile_cy_out)
-        *tile_cy_out = tile_cy;
+    if (sel_cy_out)
+        *sel_cy_out = sel_cy;
     if (sel_cx_out)
         *sel_cx_out = sel_cx;
 }
@@ -537,35 +539,36 @@ screen_home_draw(struct playos_shell *s)
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     float u;
-    float tile_cy;
+    float sel_cy;
     float glow_cx;
 
     if (w <= 0 || h <= 0)
         return;
 
     u = h / 720.0f;
-    home_tile_geometry(s, u, &tile_cy, &glow_cx);
+    home_tile_geometry(s, u, &sel_cy, &glow_cx);
     render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
-    xmb_draw_home_backdrop_at(s, u, glow_cx, tile_cy);
+    xmb_draw_home_backdrop_at(s, u, glow_cx, sel_cy);
 
     xmb_draw_topbar(s, u, (s->home.focus == 2) ? s->home.nav : -1);
 
     {
         float safe_x = XMB_SAFE_X * u;
+        float tile_top = home_tile_top(u);
         float gap_tiles = HOME_TILE_GAP * u;
         float x_cursor = safe_x - s->home.scroll;
 
-        /* Cover-tile row: Store | games | Library. */
+        /* Cover-tile row: Store | games | Library. Selected tile grows 25%
+         * anchored at its top-left corner (extends right/down). */
         for (int i = 0; i < home_item_count(s); i++) {
             float base_w = home_tile_base(i, s->home.tile_pos, u);
             float focus = home_clampf(1.0f - fabsf((float)i - s->home.tile_pos),
                                       0.0f, 1.0f);
-            float cs = 1.0f + 0.05f * focus;
-            float draw_w = base_w * cs;
             float cx = x_cursor + base_w * 0.5f;
+            float cy = tile_top + base_w * 0.5f;
 
-            if (cx + draw_w * 0.5f >= 0.0f && cx - draw_w * 0.5f <= w)
-                home_draw_tile(s, i, cx, tile_cy, u, focus);
+            if (cx + base_w * 0.5f >= 0.0f && cx - base_w * 0.5f <= w)
+                home_draw_tile(s, i, cx, cy, u, focus);
             x_cursor += base_w + gap_tiles;
         }
 
@@ -577,7 +580,7 @@ screen_home_draw(struct playos_shell *s)
                                               scale);
             render_draw_text_face(RENDER_FONT_DISPLAY, msg,
                                   (w - tw) * 0.5f,
-                                  tile_cy - px * 0.5f, scale,
+                                  sel_cy - px * 0.5f, scale,
                                   XMB_ON_SURF_R, XMB_ON_SURF_G,
                                   XMB_ON_SURF_B, 0.90f);
         }
