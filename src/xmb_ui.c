@@ -364,6 +364,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
     /* Settings circle button. */
     {
         int selected = (selected_nav == 4);
+        int active = (s->current_screen == SCREEN_SETTINGS);
         float isz = 24.0f * u;
         float ix = settings_x + (settings_sz - isz) * 0.5f;
         float iy = settings_y + (settings_sz - isz) * 0.5f;
@@ -394,9 +395,15 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         }
         shell_icons_draw_icon(s, SHELL_ICON_SETTINGS,
                               ix, iy, isz,
-                              selected ? 1.0f : XMB_ON_SURF_VAR_R,
-                              selected ? 1.0f : XMB_ON_SURF_VAR_G,
-                              selected ? 1.0f : XMB_ON_SURF_VAR_B,
+                              selected ? 1.0f
+                                       : (active ? XMB_ON_SURF_R
+                                                 : XMB_ON_SURF_VAR_R),
+                              selected ? 1.0f
+                                       : (active ? XMB_ON_SURF_G
+                                                 : XMB_ON_SURF_VAR_G),
+                              selected ? 1.0f
+                                       : (active ? XMB_ON_SURF_B
+                                                 : XMB_ON_SURF_VAR_B),
                               selected ? 1.0f : 0.95f);
     }
 

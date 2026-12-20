@@ -601,13 +601,17 @@ screen_home_draw(struct playos_shell *s)
         float tile_top = home_tile_top(u);
         float gap_tiles = HOME_TILE_GAP * u;
         float x_cursor = safe_x - s->home.scroll;
+        int nav_focus = (s->home.focus == 2);
+        float tile_pos = nav_focus ? -1000.0f : s->home.tile_pos;
 
         /* Cover-tile row: Store | games | Library. Selected tile grows 25%
-         * anchored at its top-left corner (extends right/down). */
+         * anchored at its top-left corner (extends right/down). While the top
+         * nav has focus no tile is selected — the capsule alone marks focus. */
         for (int i = 0; i < home_item_count(s); i++) {
-            float base_w = home_tile_base(i, s->home.tile_pos, u);
-            float focus = home_clampf(1.0f - fabsf((float)i - s->home.tile_pos),
-                                      0.0f, 1.0f);
+            float base_w = home_tile_base(i, tile_pos, u);
+            float focus = nav_focus ? 0.0f
+                         : home_clampf(1.0f - fabsf((float)i - tile_pos),
+                                       0.0f, 1.0f);
             float cx = x_cursor + base_w * 0.5f;
             float cy = tile_top + base_w * 0.5f;
 
@@ -616,7 +620,7 @@ screen_home_draw(struct playos_shell *s)
             x_cursor += base_w + gap_tiles;
         }
 
-        if (s->home.title_alpha > 0.01f) {
+        if (!nav_focus && s->home.title_alpha > 0.01f) {
             int gi = home_selected_game(s);
             int kind = home_item_kind(&s->home, s->home.tile);
             const char *title = kind == 0 ? "PlayOS Store"
