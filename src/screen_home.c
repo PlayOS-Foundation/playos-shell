@@ -100,7 +100,7 @@ home_rebuild_list(struct playos_shell *s, int keep_id)
     s->home.count = home_model_recent(&in, s->home.list, 64);
 
     if (!keep_id) {
-        s->home.tile = s->home.count > 0 ? 1 : 0;
+        s->home.tile = 0;
         s->home.tile_pos = (float)s->home.tile;
         return;
     }
@@ -118,7 +118,7 @@ home_rebuild_list(struct playos_shell *s, int keep_id)
     } else if (was_lib) {
         s->home.tile = s->home.count + 1;
     } else {
-        s->home.tile = s->home.count > 0 ? 1 : 0;
+        s->home.tile = 0;
     }
     if (s->home.tile < 0)
         s->home.tile = 0;
@@ -337,8 +337,7 @@ screen_home_enter(struct playos_shell *s)
     if (s->previous_screen == SCREEN_LIBRARY) {
         s->home.focus = 0;
         s->home.tile = s->home.count + 1;
-    } else if (s->previous_screen != SCREEN_NETWORK &&
-               s->previous_screen != SCREEN_SYSTEM &&
+    } else if (s->previous_screen == SCREEN_GAME_DETAIL &&
                s->selected_game_index >= 0 &&
                s->selected_game_index < s->game_count) {
         for (int i = 0; i < s->home.count; i++) {
