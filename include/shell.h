@@ -48,6 +48,7 @@ enum playos_screen {
     SCREEN_SYSTEM,        /* S71: OpenXMB System & Power */
     SCREEN_STORE,         /* S78: OpenXMB Store placeholder */
     SCREEN_PROFILE,       /* OpenXMB User Profile (Stitch) */
+    SCREEN_MEDIA,         /* OpenXMB Media launcher (Stitch Media) */
 };
 
 /* S33: persisted status-bar styles. */
@@ -98,6 +99,7 @@ struct playos_shell {
     struct shell_system_view_state  system_view;
     struct shell_splash_state       splash;
     struct shell_profile_state      profile_ui;
+    struct shell_media_state        media;
     bool               running;
     bool               configured;
 
@@ -415,6 +417,13 @@ void screen_profile_enter(struct playos_shell *s);
 void screen_profile_update(struct playos_shell *s);
 void screen_profile_draw(struct playos_shell *s);
 bool screen_profile_hud_owns(const struct playos_shell *s);
+
+/* OpenXMB Media screen (Stitch Media). */
+void screen_media_enter(struct playos_shell *s);
+void screen_media_update(struct playos_shell *s);
+void screen_media_draw(struct playos_shell *s);
+bool screen_media_busy(const struct playos_shell *s);
+bool screen_media_hud_owns(const struct playos_shell *s);
 
 /* S33: build and device information (rail-less panel). */
 void screen_time_enter(struct playos_shell *s);

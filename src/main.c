@@ -79,6 +79,7 @@ shell_perf_scene(enum playos_screen screen)
     case SCREEN_TIME:        return "time";
     case SCREEN_STORE:       return "store";
     case SCREEN_PROFILE:     return "profile";
+    case SCREEN_MEDIA:       return "media";
     default:                 return NULL;
     }
 }
@@ -978,6 +979,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_SYSTEM:      screen_system_view_enter(s); break;
     case SCREEN_STORE:       screen_store_enter(s); break;
     case SCREEN_PROFILE:     screen_profile_enter(s); break;
+    case SCREEN_MEDIA:       screen_media_enter(s); break;
     }
 }
 
@@ -1122,8 +1124,12 @@ shell_debug_screen_override(struct playos_shell *s)
         shell_switch_screen(s, SCREEN_SETTINGS);
         return;
     }
-    if (strcmp(wanted, "gallery") == 0 || strcmp(wanted, "media") == 0) {
+    if (strcmp(wanted, "gallery") == 0 || strcmp(wanted, "captures") == 0) {
         shell_switch_screen(s, SCREEN_GALLERY);
+        return;
+    }
+    if (strcmp(wanted, "media") == 0) {
+        shell_switch_screen(s, SCREEN_MEDIA);
         return;
     }
     if (strcmp(wanted, "recovery") == 0) {
@@ -1704,6 +1710,7 @@ main(int argc, char *argv[])
             case SCREEN_SYSTEM:      screen_system_view_update(s); break;
             case SCREEN_STORE:       screen_store_update(s); break;
             case SCREEN_PROFILE:     screen_profile_update(s); break;
+            case SCREEN_MEDIA:       screen_media_update(s); break;
             }
         }
 
@@ -1730,6 +1737,8 @@ main(int argc, char *argv[])
                 screen_splash_busy(s) ||
                 (s->current_screen == SCREEN_HOME &&
                  screen_home_busy(s)) ||
+                (s->current_screen == SCREEN_MEDIA &&
+                 screen_media_busy(s)) ||
                 (s->current_screen == SCREEN_USERS &&
                  screen_users_busy(s)) ||
                 /* Diagnostics that must update live (stick/trigger readouts) */
@@ -1777,6 +1786,7 @@ main(int argc, char *argv[])
                 case SCREEN_SYSTEM:      screen_system_view_draw(s); break;
                 case SCREEN_STORE:       screen_store_draw(s); break;
                 case SCREEN_PROFILE:     screen_profile_draw(s); break;
+                case SCREEN_MEDIA:       screen_media_draw(s); break;
                 }
                 if (s->splash.active)
                     screen_splash_draw(s);
@@ -1795,7 +1805,9 @@ main(int argc, char *argv[])
                     (s->current_screen == SCREEN_STORE &&
                      screen_store_hud_owns(s)) ||
                     (s->current_screen == SCREEN_PROFILE &&
-                     screen_profile_hud_owns(s));
+                     screen_profile_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_MEDIA &&
+                     screen_media_hud_owns(s));
                 if (s->status_bar_mode != SHELL_STATUS_BAR_OFF &&
                     s->current_screen != SCREEN_USERS && !hud_owned)
                     shell_status_bar_draw(s);

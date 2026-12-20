@@ -518,7 +518,7 @@ screen_home_update(struct playos_shell *s)
             if (s->home.nav == 0) {
                 s->home.focus = 0;
             } else if (s->home.nav == 1) {
-                shell_switch_screen(s, SCREEN_GALLERY);
+                shell_switch_screen(s, SCREEN_MEDIA);
                 return;
             } else if (s->home.nav == 2) {
                 shell_switch_screen(s, SCREEN_NETWORK);

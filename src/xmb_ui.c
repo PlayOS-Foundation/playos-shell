@@ -299,6 +299,16 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         int active = (i == 0);
         int selected = (selected_nav == i);
 
+        if (s->current_screen == SCREEN_MEDIA)
+            active = (i == 1);
+        else if (s->current_screen == SCREEN_NETWORK)
+            active = (i == 2);
+        else if (s->current_screen == SCREEN_PROFILE ||
+                 s->current_screen == SCREEN_SETTINGS)
+            active = 0;
+        if (selected_nav >= 0 && selected_nav < 3)
+            active = (selected_nav == i);
+
         if (selected)
             xmb_draw_text_glow_face(RENDER_FONT_DISPLAY, nav[i],
                                     x + 16.0f * u,

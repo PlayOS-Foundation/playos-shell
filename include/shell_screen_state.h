@@ -201,6 +201,14 @@ struct shell_time_state {
     int    pick_top;
 };
 
+struct shell_media_state {
+    int    tile;                /* selected media tile 0..6 */
+    float  tile_pos;            /* eased tile selection */
+    int    focus;               /* 0 = tiles, 1 = quick subcards */
+    int    sub;                 /* selected subcard 0..2 */
+    bool   initialized;
+};
+
 struct shell_profile_state {
     char   handle[48];
     char   member_since[32];
@@ -224,6 +232,7 @@ void shell_users_state_reset(struct shell_users_state *st);
 void shell_gallery_state_reset(struct shell_gallery_state *st);
 void shell_about_state_reset(struct shell_about_state *st);
 void shell_time_state_reset(struct shell_time_state *st);
+void shell_media_state_reset(struct shell_media_state *st);
 void shell_profile_state_reset(struct shell_profile_state *st);
 void shell_input_state_reset(struct shell_input_state *st);
 

@@ -552,9 +552,11 @@ screen_gallery_update(struct playos_shell *s)
     }
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+        enum playos_screen back = (s->previous_screen == SCREEN_MEDIA)
+                                ? SCREEN_MEDIA : SCREEN_HOME;
         unload_thumbs();
         unload_full();
-        shell_switch_screen(s, SCREEN_HOME);
+        shell_switch_screen(s, back);
         return;
     }
 
