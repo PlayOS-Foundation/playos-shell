@@ -649,5 +649,6 @@ void render_draw_text_face_clipped(int face, const char *text, float x,
 float render_text_width_face(int face, const char *text, float scale);
 void render_font_init(void);
 void render_font_sync_family(void);
+int  render_font_family_available(const char *id);
 
 #endif /* PLAYOS_SHELL_H */

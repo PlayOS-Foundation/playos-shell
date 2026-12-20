@@ -523,9 +523,14 @@ screen_settings_update(struct playos_shell *s)
             const struct shell_font_desc *fd =
                 shell_font_at(s->settings_font_cursor);
             if (fd) {
-                shell_font_apply(fd->id);
-                settings_mark_dirty(s);
-                shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+                if (render_font_family_available(fd->id)) {
+                    shell_font_apply(fd->id);
+                    settings_mark_dirty(s);
+                    shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+                } else {
+                    shell_toast_push(s, "Font files are unavailable", 2.2);
+                    shell_ui_tone_play(s, SHELL_TONE_ERROR);
+                }
             }
             s->settings_font_open = 0;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
@@ -682,7 +687,12 @@ screen_settings_update(struct playos_shell *s)
             } else {
                 int count = shell_font_count();
                 int idx = shell_font_index();
-                idx = (idx + (left ? count - 1 : 1)) % count;
+                for (int step = 0; step < count; step++) {
+                    idx = (idx + (left ? count - 1 : 1)) % count;
+                    if (shell_font_at(idx) &&
+                        render_font_family_available(shell_font_at(idx)->id))
+                        break;
+                }
                 if (shell_font_at(idx)) {
                     shell_font_apply(shell_font_at(idx)->id);
                     settings_mark_dirty(s);
@@ -1509,13 +1519,16 @@ draw_appearance_tab(struct playos_shell *s)
                                                8.0f * l.u, 1.5f * l.u,
                                                XMB_FOCUS_R, XMB_FOCUS_G,
                                                XMB_FOCUS_B, 0.70f);
-            render_draw_text_face(RENDER_FONT_BODY, fd->label,
-                                  px + 18.0f * l.u,
-                                  iy + (item_h - ipx) * 0.5f, scale,
-                                  hi ? XMB_FOCUS_R : XMB_ON_SURF_R,
-                                  hi ? XMB_FOCUS_G : XMB_ON_SURF_G,
-                                  hi ? XMB_FOCUS_B : XMB_ON_SURF_B,
-                                  hi ? 1.0f : 0.92f);
+            {
+                int avail = render_font_family_available(fd->id);
+                render_draw_text_face(RENDER_FONT_BODY, fd->label,
+                                      px + 18.0f * l.u,
+                                      iy + (item_h - ipx) * 0.5f, scale,
+                                      hi ? XMB_FOCUS_R : XMB_ON_SURF_R,
+                                      hi ? XMB_FOCUS_G : XMB_ON_SURF_G,
+                                      hi ? XMB_FOCUS_B : XMB_ON_SURF_B,
+                                      avail ? (hi ? 1.0f : 0.92f) : 0.40f);
+            }
             if (cur) {
                 float cx = px + pw - 24.0f * l.u;
                 float cy = iy + item_h * 0.5f;

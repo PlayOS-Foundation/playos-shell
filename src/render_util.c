@@ -785,14 +785,47 @@ static int  s_fonts_ready;
 
 #define N_OF(a) (sizeof(a) / sizeof((a)[0]))
 
+static int
+font_paths_exist(const char *const *paths, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        if (FileExists(paths[i]))
+            return 1;
+    return 0;
+}
+
 static Font
 load_family_face(const char *const *paths, size_t n,
-                 const char *const *fallback, size_t fn)
+                 const char *const *fallback, size_t fn,
+                 const char *const *legacy, size_t ln)
 {
     Font f = load_first_font(paths, n);
     if (f.texture.id == 0)
         f = load_first_font(fallback, fn);
+    if (f.texture.id == 0)
+        f = load_first_font(legacy, ln);
     return f;
+}
+
+int
+render_font_family_available(const char *id)
+{
+    if (!id || strcmp(id, "default") == 0)
+        return font_paths_exist(k_inter_reg, N_OF(k_inter_reg)) &&
+               font_paths_exist(k_ubuntu_reg, N_OF(k_ubuntu_reg)) &&
+               font_paths_exist(k_grotesk_bold, N_OF(k_grotesk_bold));
+    if (strcmp(id, "inter") == 0)
+        return font_paths_exist(k_inter_reg, N_OF(k_inter_reg)) &&
+               font_paths_exist(k_inter_semi, N_OF(k_inter_semi));
+    if (strcmp(id, "ubuntu") == 0)
+        return font_paths_exist(k_ubuntu_reg, N_OF(k_ubuntu_reg)) &&
+               font_paths_exist(k_ubuntu_med, N_OF(k_ubuntu_med));
+    if (strcmp(id, "plex") == 0)
+        return font_paths_exist(k_plex_reg, N_OF(k_plex_reg)) &&
+               font_paths_exist(k_plex_med, N_OF(k_plex_med)) &&
+               font_paths_exist(k_plex_semi, N_OF(k_plex_semi)) &&
+               font_paths_exist(k_plex_mono, N_OF(k_plex_mono));
+    return 0;
 }
 
 static void
@@ -850,25 +883,33 @@ render_font_load_family(const char *id)
     }
 
     s_ui_font = load_family_face(ui_reg, N_OF(k_inter_reg),
+                                 k_inter_reg, N_OF(k_inter_reg),
                                  k_fallback_reg, N_OF(k_fallback_reg));
     if (s_ui_font.texture.id == 0) {
         PLAYOS_LOG_W("shell", "UI font not found - using raylib default");
         return;
     }
     s_ui_font_bold = load_family_face(ui_bold, N_OF(k_inter_semi),
+                                      k_inter_semi, N_OF(k_inter_semi),
                                       k_fallback_bold, N_OF(k_fallback_bold));
     s_login_body = load_family_face(body, N_OF(k_inter_reg),
+                                    k_ubuntu_reg, N_OF(k_ubuntu_reg),
                                     k_fallback_reg, N_OF(k_fallback_reg));
     s_login_body_medium = load_family_face(body_med, N_OF(k_inter_reg),
+                                           k_ubuntu_med, N_OF(k_ubuntu_med),
                                            k_fallback_reg,
                                            N_OF(k_fallback_reg));
     s_login_display = load_family_face(disp, N_OF(k_inter_reg),
+                                       k_grotesk_bold, N_OF(k_grotesk_bold),
                                        k_fallback_bold,
                                        N_OF(k_fallback_bold));
     s_login_display_semibold = load_family_face(disp_semi, N_OF(k_inter_reg),
+                                                k_grotesk_semi,
+                                                N_OF(k_grotesk_semi),
                                                 k_fallback_bold,
                                                 N_OF(k_fallback_bold));
     s_login_mono = load_family_face(mono, N_OF(k_space_mono),
+                                    k_space_mono, N_OF(k_space_mono),
                                     k_fallback_reg, N_OF(k_fallback_reg));
 }
 
