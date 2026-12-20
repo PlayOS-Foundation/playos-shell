@@ -32,8 +32,8 @@
 #include "playos-runtime/trusted_control.h"
 #endif
 
-#define HOME_TILE_UNSEL   144.0f
-#define HOME_TILE_SEL     176.0f
+#define HOME_TILE_UNSEL   180.0f
+#define HOME_TILE_SEL     196.0f
 #define HOME_TILE_GAP     16.0f
 #define HOME_SUBCARD_MAXW 768.0f
 #define HOME_SUBCARD_GAP  16.0f
@@ -837,7 +837,7 @@ screen_home_draw(struct playos_shell *s)
         float header_h = 38.0f * u;
         float header_bottom = safe_y + header_h;
         float footer_top = h - safe_y;
-        float main_cy = (header_bottom + footer_top) * 0.5f;
+        (void)footer_top;
         float meta_scale = xmb_font_scale(15.0f, u);
         float title_scale = xmb_font_scale(42.0f, u);
         float meta_px = (float)render_font_size(meta_scale);
@@ -845,17 +845,10 @@ screen_home_draw(struct playos_shell *s)
         float gap_xs = 4.0f * u;
         float gap_main = 32.0f * u;
         float gap_section = 24.0f * u;
-        float gap_label = 16.0f * u;
         float tile_h = HOME_TILE_SEL * u;
         float sub_h = 66.0f * u;
-        float label_scale = xmb_font_scale(15.0f, u);
-        float label_px = (float)render_font_size(label_scale);
         float hero_h = meta_px + gap_xs + title_px;
-        float tile_section_h = label_px + gap_label + tile_h;
-        float stage_h = tile_section_h + gap_main + hero_h + gap_section
-                      + sub_h;
-        float stage_top = main_cy - stage_h * 0.5f;
-        float tile_top = stage_top + label_px + gap_label;
+        float tile_top = header_bottom + 44.0f * u;
         float tile_cy = tile_top + tile_h * 0.5f;
         float hero_top = tile_top + tile_h + gap_main;
         float sub_top = hero_top + hero_h + gap_section;
@@ -864,11 +857,6 @@ screen_home_draw(struct playos_shell *s)
         char meta[256];
         const char *title_text;
         int kind = home_item_kind(&s->home, s->home.tile);
-
-        render_draw_text_face(RENDER_FONT_BODY_MEDIUM, "RECENT GAMES",
-                              safe_x, stage_top, label_scale,
-                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
-                              XMB_ON_SURF_VAR_B, 0.95f);
 
         /* Cover-tile row: Store | games | Library. */
         for (int i = 0; i < home_item_count(s); i++) {
