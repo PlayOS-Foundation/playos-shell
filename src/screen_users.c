@@ -844,12 +844,12 @@ users_draw_strip_node(struct playos_shell *s, int idx, float cx,
     (void)color_unused;
 
     if (ad <= 1.0f) {
-        av_design = ui_lerpf(78.0f, 116.0f, 1.0f - ad);
+        av_design = ui_lerpf(117.0f, 174.0f, 1.0f - ad);
         node_op = ui_lerpf(0.65f, 1.0f, 1.0f - ad);
     } else {
         float t = users_clampf(ad - 1.0f, 0.0f, 1.0f);
 
-        av_design = ui_lerpf(78.0f, 64.0f, t);
+        av_design = ui_lerpf(117.0f, 96.0f, t);
         node_op = ui_lerpf(0.65f, 0.35f, t);
     }
     node_op *= opacity;
@@ -907,16 +907,16 @@ users_draw_strip_node(struct playos_shell *s, int idx, float cx,
     icb = ui_lerpf(XMB_ON_SURF_VAR_B, XMB_FOCUS_B, focus);
     ica = node_op;
     if (kind == 2) {
-        float size = ui_lerpf(22.0f, 30.0f, focus) * u;
-        float thick = ui_lerpf(2.0f, 2.6f, focus) * u;
+        float size = ui_lerpf(33.0f, 45.0f, focus) * u;
+        float thick = ui_lerpf(3.0f, 3.9f, focus) * u;
 
         users_draw_plus(cx, av_cy, size, thick, icr, icg, icb, ica);
     } else if (kind == 1) {
-        float size = ui_lerpf(26.0f, 34.0f, focus) * u;
+        float size = ui_lerpf(39.0f, 51.0f, focus) * u;
 
         users_draw_person(cx, av_cy, size, icr, icg, icb, ica);
     } else if (idx == s->users.cursor) {
-        float size = 34.0f * u;
+        float size = 51.0f * u;
 
         shell_icons_draw_icon(s, SHELL_ICON_GAMES,
                               cx - size * 0.5f,
@@ -964,9 +964,9 @@ users_draw_strip_node(struct playos_shell *s, int idx, float cx,
         return;
     {
         char meta[96];
-        float mscale = xmb_font_scale(11.0f, u);
+        float mscale = xmb_font_scale(15.0f, u);
         float mpx = (float)render_font_size(mscale);
-        float tw, ph = 22.0f * u;
+        float tw, ph = 30.0f * u;
 
         if (kind == 0)
             users_last_active_text(s->users.users[idx - 1].last_active_at,
