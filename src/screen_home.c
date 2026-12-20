@@ -179,9 +179,11 @@ home_update_scroll(struct playos_shell *s)
         return;
     }
     if (s->home.tile >= 1) {
-        /* From the first recent game onward keep the selected tile centered
-         * while the row scrolls underneath it. */
-        target = safe_x + (sel_left + sel_right) * 0.5f - w * 0.5f;
+        /* From the first recent game onward the selector stays at the
+         * leftmost tile slot and the row scrolls leftwards underneath it. */
+        target = (sel_left + sel_right) * 0.5f - HOME_TILE_SEL * u * 0.5f;
+        if (target < 0.0f)
+            target = 0.0f;
     } else {
         float dmin = sel_right - (w - safe_x);
         float dmax = sel_left - safe_x;
