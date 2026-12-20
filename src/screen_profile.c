@@ -293,7 +293,7 @@ screen_profile_draw(struct playos_shell *s)
 
     render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
     xmb_draw_home_backdrop(s, u);
-    xmb_draw_topbar(s, u, -1);
+    xmb_draw_topbar(s, u, 3);
 
     shell_profile_color_rgb(s->profile_color[0] ? s->profile_color : "blue",
                             &pr, &pg, &pb);

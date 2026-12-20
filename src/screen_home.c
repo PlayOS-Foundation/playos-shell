@@ -508,9 +508,9 @@ screen_home_update(struct playos_shell *s)
         }
     } else if (s->home.focus == 2) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
-            s->home.nav = (s->home.nav + 3) % 4;
+            s->home.nav = (s->home.nav + 4) % 5;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
-            s->home.nav = (s->home.nav + 1) % 4;
+            s->home.nav = (s->home.nav + 1) % 5;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) ||
                    shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             s->home.focus = 0;
@@ -522,6 +522,9 @@ screen_home_update(struct playos_shell *s)
                 return;
             } else if (s->home.nav == 2) {
                 shell_switch_screen(s, SCREEN_NETWORK);
+                return;
+            } else if (s->home.nav == 3) {
+                shell_switch_screen(s, SCREEN_PROFILE);
                 return;
             } else {
                 s->settings_pending_tab = -1;
