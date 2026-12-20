@@ -290,10 +290,10 @@ xmb_draw_selection_backfill(float x, float y, float w, float h, float radius,
      * near the edges are covered by fewer layers, so the glow falls off
      * smoothly all the way to transparent. */
     const int layers = 10;
-    const float a = 0.024f;
+    const float a = 0.010f;
 
     xmb_draw_glow_ellipse(cx, cy, w * 0.50f, h * 0.76f,
-                          r, g, b, 0.10f);
+                          r, g, b, 0.05f);
     for (int k = layers; k >= 1; k--) {
         float grow = (float)k * 0.40f * u;
 
