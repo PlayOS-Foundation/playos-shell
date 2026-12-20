@@ -580,17 +580,13 @@ screen_home_draw(struct playos_shell *s)
                               : (gi >= 0 ? s->game_names[gi] : "Game");
             float scale = xmb_font_scale(30.0f, u);
             float px = (float)render_font_size(scale);
-            float tw = render_text_width_face(RENDER_FONT_DISPLAY, title,
-                                              scale);
             float gap_cy = tile_top
                          + (HOME_TILE_UNSEL + HOME_TILE_SEL) * 0.5f * u;
-            float tx = w - safe_x - tw;
+            float tx = safe_x + (HOME_TILE_SEL + HOME_TILE_GAP) * u;
 
-            if (tx < safe_x)
-                tx = safe_x;
             render_draw_text_face_clipped(RENDER_FONT_DISPLAY, title,
                                           tx, gap_cy - px * 0.5f, scale,
-                                          w - 2.0f * safe_x,
+                                          w - safe_x - tx,
                                           XMB_ON_SURF_R, XMB_ON_SURF_G,
                                           XMB_ON_SURF_B, 0.95f);
         }
