@@ -340,6 +340,9 @@ draw_list_row(struct playos_shell *s, float u, float x, float y, float w,
         render_draw_rect_rounded(x, y, w, h, radius,
                                  XMB_SURF_HIGH_R, XMB_SURF_HIGH_G,
                                  XMB_SURF_HIGH_B, 0.88f);
+        render_draw_rect_rounded_lines(x, y, w, h, radius, 2.0f * u,
+                                       XMB_FOCUS_R, XMB_FOCUS_G,
+                                       XMB_FOCUS_B, 1.0f);
     } else {
         render_draw_rect_rounded(x, y, w, h, radius,
                                  XMB_SURF_CONT_R, XMB_SURF_CONT_G,
@@ -453,26 +456,16 @@ draw_wifi_left_panel(struct playos_shell *s, float u, float x, float y,
                               0.95f);
     }
 
-    if (connected) {
-        xmb_draw_glow(x + w * 0.5f, card_y + card_h * 0.5f,
-                      card_h * 0.55f,
-                      XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B,
-                      0.20f);
-        render_draw_rect_rounded(x, card_y, w, card_h, 16.0f * u,
-                                 XMB_SURF_HIGH_R, XMB_SURF_HIGH_G,
-                                 XMB_SURF_HIGH_B, 0.88f);
-        render_draw_rect_rounded_lines(x, card_y, w, card_h, 16.0f * u,
-                                       2.0f * u, XMB_FOCUS_R, XMB_FOCUS_G,
-                                       XMB_FOCUS_B, 1.0f);
-    } else {
-        render_draw_rect_rounded(x, card_y, w, card_h, 16.0f * u,
-                                 XMB_SURF_CONT_R, XMB_SURF_CONT_G,
-                                 XMB_SURF_CONT_B, 0.78f);
-        render_draw_rect_rounded_lines(x, card_y, w, card_h, 16.0f * u,
-                                       1.0f * u, XMB_OUTLINE_VAR_R,
-                                       XMB_OUTLINE_VAR_G, XMB_OUTLINE_VAR_B,
-                                       0.85f);
-    }
+    /* This panel is informational, never a cursor target on the Wi-Fi tab:
+     * keep the bright focus outline for the selected row in the right-hand
+     * list so only the current selection reads as focused. */
+    render_draw_rect_rounded(x, card_y, w, card_h, 16.0f * u,
+                             XMB_SURF_CONT_R, XMB_SURF_CONT_G,
+                             XMB_SURF_CONT_B, 0.78f);
+    render_draw_rect_rounded_lines(x, card_y, w, card_h, 16.0f * u,
+                                   1.0f * u, XMB_OUTLINE_VAR_R,
+                                   XMB_OUTLINE_VAR_G, XMB_OUTLINE_VAR_B,
+                                   0.85f);
 
     shell_icons_draw_icon(s, SHELL_ICON_NETWORK,
                           x + pad + (icon_d - 22.0f * u) * 0.5f,
