@@ -182,9 +182,20 @@ home_update_scroll(struct playos_shell *s)
         return;
     }
     if (s->home.tile >= 1) {
+        int total = home_item_count(s);
+        int cap_tile = total - 5;
+
         /* From the first recent game onward the selector stays at the
-         * leftmost tile slot and the row scrolls leftwards underneath it. */
-        target = sel_left;
+         * leftmost tile slot while the row scrolls underneath it. Once the
+         * selector reaches five tiles before the end, freeze the row and let
+         * the selector move across the last five tiles (ending on Game
+         * Library); scrolling resumes when moving back past that point. */
+        if (cap_tile >= 1 && s->home.tile >= cap_tile) {
+            target = (float)cap_tile
+                   * (HOME_TILE_UNSEL + HOME_TILE_GAP) * u;
+        } else {
+            target = sel_left;
+        }
         if (target < 0.0f)
             target = 0.0f;
     } else {
