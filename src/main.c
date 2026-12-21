@@ -1467,6 +1467,15 @@ main(int argc, char *argv[])
                     s->touch_down_y <= s->topbar_user_y + s->topbar_user_h) {
                     PLAYOS_LOG_I("shell", "topbar user tap -> profile");
                     shell_switch_screen(s, SCREEN_PROFILE);
+                } else if (tap && s->current_screen == SCREEN_LIBRARY &&
+                           s->library_search_valid &&
+                           s->touch_down_x >= s->library_search_x &&
+                           s->touch_down_x <= s->library_search_x + s->library_search_w &&
+                           s->touch_down_y >= s->library_search_y &&
+                           s->touch_down_y <= s->library_search_y + s->library_search_h) {
+                    s->library_view.sidebar_open =
+                        !s->library_view.sidebar_open;
+                    shell_ui_tone_play(s, SHELL_TONE_MOVE);
                 }
             }
         } else {

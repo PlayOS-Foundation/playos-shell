@@ -53,6 +53,7 @@ struct shell_library_view_state {
     int filter;
     int cursor;
     int pending_filter;
+    int sidebar_open;
 };
 
 struct shell_system_view_state {

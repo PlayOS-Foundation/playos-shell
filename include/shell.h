@@ -123,6 +123,8 @@ struct playos_shell {
     double touch_down_at;
     float topbar_user_x, topbar_user_y, topbar_user_w, topbar_user_h;
     bool topbar_user_valid;
+    float library_search_x, library_search_y, library_search_w, library_search_h;
+    bool library_search_valid;
     bool topbar_focus;          /* top bar owns D-pad input (non-Home screens) */
     int  topbar_nav;            /* 0 Games, 1 Media, 2 Network, 3 User, 4 Settings */
     struct shell_reserved_fd reserved_fds[SHELL_MAX_RESERVED_FDS];

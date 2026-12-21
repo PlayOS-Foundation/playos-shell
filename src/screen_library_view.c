@@ -14,6 +14,8 @@
 #include "library_model.h"
 #include "library_placeholder.h"
 #include "cover_registry.h"
+#include "shell_icons.h"
+#include "icon_registry.h"
 #include "raylib.h"
 
 #include <stdio.h>
@@ -46,6 +48,7 @@ screen_library_view_enter(struct playos_shell *s)
     s->library_view.filter = s->library_view.pending_filter;
     s->library_view.pending_filter = LIBRARY_FILTER_ALL;
     s->library_view.cursor = 0;
+    s->library_view.sidebar_open = 0;
 }
 
 bool
@@ -189,6 +192,11 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
                                    XMB_OUTLINE_VAR_B, 0.80f);
 
     /* Search placeholder field. */
+    s->library_search_x = inner_x;
+    s->library_search_y = cursor_y;
+    s->library_search_w = inner_w;
+    s->library_search_h = search_h;
+    s->library_search_valid = true;
     render_draw_rect_rounded(inner_x, cursor_y, inner_w, search_h,
                              10.0f * u, XMB_SURF_LOW_R, XMB_SURF_LOW_G,
                              XMB_SURF_LOW_B, 0.88f);
@@ -309,6 +317,37 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
 }
 
 static void
+library_draw_search_rail(struct playos_shell *s, float u, float x, float y,
+                         float w, float h)
+{
+    float pad = 12.0f * u;
+    float btn_sz = w - pad * 2.0f;
+    float bx = x + pad;
+    float by = y + pad;
+    float icon_sz = 22.0f * u;
+
+    render_draw_rect_rounded(x, y, w, h, 18.0f * u,
+                             XMB_SURF_CONT_R, XMB_SURF_CONT_G,
+                             XMB_SURF_CONT_B, 0.72f);
+    render_draw_rect_rounded_lines(x, y, w, h, 18.0f * u, 1.0f * u,
+                                   XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
+                                   XMB_OUTLINE_VAR_B, 0.80f);
+    render_draw_rect_rounded(bx, by, btn_sz, btn_sz, 12.0f * u,
+                             XMB_SURF_LOW_R, XMB_SURF_LOW_G,
+                             XMB_SURF_LOW_B, 0.88f);
+    shell_icons_draw_icon(s, SHELL_ICON_SEARCH,
+                          bx + (btn_sz - icon_sz) * 0.5f,
+                          by + (btn_sz - icon_sz) * 0.5f, icon_sz,
+                          XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
+                          0.98f);
+    s->library_search_x = bx;
+    s->library_search_y = by;
+    s->library_search_w = btn_sz;
+    s->library_search_h = btn_sz;
+    s->library_search_valid = true;
+}
+
+static void
 library_draw_content(struct playos_shell *s, float u,
                             const struct library_provider *provider)
 {
@@ -324,10 +363,16 @@ library_draw_content(struct playos_shell *s, float u,
     float content_w = w - 2.0f * safe_x;
     float footer_bottom = h - safe_y - 12.0f * u;
     float grid_top = main_top + title_px + 22.0f * u;
+    float rail_w = 64.0f * u;
+    int sidebar_open = s->library_view.sidebar_open;
+    int cols = sidebar_open ? 3 : 4;
+    int page_size = cols * 2;
     float side_w = content_w * 0.22f;
-    float grid_x = safe_x + side_w + gap;
-    float grid_w = content_w - side_w - gap;
-    float card_w = (grid_w - gap * 2.0f) / 3.0f;
+    float grid_x = sidebar_open ? safe_x + side_w + gap
+                                : safe_x + rail_w + gap;
+    float grid_w = sidebar_open ? content_w - side_w - gap
+                                : content_w - rail_w - gap;
+    float card_w = (grid_w - gap * (float)(cols - 1)) / (float)cols;
     float card_h = (footer_bottom - grid_top - gap) * 0.5f;
     float title_card_scale = xmb_font_scale(18.0f, u);
     float sub_card_scale = xmb_font_scale(14.0f, u);
@@ -355,18 +400,23 @@ library_draw_content(struct playos_shell *s, float u,
                           main_top, title_scale,
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
 
-    page = n > 0 ? s->library_view.cursor / 6 : 0;
-    pages = (n + 5) / 6;
+    page = n > 0 ? s->library_view.cursor / page_size : 0;
+    pages = (n + page_size - 1) / page_size;
     if (pages < 1)
         pages = 1;
 
-    library_draw_sidebar(s, u, safe_x, grid_top, side_w,
-                         footer_bottom - grid_top, counts, n, page, pages);
+    if (sidebar_open) {
+        library_draw_sidebar(s, u, safe_x, grid_top, side_w,
+                             footer_bottom - grid_top, counts, n, page, pages);
+    } else {
+        library_draw_search_rail(s, u, safe_x, grid_top, rail_w,
+                                 footer_bottom - grid_top);
+    }
 
-    first = page * 6;
+    first = page * page_size;
     show = n - first;
-    if (show > 6)
-        show = 6;
+    if (show > page_size)
+        show = page_size;
     for (int slot = 0; slot < show; slot++) {
         int k = first + slot;
         int ei = vis[k];
@@ -374,8 +424,8 @@ library_draw_content(struct playos_shell *s, float u,
         if (!e)
             continue;
         int focused = (k == s->library_view.cursor) && !s->topbar_focus;
-        float col = (float)(slot % 3);
-        float row = (float)(slot / 3);
+        float col = (float)(slot % cols);
+        float row = (float)(slot / cols);
         float x = grid_x + col * (card_w + gap);
         float y = grid_top + row * (card_h + gap);
         float rad = 20.0f * u;
@@ -488,7 +538,8 @@ screen_library_view_update(struct playos_shell *s)
         return;
     }
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST)) {
-        shell_toast_push(s, "Game Library search coming soon", 2.5);
+        s->library_view.sidebar_open = !s->library_view.sidebar_open;
+        shell_ui_tone_play(s, SHELL_TONE_MOVE);
         return;
     }
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
@@ -504,27 +555,34 @@ screen_library_view_update(struct playos_shell *s)
         cursor = 0;
     if (cursor >= n)
         cursor = n - 1;
-    if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
-        cursor = library_model_move(cursor, LIBRARY_MOVE_LEFT, n, 3);
-    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
-        cursor = library_model_move(cursor, LIBRARY_MOVE_RIGHT, n, 3);
-    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-        if (cursor < 3) {
-            shell_topbar_focus_enter(s);
+    {
+        int cols = s->library_view.sidebar_open ? 3 : 4;
+
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
+            cursor = library_model_move(cursor, LIBRARY_MOVE_LEFT, n, cols);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
+            cursor = library_model_move(cursor, LIBRARY_MOVE_RIGHT, n, cols);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+            if (cursor < cols) {
+                shell_topbar_focus_enter(s);
+                return;
+            }
+            cursor = library_model_move(cursor, LIBRARY_MOVE_UP, n, cols);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
+            cursor = library_model_move(cursor, LIBRARY_MOVE_DOWN, n, cols);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+            const struct library_entry *e =
+                provider->get(provider->ctx, vis[cursor]);
+            if (e && e->installed)
+                shell_toast_push(s,
+                                 "Placeholder game — launch not wired yet",
+                                 3.0);
+            else
+                shell_toast_push(s,
+                                 "Placeholder — Store download coming soon",
+                                 3.0);
             return;
         }
-        cursor = library_model_move(cursor, LIBRARY_MOVE_UP, n, 3);
-    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
-        cursor = library_model_move(cursor, LIBRARY_MOVE_DOWN, n, 3);
-    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-        const struct library_entry *e = provider->get(provider->ctx, vis[cursor]);
-        if (e && e->installed)
-            shell_toast_push(s,
-                             "Placeholder game — launch not wired yet", 3.0);
-        else
-            shell_toast_push(s,
-                             "Placeholder — Store download coming soon", 3.0);
-        return;
     }
     s->library_view.cursor = cursor;
 }
@@ -541,6 +599,7 @@ screen_library_view_draw(struct playos_shell *s)
     if (w <= 0 || h <= 0)
         return;
     u = h / 720.0f;
+    s->library_search_valid = false;
     render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
     xmb_draw_home_backdrop(s, u);
     xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
