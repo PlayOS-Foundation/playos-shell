@@ -213,6 +213,7 @@ set(SHELL_SOURCES
     src/screen_profile.c
     src/screen_media.c
     src/shell_fonts.c
+    src/shell_transition.c
     src/render_util.c
     src/sdf_math.c
     src/shell_svg.c
@@ -371,6 +372,14 @@ if(BUILD_TESTS)
     target_include_directories(test_update_flow PRIVATE src)
     target_compile_options(test_update_flow PRIVATE -Wall -Wextra)
     add_test(NAME update_flow COMMAND test_update_flow)
+
+    # Sprint 81: pure shell transition timing/easing state machine
+    add_executable(test_transition
+        tests/test_transition.c
+        src/shell_transition.c)
+    target_include_directories(test_transition PRIVATE src)
+    target_compile_options(test_transition PRIVATE -Wall -Wextra)
+    add_test(NAME transition COMMAND test_transition)
 
     # Sprint 54: pure shader-source translator, no GL/raylib link dependency
     add_executable(test_shader_compat tests/test_shader_compat.c)
