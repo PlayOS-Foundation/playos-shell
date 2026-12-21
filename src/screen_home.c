@@ -615,6 +615,7 @@ screen_home_draw(struct playos_shell *s)
         int nav_focus = (s->home.focus == 2);
         float tile_pos = nav_focus ? -1000.0f : s->home.tile_pos;
         float sel_left = safe_x;
+        float sel_width = HOME_TILE_SEL * u;
 
         /* Cover-tile row: Store | games | Library. Selected tile grows 25%
          * anchored at its top-left corner (extends right/down). While the top
@@ -627,8 +628,10 @@ screen_home_draw(struct playos_shell *s)
             float cx = x_cursor + base_w * 0.5f;
             float cy = tile_top + base_w * 0.5f;
 
-            if (i == s->home.tile)
+            if (i == s->home.tile) {
                 sel_left = x_cursor;
+                sel_width = base_w;
+            }
             if (cx + base_w * 0.5f >= 0.0f && cx - base_w * 0.5f <= w)
                 home_draw_tile(s, i, cx, cy, u, focus);
             x_cursor += base_w + gap_tiles;
@@ -644,7 +647,7 @@ screen_home_draw(struct playos_shell *s)
             float px = (float)render_font_size(scale);
             float gap_cy = tile_top
                          + (HOME_TILE_UNSEL + HOME_TILE_SEL) * 0.5f * u;
-            float tx = sel_left;
+            float tx = sel_left + sel_width + gap_tiles;
 
             render_draw_text_face_clipped(RENDER_FONT_DISPLAY, title,
                                           tx, gap_cy - px * 0.5f, scale,
