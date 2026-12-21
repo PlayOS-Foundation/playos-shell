@@ -13,6 +13,7 @@
 #include "xmb_ui.h"
 #include "home_model.h"
 #include "library_model.h"
+#include "screen_library_view.h"
 #include "shell_hud.h"
 #include "shell_icons.h"
 #include "icon_registry.h"
@@ -491,6 +492,11 @@ screen_home_update(struct playos_shell *s)
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
             s->home.focus = 2;
             s->home.nav = 0;
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
+                   home_item_kind(&s->home, s->home.tile) == 2) {
+            screen_library_view_set_filter(s, LIBRARY_FILTER_ALL);
+            shell_switch_screen(s, SCREEN_LIBRARY);
+            return;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
             int kind = home_item_kind(&s->home, s->home.tile);
             if (kind == 0) {
@@ -653,6 +659,18 @@ screen_home_draw(struct playos_shell *s)
                                           XMB_ON_SURF_R, XMB_ON_SURF_G,
                                           XMB_ON_SURF_B,
                                           0.95f * s->home.title_alpha);
+        }
+        if (!nav_focus &&
+            home_item_kind(&s->home, s->home.tile) == 2) {
+            float preview_top = tile_top + HOME_TILE_SEL * u + 26.0f * u;
+            float preview_bottom = h - XMB_SAFE_Y * u - 12.0f * u;
+
+            if (preview_bottom > preview_top + 70.0f * u)
+                screen_library_view_draw_preview(s, u, safe_x,
+                                                 preview_top,
+                                                 w - 2.0f * safe_x,
+                                                 preview_bottom - preview_top,
+                                                 s->home.title_alpha);
         }
         if (s->library.filter[0] && s->home.count == 0) {
             const char *msg = "No games match your search";

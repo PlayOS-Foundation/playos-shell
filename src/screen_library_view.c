@@ -546,3 +546,97 @@ screen_library_view_draw(struct playos_shell *s)
     xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
     library_draw_content(s, u, provider);
 }
+
+/* Compact Home preview of the real Game Library grid (all games). */
+void
+screen_library_view_draw_preview(struct playos_shell *s, float u,
+                                 float x, float y, float w, float h,
+                                 float alpha)
+{
+    const struct library_provider *provider = library_placeholder_provider();
+    int vis[16];
+    int n = library_model_visible(provider, LIBRARY_FILTER_ALL, vis, 16);
+    const int cols = 6;
+    const int rows = 2;
+    float gap = 14.0f * u;
+    float aspect = 288.0f / 253.0f;
+    float card_w, card_h, total_w, total_h, gx, gy;
+    float title_scale = xmb_font_scale(12.0f, u);
+    float sub_scale = xmb_font_scale(9.5f, u);
+    float title_px = (float)render_font_size(title_scale);
+    float sub_px = (float)render_font_size(sub_scale);
+    float pad_x = 10.0f * u;
+    float pad_y = 6.0f * u;
+    float info_h = pad_y * 2.0f + title_px + 1.0f * u + sub_px;
+
+    (void)s;
+    if (n <= 0 || w <= 0.0f || h <= 0.0f || alpha <= 0.0f)
+        return;
+    if (n > cols * rows)
+        n = cols * rows;
+
+    card_h = (h - gap * (float)(rows - 1)) / (float)rows;
+    card_w = card_h * aspect;
+    total_w = card_w * (float)cols + gap * (float)(cols - 1);
+    if (total_w > w) {
+        card_w = (w - gap * (float)(cols - 1)) / (float)cols;
+        card_h = card_w / aspect;
+        total_w = card_w * (float)cols + gap * (float)(cols - 1);
+    }
+    total_h = card_h * (float)rows + gap * (float)(rows - 1);
+    gx = x + (w - total_w) * 0.5f;
+    gy = y + (h - total_h) * 0.5f;
+
+    for (int slot = 0; slot < n; slot++) {
+        const struct library_entry *e =
+            provider->get(provider->ctx, vis[slot]);
+        float col = (float)(slot % cols);
+        float row = (float)(slot / cols);
+        float cx = gx + col * (card_w + gap);
+        float cy = gy + row * (card_h + gap);
+        float rad = 14.0f * u;
+        float cover_h = card_h - info_h;
+        char sub[64];
+
+        if (!e)
+            continue;
+        render_draw_rect_rounded(cx, cy, card_w, card_h, rad,
+                                 XMB_SURF_CONT_R, XMB_SURF_CONT_G,
+                                 XMB_SURF_CONT_B, 0.78f * alpha);
+        render_draw_rect_rounded_lines(cx, cy, card_w, card_h, rad,
+                                       1.0f * u, XMB_OUTLINE_VAR_R,
+                                       XMB_OUTLINE_VAR_G, XMB_OUTLINE_VAR_B,
+                                       0.70f * alpha);
+        library_draw_cover(e, cx + 6.0f * u, cy + 6.0f * u,
+                           card_w - 12.0f * u, cover_h - 6.0f * u,
+                           alpha * (e->installed ? 0.95f : 0.78f));
+        snprintf(sub, sizeof(sub), "%s  •  %s", e->source, e->size);
+        render_draw_text_face_clipped(RENDER_FONT_DISPLAY_SEMIBOLD,
+                                      e->title, cx + pad_x,
+                                      cy + cover_h + pad_y - 2.0f * u,
+                                      title_scale, card_w - pad_x * 2.0f,
+                                      XMB_ON_SURF_R, XMB_ON_SURF_G,
+                                      XMB_ON_SURF_B, alpha);
+        render_draw_text_face_clipped(RENDER_FONT_BODY, sub,
+                                      cx + pad_x,
+                                      cy + cover_h + pad_y + title_px
+                                          + 1.0f * u,
+                                      sub_scale, card_w - pad_x * 2.0f,
+                                      XMB_ON_SURF_VAR_R,
+                                      XMB_ON_SURF_VAR_G,
+                                      XMB_ON_SURF_VAR_B, 0.90f * alpha);
+        if (e->installed) {
+            float ir = 3.2f * u;
+            render_draw_circle(cx + card_w - pad_x - ir,
+                               cy + cover_h + pad_y + title_px * 0.5f,
+                               ir, XMB_PRIMARY_R, XMB_PRIMARY_G,
+                               XMB_PRIMARY_B, 0.85f * alpha);
+        } else {
+            library_draw_download_icon(cx + card_w - pad_x - 7.0f * u,
+                                       cy + cover_h + pad_y + title_px * 0.5f,
+                                       15.0f * u, XMB_OUTLINE_R,
+                                       XMB_OUTLINE_G, XMB_OUTLINE_B,
+                                       0.85f * alpha);
+        }
+    }
+}
