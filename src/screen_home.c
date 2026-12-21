@@ -637,12 +637,10 @@ screen_home_draw(struct playos_shell *s)
             x_cursor += base_w + gap_tiles;
         }
 
-        if (!nav_focus && s->home.title_alpha > 0.01f) {
+        if (!nav_focus && s->home.title_alpha > 0.01f &&
+            home_item_kind(&s->home, s->home.tile) == 1) {
             int gi = home_selected_game(s);
-            int kind = home_item_kind(&s->home, s->home.tile);
-            const char *title = kind == 0 ? "PlayOS Store"
-                              : kind == 2 ? "Game Library"
-                              : (gi >= 0 ? s->game_names[gi] : "Game");
+            const char *title = gi >= 0 ? s->game_names[gi] : "Game";
             float scale = xmb_font_scale(27.0f, u);
             float px = (float)render_font_size(scale);
             float gap_cy = tile_top
