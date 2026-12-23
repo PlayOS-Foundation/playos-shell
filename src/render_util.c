@@ -47,8 +47,6 @@ color_from_rgba(float r, float g, float b, float a)
 }
 
 static bool s_offscreen_capture = false;
-static float s_frame_offset_x = 0.0f;
-static float s_frame_offset_y = 0.0f;
 
 void
 render_capture_begin(void)
@@ -63,20 +61,10 @@ render_capture_end(void)
 }
 
 void
-render_set_frame_offset(float dx, float dy)
-{
-    s_frame_offset_x = dx;
-    s_frame_offset_y = dy;
-}
-
-void
 render_begin_frame(float r, float g, float b, float a)
 {
-    if (!s_offscreen_capture) {
+    if (!s_offscreen_capture)
         BeginDrawing();
-        if (s_frame_offset_x != 0.0f || s_frame_offset_y != 0.0f)
-            rlTranslatef(s_frame_offset_x, s_frame_offset_y, 0.0f);
-    }
     ClearBackground(color_from_rgba(r, g, b, a));
 }
 
@@ -481,8 +469,7 @@ render_draw_rect_rounded_lines(float x, float y, float w, float h,
 void
 render_begin_scissor(int x, int y, int w, int h)
 {
-    BeginScissorMode(x + (int)lroundf(s_frame_offset_x),
-                     y + (int)lroundf(s_frame_offset_y), w, h);
+    BeginScissorMode(x, y, w, h);
 }
 
 void

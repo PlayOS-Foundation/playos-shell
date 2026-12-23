@@ -50,6 +50,9 @@ float  shell_transition_fade_alpha(const struct shell_transition *t, double now_
 float  shell_transition_overlay_alpha(const struct shell_transition *t, double now_ms);
 double shell_transition_slide_offset(const struct shell_transition *t, double now_ms,
                                      double screen_w);
+/* S82 PS5-like full-width slide: the outgoing snapshot exits the screen. */
+double shell_transition_slide_offset_full(const struct shell_transition *t,
+                                          double now_ms, double screen_w);
 bool   shell_transition_needs_fade_switch(const struct shell_transition *t,
                                           double now_ms);
 bool   shell_transition_done(const struct shell_transition *t, double now_ms);

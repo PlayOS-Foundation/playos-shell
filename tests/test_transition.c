@@ -109,6 +109,14 @@ main(void)
     CHECK(shell_transition_fallback_kind(SHELL_TRANSITION_NONE) == SHELL_TRANSITION_NONE,
           "none stays none");
 
+    /* PS5-like SLIDE exits the full screen width in the nav direction. */
+    shell_transition_start(&t, SHELL_TRANSITION_SLIDE, -1, 0, 1, 0.0);
+    CHECK(shell_transition_slide_offset_full(&t, 200.0, 1920.0) == -1920.0,
+          "full slide exits left");
+    shell_transition_start(&t, SHELL_TRANSITION_SLIDE, 1, 1, 0, 0.0);
+    CHECK(shell_transition_slide_offset_full(&t, 200.0, 1920.0) == 1920.0,
+          "full slide exits right");
+
     /* S82 top-bar nav step maps to the outgoing slide offset sign. */
     CHECK(shell_transition_slide_direction_for_step(1) == -1,
           "forward step shifts outgoing left");

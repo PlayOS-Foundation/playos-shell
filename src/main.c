@@ -1064,6 +1064,19 @@ shell_screen_owns_hud(const struct playos_shell *s, enum playos_screen screen)
     }
 }
 
+static float
+shell_transition_chrome_height(const struct playos_shell *s,
+                               enum playos_screen screen)
+{
+    float h = (float)s->output_height;
+
+    if (shell_screen_owns_hud(s, screen))
+        return (XMB_SAFE_Y + 46.0f) * h / 720.0f;
+    if (s->status_bar_mode != SHELL_STATUS_BAR_OFF && screen != SCREEN_USERS)
+        return layout_hud_height(h, s->status_bar_mode);
+    return 0.0f;
+}
+
 static void
 shell_draw_screen(struct playos_shell *s, enum playos_screen screen)
 {
@@ -2148,23 +2161,7 @@ main(int argc, char *argv[])
                 s->last_draw_time = s->elapsed_time;
                 shell_status_refresh(s);
 
-                {
-                    float slide_in_x = 0.0f;
-                    if (s->transition.active &&
-                        s->transition.kind == SHELL_TRANSITION_SLIDE &&
-                        s->transition.snapshot_ready) {
-                        double now_ms = s->elapsed_time * 1000.0;
-                        float prog = (float)shell_transition_progress(
-                            &s->transition, now_ms);
-                        float eased = shell_transition_ease_out(prog);
-                        slide_in_x = -(float)s->transition.direction *
-                                     (float)s->output_width * 0.04f *
-                                     (1.0f - eased);
-                    }
-                    render_set_frame_offset(slide_in_x, 0.0f);
-                    shell_draw_screen(s, s->current_screen);
-                    render_set_frame_offset(0.0f, 0.0f);
-                }
+                shell_draw_screen(s, s->current_screen);
 
                 /* S81: veil fade or snapshot compositing over the live
                  * incoming screen. */
@@ -2183,34 +2180,40 @@ main(int argc, char *argv[])
                     } else if (t->snapshot_ready &&
                                g_transition_snapshot.texture.id != 0) {
                         float a = shell_transition_overlay_alpha(t, now_ms);
+                        float dx = 0.0f, dy = 0.0f;
+                        float chrome = 0.0f;
+                        bool clipped = false;
+
+                        if (t->kind == SHELL_TRANSITION_SLIDE) {
+                            /* PS5-like page slide: old content exits the
+                             * screen horizontally under the fixed top bar. */
+                            a = 1.0f;
+                            dx = (float)shell_transition_slide_offset_full(
+                                t, now_ms, (double)tw);
+                            chrome = shell_transition_chrome_height(
+                                s, (enum playos_screen)t->from_screen);
+                        } else if (t->kind == SHELL_TRANSITION_PUSH) {
+                            chrome = shell_transition_chrome_height(
+                                s, (enum playos_screen)t->from_screen);
+                        }
                         if (a > 0.0f) {
-                            float dx = 0.0f, dy = 0.0f;
-                            float dw = tw, dh = th;
-                            float prog = (float)shell_transition_progress(t,
-                                                                          now_ms);
-                            if (t->kind == SHELL_TRANSITION_SLIDE) {
-                                dx = (float)shell_transition_slide_offset(
-                                    t, now_ms, (double)tw);
-                            } else if (t->kind == SHELL_TRANSITION_PUSH) {
-                                /* Forward: outgoing snapshot recedes (1.0→1.04);
-                                 * reverse: it settles back (1.04→1.0). */
-                                float s0 = (t->direction >= 0) ? 1.0f : 1.04f;
-                                float s1 = (t->direction >= 0) ? 1.04f : 1.0f;
-                                float scl = s0 + (s1 - s0) * prog;
-                                dw = tw * scl;
-                                dh = th * scl;
-                                dx = (tw - dw) * 0.5f;
-                                dy = (th - dh) * 0.5f;
+                            if (chrome > 0.0f && chrome < th - 1.0f) {
+                                BeginScissorMode(0, (int)chrome,
+                                                 (int)tw,
+                                                 (int)(th - chrome));
+                                clipped = true;
                             }
                             DrawTexturePro(
                                 g_transition_snapshot.texture.texture,
                                 (Rectangle){ 0.0f, 0.0f,
                                              (float)g_transition_snapshot.width,
                                              -(float)g_transition_snapshot.height },
-                                (Rectangle){ dx, dy, dw, dh },
+                                (Rectangle){ dx, dy, tw, th },
                                 (Vector2){ 0.0f, 0.0f }, 0.0f,
                                 (Color){ 255, 255, 255,
                                          (unsigned char)(a * 255.0f) });
+                            if (clipped)
+                                EndScissorMode();
                         }
                     }
                 }

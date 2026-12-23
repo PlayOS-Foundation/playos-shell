@@ -114,6 +114,17 @@ shell_transition_slide_offset(const struct shell_transition *t, double now_ms,
          * (double)shell_transition_ease_out((float)p);
 }
 
+double
+shell_transition_slide_offset_full(const struct shell_transition *t,
+                                   double now_ms, double screen_w)
+{
+    if (!t)
+        return 0.0;
+    return (double)t->direction * screen_w *
+           (double)shell_transition_ease_out(
+               (float)shell_transition_progress(t, now_ms));
+}
+
 bool
 shell_transition_needs_fade_switch(const struct shell_transition *t, double now_ms)
 {
