@@ -17,8 +17,10 @@
 enum shell_download_state {
     SHELL_DOWNLOAD_NONE = 0,
     SHELL_DOWNLOAD_ACTIVE,
+    SHELL_DOWNLOAD_PAUSED,
     SHELL_DOWNLOAD_COMPLETED,
-    SHELL_DOWNLOAD_FAILED
+    SHELL_DOWNLOAD_FAILED,
+    SHELL_DOWNLOAD_STOPPED
 };
 
 struct shell_download_item {
@@ -32,18 +34,21 @@ struct shell_download_item {
     long long done_bytes;
     char step[32];
     char error[128];
+    double started_at;
     double updated_at;
+    unsigned long order;    /* higher = newer; never reused */
 };
 
 struct shell_downloads {
     struct shell_download_item items[SHELL_DOWNLOAD_MAX];
     int count;
+    unsigned long next_order;
 };
 
 void shell_downloads_init(struct shell_downloads *q);
 
 /* Start/restart an active item; returns NULL if the queue is full of active
- * items. Same id updates the existing entry. */
+ * items. Same id updates the existing entry and moves it to the newest slot. */
 struct shell_download_item *shell_downloads_begin(struct shell_downloads *q,
                                                   const char *id,
                                                   const char *kind,
@@ -64,13 +69,26 @@ void shell_downloads_record_completed(struct shell_downloads *q,
 void shell_downloads_fail(struct shell_downloads *q, const char *id,
                           const char *error, double now);
 
+/* Per-item actions. Return true when the state changed. */
+bool shell_downloads_pause(struct shell_downloads *q, const char *id,
+                           double now);
+bool shell_downloads_resume(struct shell_downloads *q, const char *id,
+                            double now);
+bool shell_downloads_stop(struct shell_downloads *q, const char *id,
+                          double now);
+bool shell_downloads_remove(struct shell_downloads *q, const char *id);
+int  shell_downloads_clear_completed(struct shell_downloads *q);
+
+/* Single chronological queue: newest item first. */
+int shell_downloads_count(const struct shell_downloads *q);
+const struct shell_download_item *
+shell_downloads_at(const struct shell_downloads *q, int index);
+
 int shell_downloads_active_count(const struct shell_downloads *q);
+int shell_downloads_paused_count(const struct shell_downloads *q);
+int shell_downloads_completed_count(const struct shell_downloads *q);
+int shell_downloads_finished_count(const struct shell_downloads *q);
 const struct shell_download_item *
 shell_downloads_active_at(const struct shell_downloads *q, int index);
-
-/* Completed + failed history, newest first. */
-int shell_downloads_recent_count(const struct shell_downloads *q);
-const struct shell_download_item *
-shell_downloads_recent_at(const struct shell_downloads *q, int index);
 
 #endif /* PLAYOS_DOWNLOADS_H */

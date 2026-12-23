@@ -51,13 +51,16 @@ shell_update_modal_visible(const struct shell_update_flow *f)
 {
     if (f == NULL || !f->modal_open)
         return false;
-    return f->phase != SHELL_UPDATE_IDLE && f->phase != SHELL_UPDATE_APPLIED;
+    return f->phase != SHELL_UPDATE_IDLE &&
+           f->phase != SHELL_UPDATE_PAUSED &&
+           f->phase != SHELL_UPDATE_APPLIED;
 }
 
 bool
 shell_update_busy(const struct shell_update_flow *f)
 {
-    return f != NULL && f->phase != SHELL_UPDATE_IDLE;
+    return f != NULL && f->phase != SHELL_UPDATE_IDLE &&
+           f->phase != SHELL_UPDATE_PAUSED;
 }
 
 void
@@ -98,6 +101,40 @@ shell_update_begin_apply(struct shell_update_flow *f)
     f->percent = 0;
     copy_str(f->step, sizeof(f->step), "apply");
     f->error[0] = '\0';
+}
+
+void
+shell_update_pause(struct shell_update_flow *f)
+{
+    if (f == NULL || f->phase != SHELL_UPDATE_DOWNLOADING)
+        return;
+    f->phase = SHELL_UPDATE_PAUSED;
+    f->modal_open = false;
+    copy_str(f->step, sizeof(f->step), "paused");
+}
+
+void
+shell_update_resume(struct shell_update_flow *f)
+{
+    if (f == NULL || f->phase != SHELL_UPDATE_PAUSED)
+        return;
+    f->phase = SHELL_UPDATE_DOWNLOADING;
+    f->modal_open = false;
+    copy_str(f->step, sizeof(f->step), "download");
+}
+
+void
+shell_update_abort(struct shell_update_flow *f)
+{
+    if (f == NULL)
+        return;
+    if (f->phase != SHELL_UPDATE_DOWNLOADING &&
+        f->phase != SHELL_UPDATE_PAUSED)
+        return;
+    f->phase = SHELL_UPDATE_IDLE;
+    f->modal_open = false;
+    f->error[0] = '\0';
+    clear_offer(f);
 }
 
 void
@@ -230,6 +267,7 @@ shell_update_dismiss(struct shell_update_flow *f)
     case SHELL_UPDATE_CHECKING:
     case SHELL_UPDATE_DOWNLOADING:
     case SHELL_UPDATE_APPLYING:
+    case SHELL_UPDATE_PAUSED:
         /* The work continues; only the modal goes away. */
         f->modal_open = false;
         break;

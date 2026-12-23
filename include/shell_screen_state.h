@@ -117,6 +117,11 @@ struct shell_network_state {
     int    view_tab;           /* S78 Network tabs: 0 Overview, 1 Wi-Fi,
                                   2 Downloads, 3 Cloud & Remote */
     int    view_card;          /* focused Overview service card (0..3) */
+
+    int    dl_cursor;          /* selected Downloads queue row */
+    int    dl_top;             /* first visible Downloads queue row */
+    int    dl_actions;         /* Right opened the selected row's actions */
+    int    dl_action;          /* highlighted action index */
 };
 
 struct shell_splash_state {

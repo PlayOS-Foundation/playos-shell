@@ -17,6 +17,7 @@ enum shell_update_phase {
     SHELL_UPDATE_CHECKING,
     SHELL_UPDATE_AVAILABLE,
     SHELL_UPDATE_DOWNLOADING,
+    SHELL_UPDATE_PAUSED,
     SHELL_UPDATE_STAGED,
     SHELL_UPDATE_APPLYING,
     SHELL_UPDATE_APPLIED,
@@ -53,6 +54,13 @@ bool shell_update_busy(const struct shell_update_flow *f);
 void shell_update_begin_check(struct shell_update_flow *f);
 void shell_update_begin_download(struct shell_update_flow *f);
 void shell_update_begin_apply(struct shell_update_flow *f);
+
+/* Pause/resume a download from the Downloads screen. */
+void shell_update_pause(struct shell_update_flow *f);
+void shell_update_resume(struct shell_update_flow *f);
+
+/* Stop/remove the active download and clear the offer. */
+void shell_update_abort(struct shell_update_flow *f);
 
 /* UpdateCheckResult: status is update_available|up_to_date|staged|error. */
 void shell_update_check_result(struct shell_update_flow *f, const char *status,

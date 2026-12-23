@@ -178,6 +178,32 @@ test_reason_fallback(void)
     assert(strcmp(shell_update_reason_text(""), "Update failed") == 0);
 }
 
+static void
+test_pause_resume_abort(void)
+{
+    struct shell_update_flow f;
+
+    shell_update_flow_init(&f);
+    shell_update_begin_download(&f);
+    shell_update_progress(&f, "download", 25);
+    shell_update_pause(&f);
+    assert(f.phase == SHELL_UPDATE_PAUSED);
+    assert(!f.modal_open);
+    assert(!shell_update_busy(&f));
+    assert(strcmp(f.step, "paused") == 0);
+    shell_update_progress(&f, "download", 80);
+    assert(f.percent == 25); /* progress ignored while paused */
+    shell_update_resume(&f);
+    assert(f.phase == SHELL_UPDATE_DOWNLOADING);
+    assert(strcmp(f.step, "download") == 0);
+    shell_update_progress(&f, "download", 80);
+    assert(f.percent == 80);
+    shell_update_abort(&f);
+    assert(f.phase == SHELL_UPDATE_IDLE);
+    assert(!f.modal_open);
+    assert(f.version[0] == '\0');
+}
+
 int
 main(void)
 {
@@ -188,6 +214,7 @@ main(void)
     test_apply_error_keeps_version();
     test_duplicate_and_idle_guards();
     test_reason_fallback();
+    test_pause_resume_abort();
 
     printf("update_flow: ok\n");
     return 0;
