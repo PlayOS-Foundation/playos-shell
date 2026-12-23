@@ -492,7 +492,6 @@ screen_home_update(struct playos_shell *s)
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
             s->home.focus = 2;
             s->home.nav = 0;
-            s->home.nav_step = 0;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
                    home_item_kind(&s->home, s->home.tile) == 2) {
             screen_library_view_set_filter(s, LIBRARY_FILTER_ALL);
@@ -527,28 +526,25 @@ screen_home_update(struct playos_shell *s)
     } else if (s->home.focus == 2) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
             s->home.nav = (s->home.nav + 4) % 5;
-            s->home.nav_step = -1;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
             s->home.nav = (s->home.nav + 1) % 5;
-            s->home.nav_step = 1;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) ||
                    shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             s->home.focus = 0;
-            s->home.nav_step = 0;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
             if (s->home.nav == 0) {
                 s->home.focus = 0;
             } else {
-                int step = s->home.nav_step;
+                s->home.focus = 0;
                 if (s->home.nav == 1) {
-                    shell_switch_screen_dir(s, SCREEN_MEDIA, step);
+                    shell_switch_screen(s, SCREEN_MEDIA);
                 } else if (s->home.nav == 2) {
-                    shell_switch_screen_dir(s, SCREEN_NETWORK, step);
+                    shell_switch_screen(s, SCREEN_NETWORK);
                 } else if (s->home.nav == 3) {
-                    shell_switch_screen_dir(s, SCREEN_PROFILE, step);
+                    shell_switch_screen(s, SCREEN_PROFILE);
                 } else {
                     s->settings_pending_tab = -1;
-                    shell_switch_screen_dir(s, SCREEN_SETTINGS, step);
+                    shell_switch_screen(s, SCREEN_SETTINGS);
                 }
                 return;
             }

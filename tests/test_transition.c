@@ -92,45 +92,6 @@ main(void)
     CHECK(shell_transition_ease_out(-1.0f) == 0.0f, "ease clamp low");
     CHECK(shell_transition_ease_out(2.0f) == 1.0f, "ease clamp high");
 
-    /* Snapshot kinds degrade to the veil fade when capture is unavailable. */
-    CHECK(shell_transition_uses_snapshot(SHELL_TRANSITION_CROSSFADE), "crossfade needs snapshot");
-    CHECK(shell_transition_uses_snapshot(SHELL_TRANSITION_SLIDE), "slide needs snapshot");
-    CHECK(shell_transition_uses_snapshot(SHELL_TRANSITION_PUSH), "push needs snapshot");
-    CHECK(!shell_transition_uses_snapshot(SHELL_TRANSITION_FADE), "fade no snapshot");
-    CHECK(!shell_transition_uses_snapshot(SHELL_TRANSITION_NONE), "none no snapshot");
-    CHECK(shell_transition_fallback_kind(SHELL_TRANSITION_CROSSFADE) == SHELL_TRANSITION_FADE,
-          "crossfade falls back to fade");
-    CHECK(shell_transition_fallback_kind(SHELL_TRANSITION_SLIDE) == SHELL_TRANSITION_FADE,
-          "slide falls back to fade");
-    CHECK(shell_transition_fallback_kind(SHELL_TRANSITION_PUSH) == SHELL_TRANSITION_FADE,
-          "push falls back to fade");
-    CHECK(shell_transition_fallback_kind(SHELL_TRANSITION_FADE) == SHELL_TRANSITION_FADE,
-          "fade stays fade");
-    CHECK(shell_transition_fallback_kind(SHELL_TRANSITION_NONE) == SHELL_TRANSITION_NONE,
-          "none stays none");
-
-    /* PS5-like SLIDE exits the full screen width in the nav direction. */
-    shell_transition_start(&t, SHELL_TRANSITION_SLIDE, -1, 0, 1, 0.0);
-    CHECK(shell_transition_slide_offset_full(&t, 200.0, 1920.0) == -1920.0,
-          "full slide exits left");
-    shell_transition_start(&t, SHELL_TRANSITION_SLIDE, 1, 1, 0, 0.0);
-    CHECK(shell_transition_slide_offset_full(&t, 200.0, 1920.0) == 1920.0,
-          "full slide exits right");
-
-    /* S82 top-bar nav step maps to the outgoing slide offset sign. */
-    CHECK(shell_transition_slide_direction_for_step(1) == -1,
-          "forward step shifts outgoing left");
-    CHECK(shell_transition_slide_direction_for_step(-1) == 1,
-          "back step shifts outgoing right");
-    CHECK(shell_transition_slide_direction_for_step(0) == 0,
-          "no step no direction");
-
-    /* Starting a transition clears the renderer-adjacent state. */
-    t.switched = true;
-    t.snapshot_ready = true;
-    shell_transition_start(&t, SHELL_TRANSITION_FADE, 1, 0, 1, 2000.0);
-    CHECK(!t.switched && !t.snapshot_ready, "start clears switched/snapshot flags");
-
     /* Unknown kind becomes NONE and is inactive. */
     shell_transition_start(&t, 99, 1, 0, 1, 0.0);
     CHECK(!t.active && t.kind == SHELL_TRANSITION_NONE, "unknown kind no-op");

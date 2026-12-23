@@ -16,7 +16,6 @@
 #include "settings.h"
 #include "update_flow.h"
 #include "shell_screen_state.h"
-#include "shell_transition.h"
 
 /* S14 P4 tunables */
 #define PLAYOS_INPUT_ACTIVE_S          0.6   /* keep full rate this long after input */
@@ -88,10 +87,6 @@ struct playos_shell {
     /* ── Screens ── */
     enum playos_screen current_screen;
     enum playos_screen previous_screen;
-    /* S81: screen transition state (pure helpers in shell_transition.c;
-     * the snapshot RenderTexture and compositing live in main.c). */
-    struct shell_transition transition;
-    bool rendered_once;   /* at least one frame drawn; enables transition snapshots */
     /* S70: owned plain-C screen/input state (see shell_screen_state.h) */
     struct shell_home_state         home;
     struct shell_library_view_state library_view;
@@ -132,7 +127,6 @@ struct playos_shell {
     bool library_search_valid;
     bool topbar_focus;          /* top bar owns D-pad input (non-Home screens) */
     int  topbar_nav;            /* 0 Games, 1 Media, 2 Network, 3 User, 4 Settings */
-    int  topbar_nav_step;       /* S82: last top-bar move (+1 right, -1 left) */
     struct shell_reserved_fd reserved_fds[SHELL_MAX_RESERVED_FDS];
     int  reserved_fd_count;    /* Number of valid entries in reserved_fds[] */
     PlayOSControllerState controller;
@@ -370,9 +364,6 @@ void shell_ui_sounds_set_enabled(struct playos_shell *s, bool enabled);
  * Every screen transition goes through this, so the state machine and the
  * enter-time data loading (library scan, Wi-Fi scan, ...) stay in one place. */
 void shell_switch_screen(struct playos_shell *s, enum playos_screen screen);
-/* S82: same switch with the actual top-bar/Home nav step for SLIDE direction. */
-void shell_switch_screen_dir(struct playos_shell *s, enum playos_screen screen,
-                             int nav_step);
 void shell_topbar_focus_enter(struct playos_shell *s);
 int  shell_topbar_selected_nav(const struct playos_shell *s);
 
@@ -644,10 +635,6 @@ void render_draw_text_gradient(const char *text, float x, float y, float scale,
                                float top_r, float top_g, float top_b);
 void render_begin_frame(float r, float g, float b, float a);
 void render_end_frame(struct playos_shell *s);
-/* S81: offscreen snapshot capture — suppress nested BeginDrawing() while a
- * screen draw renders into a RenderTexture2D, then restore the normal path. */
-void render_capture_begin(void);
-void render_capture_end(void);
 void render_screen_dims(int *w, int *h);
 float render_text_width(const char *text, float scale);
 float render_text_width_bold(const char *text, float scale);

@@ -50,17 +50,8 @@ float  shell_transition_fade_alpha(const struct shell_transition *t, double now_
 float  shell_transition_overlay_alpha(const struct shell_transition *t, double now_ms);
 double shell_transition_slide_offset(const struct shell_transition *t, double now_ms,
                                      double screen_w);
-/* S82 PS5-like full-width slide: the outgoing snapshot exits the screen. */
-double shell_transition_slide_offset_full(const struct shell_transition *t,
-                                          double now_ms, double screen_w);
 bool   shell_transition_needs_fade_switch(const struct shell_transition *t,
                                           double now_ms);
 bool   shell_transition_done(const struct shell_transition *t, double now_ms);
-bool   shell_transition_uses_snapshot(int kind);
-int    shell_transition_fallback_kind(int kind);
-/* S82: map an actual top-bar nav step (+1 = right/higher index, -1 = left/
- * lower index, with wrap) to the outgoing snapshot offset sign used by
- * shell_transition_slide_offset() (+1 right, -1 left). */
-int    shell_transition_slide_direction_for_step(int nav_step);
 
 #endif /* PLAYOS_SHELL_TRANSITION_H */

@@ -46,25 +46,10 @@ color_from_rgba(float r, float g, float b, float a)
     };
 }
 
-static bool s_offscreen_capture = false;
-
-void
-render_capture_begin(void)
-{
-    s_offscreen_capture = true;
-}
-
-void
-render_capture_end(void)
-{
-    s_offscreen_capture = false;
-}
-
 void
 render_begin_frame(float r, float g, float b, float a)
 {
-    if (!s_offscreen_capture)
-        BeginDrawing();
+    BeginDrawing();
     ClearBackground(color_from_rgba(r, g, b, a));
 }
 

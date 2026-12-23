@@ -114,17 +114,6 @@ shell_transition_slide_offset(const struct shell_transition *t, double now_ms,
          * (double)shell_transition_ease_out((float)p);
 }
 
-double
-shell_transition_slide_offset_full(const struct shell_transition *t,
-                                   double now_ms, double screen_w)
-{
-    if (!t)
-        return 0.0;
-    return (double)t->direction * screen_w *
-           (double)shell_transition_ease_out(
-               (float)shell_transition_progress(t, now_ms));
-}
-
 bool
 shell_transition_needs_fade_switch(const struct shell_transition *t, double now_ms)
 {
@@ -139,28 +128,4 @@ shell_transition_done(const struct shell_transition *t, double now_ms)
     if (!t || !t->active)
         return true;
     return shell_transition_progress(t, now_ms) >= 1.0;
-}
-
-bool
-shell_transition_uses_snapshot(int kind)
-{
-    return kind == SHELL_TRANSITION_CROSSFADE ||
-           kind == SHELL_TRANSITION_SLIDE ||
-           kind == SHELL_TRANSITION_PUSH;
-}
-
-int
-shell_transition_fallback_kind(int kind)
-{
-    return shell_transition_uses_snapshot(kind) ? SHELL_TRANSITION_FADE : kind;
-}
-
-int
-shell_transition_slide_direction_for_step(int nav_step)
-{
-    if (nav_step > 0)
-        return -1;  /* moving forward/higher: outgoing shifts left */
-    if (nav_step < 0)
-        return 1;   /* moving back/lower: outgoing shifts right */
-    return 0;
 }
