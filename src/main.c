@@ -986,6 +986,7 @@ shell_topbar_focus_enter(struct playos_shell *s)
     s->topbar_nav = topbar_section_for_screen(s->current_screen);
     if (s->topbar_nav < 0)
         s->topbar_nav = 0;
+    s->topbar_nav_step = 0;
     shell_ui_tone_play(s, SHELL_TONE_MOVE);
 }
 
@@ -1003,17 +1004,21 @@ shell_topbar_update(struct playos_shell *s)
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
         s->topbar_nav = (s->topbar_nav + 4) % 5;
+        s->topbar_nav_step = -1;
         shell_ui_tone_play(s, SHELL_TONE_MOVE);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
         s->topbar_nav = (s->topbar_nav + 1) % 5;
+        s->topbar_nav_step = 1;
         shell_ui_tone_play(s, SHELL_TONE_MOVE);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) ||
                shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
         s->topbar_focus = false;
+        s->topbar_nav_step = 0;
         shell_ui_tone_play(s, SHELL_TONE_BACK);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
         int nav = s->topbar_nav;
         int section = topbar_section_for_screen(s->current_screen);
+        int step = s->topbar_nav_step;
 
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
         s->topbar_focus = false;
@@ -1022,14 +1027,14 @@ shell_topbar_update(struct playos_shell *s)
         switch (nav) {
         case 0:
             s->home.focus = 0;
-            shell_switch_screen(s, SCREEN_HOME);
+            shell_switch_screen_dir(s, SCREEN_HOME, step);
             break;
-        case 1: shell_switch_screen(s, SCREEN_MEDIA); break;
-        case 2: shell_switch_screen(s, SCREEN_NETWORK); break;
-        case 3: shell_switch_screen(s, SCREEN_PROFILE); break;
+        case 1: shell_switch_screen_dir(s, SCREEN_MEDIA, step); break;
+        case 2: shell_switch_screen_dir(s, SCREEN_NETWORK, step); break;
+        case 3: shell_switch_screen_dir(s, SCREEN_PROFILE, step); break;
         case 4:
             s->settings_pending_tab = -1;
-            shell_switch_screen(s, SCREEN_SETTINGS);
+            shell_switch_screen_dir(s, SCREEN_SETTINGS, step);
             break;
         }
     }
@@ -1142,7 +1147,7 @@ shell_screen_is_top_level(enum playos_screen screen)
 /* Conservative S81 mapping; S82 refines top-level direction/SLIDE. */
 static int
 shell_transition_choose_kind(enum playos_screen from, enum playos_screen to,
-                             int *direction)
+                             int nav_step, int *direction)
 {
     *direction = 1;
 
@@ -1167,10 +1172,13 @@ shell_transition_choose_kind(enum playos_screen from, enum playos_screen to,
     }
 
     if (shell_screen_is_top_level(from) && shell_screen_is_top_level(to)) {
-        int fs = topbar_section_for_screen(from);
-        int ts = topbar_section_for_screen(to);
-        *direction = (ts >= fs) ? 1 : -1;
-        return SHELL_TRANSITION_CROSSFADE;
+        if (nav_step != 0) {
+            *direction = shell_transition_slide_direction_for_step(nav_step);
+            return SHELL_TRANSITION_SLIDE;
+        }
+        /* Contextual entry into a top-level screen (e.g. Settings → Network,
+         * Media → Home via B) keeps the veil fade. */
+        return SHELL_TRANSITION_FADE;
     }
 
     return SHELL_TRANSITION_FADE;
@@ -1245,11 +1253,17 @@ shell_transition_advance(struct playos_shell *s)
 
     if (!s || !s->transition.active)
         return;
-    if (s->is_suspended) {
+    if (s->is_suspended || s->reduce_motion) {
         shell_transition_settle(s);
         return;
     }
     t = &s->transition;
+    if (t->snapshot_ready && g_transition_snapshot.texture.id != 0 &&
+        (s->output_width != g_transition_snapshot.width ||
+         s->output_height != g_transition_snapshot.height)) {
+        shell_transition_settle(s);
+        return;
+    }
     now_ms = s->elapsed_time * 1000.0;
     if (t->kind == SHELL_TRANSITION_FADE && !t->switched &&
         shell_transition_needs_fade_switch(t, now_ms)) {
@@ -1265,6 +1279,13 @@ shell_transition_advance(struct playos_shell *s)
 
 void
 shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
+{
+    shell_switch_screen_dir(s, screen, 0);
+}
+
+void
+shell_switch_screen_dir(struct playos_shell *s, enum playos_screen screen,
+                        int nav_step)
 {
     enum playos_screen from;
     int kind;
@@ -1284,7 +1305,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     }
 
     from = s->current_screen;
-    kind = shell_transition_choose_kind(from, screen, &direction);
+    kind = shell_transition_choose_kind(from, screen, nav_step, &direction);
     if (kind == SHELL_TRANSITION_NONE) {
         shell_switch_screen_now(s, screen);
         return;
@@ -1724,7 +1745,12 @@ main(int argc, char *argv[])
                     s->touch_down_y >= s->topbar_user_y &&
                     s->touch_down_y <= s->topbar_user_y + s->topbar_user_h) {
                     PLAYOS_LOG_I("shell", "topbar user tap -> profile");
-                    shell_switch_screen(s, SCREEN_PROFILE);
+                    {
+                        int from_sec = topbar_section_for_screen(s->current_screen);
+                        int to_sec = topbar_section_for_screen(SCREEN_PROFILE);
+                        int step = (to_sec >= from_sec) ? 1 : -1;
+                        shell_switch_screen_dir(s, SCREEN_PROFILE, step);
+                    }
                 } else if (tap && s->current_screen == SCREEN_LIBRARY &&
                            s->library_search_valid &&
                            s->touch_down_x >= s->library_search_x &&
@@ -2146,7 +2172,11 @@ main(int argc, char *argv[])
                                 dx = (float)shell_transition_slide_offset(
                                     t, now_ms, (double)tw);
                             } else if (t->kind == SHELL_TRANSITION_PUSH) {
-                                float scl = 1.0f + 0.04f * prog;
+                                /* Forward: outgoing snapshot recedes (1.0→1.04);
+                                 * reverse: it settles back (1.04→1.0). */
+                                float s0 = (t->direction >= 0) ? 1.0f : 1.04f;
+                                float s1 = (t->direction >= 0) ? 1.04f : 1.0f;
+                                float scl = s0 + (s1 - s0) * prog;
                                 dw = tw * scl;
                                 dh = th * scl;
                                 dx = (tw - dw) * 0.5f;

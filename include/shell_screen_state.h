@@ -42,6 +42,7 @@ struct shell_home_state {
     int    focus;
     int    sub;
     int    nav;
+    int    nav_step;    /* S82: last top-bar move (+1 right, -1 left) */
     long   play_seconds;
     long   last_epoch;
     int    meta_game;

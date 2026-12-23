@@ -143,3 +143,13 @@ shell_transition_fallback_kind(int kind)
 {
     return shell_transition_uses_snapshot(kind) ? SHELL_TRANSITION_FADE : kind;
 }
+
+int
+shell_transition_slide_direction_for_step(int nav_step)
+{
+    if (nav_step > 0)
+        return -1;  /* moving forward/higher: outgoing shifts left */
+    if (nav_step < 0)
+        return 1;   /* moving back/lower: outgoing shifts right */
+    return 0;
+}

@@ -109,6 +109,14 @@ main(void)
     CHECK(shell_transition_fallback_kind(SHELL_TRANSITION_NONE) == SHELL_TRANSITION_NONE,
           "none stays none");
 
+    /* S82 top-bar nav step maps to the outgoing slide offset sign. */
+    CHECK(shell_transition_slide_direction_for_step(1) == -1,
+          "forward step shifts outgoing left");
+    CHECK(shell_transition_slide_direction_for_step(-1) == 1,
+          "back step shifts outgoing right");
+    CHECK(shell_transition_slide_direction_for_step(0) == 0,
+          "no step no direction");
+
     /* Starting a transition clears the renderer-adjacent state. */
     t.switched = true;
     t.snapshot_ready = true;
