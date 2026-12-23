@@ -472,6 +472,48 @@ draw_progress_bar(float x, float y, float w, float h, int percent,
                      t->accent_r, t->accent_g, t->accent_b, 0.95f);
 }
 
+static float
+modal_action_width(const char *key, const char *label, float scale)
+{
+    char buf[96];
+    float px = (float)render_font_size(scale);
+
+    snprintf(buf, sizeof(buf), "%s  %s", key, label);
+    return render_text_width_bold(buf, scale) + px * 1.6f;
+}
+
+static void
+draw_modal_action(float x, float y, float w, float h, float scale,
+                  const char *key, const char *label, bool primary,
+                  const struct shell_theme *t)
+{
+    char buf[96];
+    float px = (float)render_font_size(scale);
+    float tw;
+    float rad = h * 0.5f;
+
+    snprintf(buf, sizeof(buf), "%s  %s", key, label);
+    tw = render_text_width_bold(buf, scale);
+    if (primary) {
+        render_draw_rect_rounded(x, y, w, h, rad,
+                                 t->accent_r, t->accent_g, t->accent_b,
+                                 0.95f);
+        render_draw_text_bold(buf, x + (w - tw) * 0.5f,
+                              y + (h - px) * 0.5f, scale,
+                              t->bg_r * 0.7f, t->bg_g * 0.7f,
+                              t->bg_b * 0.7f, 1.0f);
+    } else {
+        render_draw_rect_rounded(x, y, w, h, rad,
+                                 t->text_r, t->text_g, t->text_b, 0.08f);
+        render_draw_rect_rounded_lines(x, y, w, h, rad, 1.0f,
+                                       t->text_r, t->text_g, t->text_b,
+                                       0.45f);
+        render_draw_text_bold(buf, x + (w - tw) * 0.5f,
+                              y + (h - px) * 0.5f, scale,
+                              t->text_r, t->text_g, t->text_b, 0.95f);
+    }
+}
+
 void
 screen_system_draw_modal(struct playos_shell *s)
 {
@@ -510,8 +552,6 @@ screen_system_draw_modal(struct playos_shell *s)
 
     ui_glass_panel(bx, by, bw, bh, fh * UI_CARD_RADIUS_FRAC * 1.8f,
                    true, 1.0f);
-    render_draw_rect(bx, by, bw, fh * 0.007f,
-                     t->accent_r, t->accent_g, t->accent_b, 0.95f);
     render_draw_text_bold(title, bx + pad, by + pad,
                           title_scale, t->text_r, t->text_g, t->text_b, 1.0f);
 
@@ -523,6 +563,62 @@ screen_system_draw_modal(struct playos_shell *s)
             draw_progress_bar(bx + pad, by + bh * 0.58f,
                               bw - pad * 2.0f, fh * 0.012f,
                               s->update_flow.percent, t);
+        }
+    }
+
+    /* Explicit controller actions so each modal state shows how to proceed. */
+    {
+        const char *k1 = NULL, *l1 = NULL;
+        const char *k2 = NULL, *l2 = NULL;
+        bool p1 = true;
+        float action_scale = body_scale * 0.92f;
+        float gap = fh * 0.016f;
+        float btn_h = fh * 0.048f;
+        float y;
+
+        if (s->update_restart_confirm) {
+            k1 = "A"; l1 = "Restart";
+            k2 = "B"; l2 = "Cancel";
+        } else if (update_modal) {
+            switch (s->update_flow.phase) {
+            case SHELL_UPDATE_CHECKING:
+                k1 = "B"; l1 = "Cancel"; p1 = false;
+                break;
+            case SHELL_UPDATE_AVAILABLE:
+                k1 = "A"; l1 = "Download";
+                k2 = "B"; l2 = "Not now";
+                break;
+            case SHELL_UPDATE_DOWNLOADING:
+                k1 = "B"; l1 = "Hide"; p1 = false;
+                break;
+            case SHELL_UPDATE_STAGED:
+                k1 = "A"; l1 = "Apply update";
+                k2 = "B"; l2 = "Later";
+                break;
+            case SHELL_UPDATE_ERROR:
+                k1 = "A"; l1 = "Retry";
+                k2 = "B"; l2 = "Close";
+                break;
+            default:
+                break;
+            }
+        } else if (s->power_confirm) {
+            k1 = "A"; l1 = "Confirm";
+            k2 = "B"; l2 = "Cancel";
+        }
+
+        if (k1) {
+            float w1 = modal_action_width(k1, l1, action_scale);
+            float w2 = k2 ? modal_action_width(k2, l2, action_scale) : 0.0f;
+            float total = w1 + (k2 ? gap + w2 : 0.0f);
+            float x = bx + (bw - total) * 0.5f;
+
+            y = by + bh - pad * 0.75f - btn_h;
+            draw_modal_action(x, y, w1, btn_h, action_scale, k1, l1,
+                              p1, t);
+            if (k2)
+                draw_modal_action(x + w1 + gap, y, w2, btn_h, action_scale,
+                                  k2, l2, false, t);
         }
     }
 }
