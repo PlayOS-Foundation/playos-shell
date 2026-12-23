@@ -15,6 +15,7 @@
 #include "library_view.h"
 #include "settings.h"
 #include "update_flow.h"
+#include "downloads.h"
 #include "shell_screen_state.h"
 
 /* S14 P4 tunables */
@@ -286,6 +287,7 @@ struct playos_shell {
     char   update_bundle_path[512]; /* selected *.playosb from /data/updates */
     bool   update_bundle_found;     /* a single update bundle was found */
     struct shell_update_flow update_flow; /* check/download/stage/apply state */
+    struct shell_downloads   downloads;   /* shared Downloads queue */
     char   boot_slot[16];           /* boot.json active slot 'a'/'b' or unknown */
     char   boot_slot_health[16];    /* active slot health, or "unknown" */
     char   boot_slot_version[64];   /* active slot version, or "unknown" */

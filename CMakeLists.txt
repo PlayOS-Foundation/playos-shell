@@ -200,6 +200,7 @@ set(SHELL_SOURCES
     src/screen_system.c
     src/screen_system_view.c
     src/update_flow.c
+    src/downloads.c
     src/screen_about.c
     src/screen_time.c
     src/timezone.c
@@ -380,6 +381,13 @@ if(BUILD_TESTS)
     target_include_directories(test_transition PRIVATE src)
     target_compile_options(test_transition PRIVATE -Wall -Wextra)
     add_test(NAME transition COMMAND test_transition)
+
+    add_executable(test_downloads
+        tests/test_downloads.c
+        src/downloads.c)
+    target_include_directories(test_downloads PRIVATE src)
+    target_compile_options(test_downloads PRIVATE -Wall -Wextra)
+    add_test(NAME downloads COMMAND test_downloads)
 
     # Sprint 54: pure shader-source translator, no GL/raylib link dependency
     add_executable(test_shader_compat tests/test_shader_compat.c)

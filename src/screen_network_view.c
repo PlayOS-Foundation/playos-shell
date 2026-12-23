@@ -169,10 +169,10 @@ screen_network_view_update(struct playos_shell *s)
                 return;
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            shell_toast_push(s, n->view_tab == NET_TAB_DOWNLOADS
-                ? "Download manager is coming soon"
-                : "Cloud & Remote is coming soon", 2.5);
-            shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+            if (n->view_tab == NET_TAB_CLOUD) {
+                shell_toast_push(s, "Cloud & Remote is coming soon", 2.5);
+                shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+            }
             return;
         }
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
@@ -668,18 +668,30 @@ network_spotlight_data(struct playos_shell *s, int card,
         snprintf(d->values[2], sizeof(d->values[2]), "%s",
                  (lan && lan[0]) ? lan : "Not set");
     } else if (card == 1) {
-        snprintf(d->tag, sizeof(d->tag), "Coming soon  •  Downloads");
+        int active = shell_downloads_active_count(&s->downloads);
+        int recent = shell_downloads_recent_count(&s->downloads);
+
+        snprintf(d->tag, sizeof(d->tag), "%s  •  Downloads",
+                 active > 0 ? "Downloading" : (recent > 0 ? "Completed" : "Idle"));
         snprintf(d->title, sizeof(d->title), "DOWNLOADS & UPDATES");
-        snprintf(d->desc, sizeof(d->desc),
-                 "Download queue is not wired yet. Store and update downloads live in System for now.");
-        snprintf(d->button, sizeof(d->button), "Coming soon");
-        snprintf(d->meta, sizeof(d->meta), "No backend wired");
+        if (active > 0)
+            snprintf(d->desc, sizeof(d->desc),
+                     "A download is in progress. Open Downloads to see live progress.");
+        else if (recent > 0)
+            snprintf(d->desc, sizeof(d->desc),
+                     "Recently completed downloads and updates are listed here.");
+        else
+            snprintf(d->desc, sizeof(d->desc),
+                     "Updates you download and future game downloads will appear here.");
+        snprintf(d->button, sizeof(d->button), "Open Downloads");
+        snprintf(d->meta, sizeof(d->meta), "%d active", active);
         d->labels[0] = "Status";
-        d->labels[1] = "Backend";
-        d->labels[2] = "Transfers";
-        snprintf(d->values[0], sizeof(d->values[0]), "Coming soon");
-        snprintf(d->values[1], sizeof(d->values[1]), "Not configured");
-        snprintf(d->values[2], sizeof(d->values[2]), "None");
+        d->labels[1] = "Active";
+        d->labels[2] = "Completed";
+        snprintf(d->values[0], sizeof(d->values[0]), "%s",
+                 active > 0 ? "Downloading" : (recent > 0 ? "Ready" : "Idle"));
+        snprintf(d->values[1], sizeof(d->values[1]), "%d", active);
+        snprintf(d->values[2], sizeof(d->values[2]), "%d", recent);
     } else if (card == 2) {
         snprintf(d->tag, sizeof(d->tag), "Coming soon  •  Cloud Saves");
         snprintf(d->title, sizeof(d->title), "CLOUD SAVES");
@@ -724,8 +736,19 @@ network_title_for_tab(int tab)
 static const char *
 network_pill_for_tab(struct playos_shell *s, int tab)
 {
-    if (tab == NET_TAB_DOWNLOADS)
-        return "Queue empty";
+    if (tab == NET_TAB_DOWNLOADS) {
+        int active = shell_downloads_active_count(&s->downloads);
+        int recent = shell_downloads_recent_count(&s->downloads);
+        static char pill[32];
+
+        if (active > 0)
+            snprintf(pill, sizeof(pill), "%d active", active);
+        else if (recent > 0)
+            snprintf(pill, sizeof(pill), "%d completed", recent);
+        else
+            snprintf(pill, sizeof(pill), "Queue empty");
+        return pill;
+    }
     if (tab == NET_TAB_CLOUD)
         return "Not configured";
     return network_status_short(s);
@@ -936,9 +959,26 @@ network_draw_service_card(struct playos_shell *s, float u, float x, float y,
             snprintf(badge, sizeof(badge), "Offline");
         }
     } else if (idx == 1) {
+        const struct shell_download_item *act = NULL;
+        int active = shell_downloads_active_count(&s->downloads);
+        int recent = shell_downloads_recent_count(&s->downloads);
+
         title = "Downloads";
-        snprintf(subtitle, sizeof(subtitle), "Coming soon");
-        snprintf(badge, sizeof(badge), "Soon");
+        if (active > 0) {
+            act = shell_downloads_active_at(&s->downloads, 0);
+            if (act)
+                snprintf(subtitle, sizeof(subtitle), "%.48s  •  %d%%",
+                         act->title, act->percent);
+            else
+                snprintf(subtitle, sizeof(subtitle), "%d active", active);
+            snprintf(badge, sizeof(badge), "%d active", active);
+        } else if (recent > 0) {
+            snprintf(subtitle, sizeof(subtitle), "Recently completed");
+            snprintf(badge, sizeof(badge), "%d completed", recent);
+        } else {
+            snprintf(subtitle, sizeof(subtitle), "No downloads");
+            snprintf(badge, sizeof(badge), "Idle");
+        }
     } else if (idx == 2) {
         title = "Cloud Saves";
         snprintf(subtitle, sizeof(subtitle), "Not configured");
@@ -1089,6 +1129,157 @@ network_draw_tab_card(struct playos_shell *s, float u, float x, float y,
                                   mono_scale, XMB_PRIMARY_R, XMB_PRIMARY_G,
                                   XMB_PRIMARY_B, 0.95f);
         }
+    }
+}
+
+static void
+network_format_bytes(long long bytes, char *out, size_t out_sz)
+{
+    if (bytes <= 0) {
+        snprintf(out, out_sz, "0 B");
+    } else if (bytes >= 1024LL * 1024LL * 1024LL) {
+        snprintf(out, out_sz, "%.1f GB",
+                 (double)bytes / (1024.0 * 1024.0 * 1024.0));
+    } else if (bytes >= 1024LL * 1024LL) {
+        snprintf(out, out_sz, "%.1f MB",
+                 (double)bytes / (1024.0 * 1024.0));
+    } else if (bytes >= 1024LL) {
+        snprintf(out, out_sz, "%.1f KB", (double)bytes / 1024.0);
+    } else {
+        snprintf(out, out_sz, "%lld B", bytes);
+    }
+}
+
+static void
+network_draw_download_progress(float x, float y, float w, float h,
+                               int percent)
+{
+    float frac;
+
+    if (percent < 0)
+        percent = 0;
+    if (percent > 100)
+        percent = 100;
+    frac = (float)percent / 100.0f;
+    render_draw_rect_rounded(x, y, w, h, h * 0.5f,
+                             XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
+                             XMB_OUTLINE_VAR_B, 0.30f);
+    if (frac > 0.0f) {
+        float fw = w * frac;
+        if (fw < h)
+            fw = h;
+        if (fw > w)
+            fw = w;
+        render_draw_rect_rounded(x, y, fw, h, h * 0.5f,
+                                 XMB_FOCUS_R, XMB_FOCUS_G,
+                                 XMB_FOCUS_B, 0.95f);
+    }
+}
+
+static void
+network_draw_download_row(struct playos_shell *s, float u,
+                          float x, float y, float w, float h,
+                          const struct shell_download_item *it)
+{
+    float pad = 16.0f * u;
+    float icon_d = 34.0f * u;
+    float title_scale = xmb_font_scale(13.5f, u);
+    float sub_scale = xmb_font_scale(10.5f, u);
+    float badge_scale = xmb_font_scale(10.0f, u);
+    char subtitle[256];
+    char badge[32];
+    char size[32];
+    bool failed = false;
+
+    if (!it)
+        return;
+    render_draw_rect_rounded(x, y, w, h, 14.0f * u,
+                             XMB_SURF_CONT_R, XMB_SURF_CONT_G,
+                             XMB_SURF_CONT_B, 0.72f);
+    render_draw_rect_rounded_lines(x, y, w, h, 14.0f * u, 1.0f * u,
+                                   XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
+                                   XMB_OUTLINE_VAR_B, 0.82f);
+    network_draw_card_icon(s, 1, x + pad + icon_d * 0.5f,
+                           y + pad + icon_d * 0.5f, 16.0f * u,
+                           XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
+                           0.95f);
+
+    if (it->state == SHELL_DOWNLOAD_ACTIVE) {
+        network_format_bytes(it->size_bytes, size, sizeof(size));
+        if (it->step[0]) {
+            snprintf(subtitle, sizeof(subtitle), "%s  •  %s",
+                     it->subtitle[0] ? it->subtitle : it->title,
+                     it->step);
+        } else if (it->size_bytes > 0) {
+            snprintf(subtitle, sizeof(subtitle), "%s  •  %s",
+                     it->subtitle[0] ? it->subtitle : it->title,
+                     size);
+        } else {
+            snprintf(subtitle, sizeof(subtitle), "%s",
+                     it->subtitle[0] ? it->subtitle : it->title);
+        }
+        snprintf(badge, sizeof(badge), "%d%%", it->percent);
+    } else if (it->state == SHELL_DOWNLOAD_FAILED) {
+        snprintf(subtitle, sizeof(subtitle), "Failed  •  %s",
+                 it->error[0] ? it->error : "Download error");
+        snprintf(badge, sizeof(badge), "Failed");
+        failed = true;
+    } else {
+        network_format_bytes(it->size_bytes, size, sizeof(size));
+        if (it->size_bytes > 0)
+            snprintf(subtitle, sizeof(subtitle), "%s  •  %s",
+                     it->subtitle[0] ? it->subtitle : it->title,
+                     size);
+        else
+            snprintf(subtitle, sizeof(subtitle), "%s",
+                     it->subtitle[0] ? it->subtitle : it->title);
+        snprintf(badge, sizeof(badge), "Completed");
+    }
+
+    {
+        float bw = render_text_width_face(RENDER_FONT_MONO, badge,
+                                          badge_scale);
+        float bpx = (float)render_font_size(badge_scale);
+        if (failed) {
+            render_draw_text_face(RENDER_FONT_MONO, badge,
+                                  x + w - pad - bw,
+                                  y + pad + 2.0f * u, badge_scale,
+                                  0.95f, 0.42f, 0.38f, 1.0f);
+        } else if (it->state == SHELL_DOWNLOAD_ACTIVE) {
+            render_draw_text_face(RENDER_FONT_MONO, badge,
+                                  x + w - pad - bw,
+                                  y + pad + 2.0f * u, badge_scale,
+                                  XMB_FOCUS_R, XMB_FOCUS_G,
+                                  XMB_FOCUS_B, 1.0f);
+        } else {
+            render_draw_text_face(RENDER_FONT_MONO, badge,
+                                  x + w - pad - bw,
+                                  y + pad + 2.0f * u, badge_scale,
+                                  XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                  XMB_PRIMARY_B, 0.95f);
+        }
+        (void)bpx;
+    }
+    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, it->title,
+                          x + pad + icon_d + 12.0f * u,
+                          y + pad - 2.0f * u, title_scale,
+                          XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
+                          1.0f);
+    render_draw_text_face_clipped(RENDER_FONT_BODY, subtitle,
+                                  x + pad + icon_d + 12.0f * u,
+                                  y + pad + (float)render_font_size(title_scale)
+                                      + 2.0f * u,
+                                  sub_scale, w - pad * 2.0f - icon_d
+                                      - 12.0f * u - 84.0f * u,
+                                  XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                                  XMB_ON_SURF_VAR_B, 0.92f);
+    if (it->state == SHELL_DOWNLOAD_ACTIVE) {
+        float bar_h = 6.0f * u;
+        float bar_x = x + pad + icon_d + 12.0f * u;
+        float bar_w = w - pad * 2.0f - icon_d - 12.0f * u;
+        if (bar_w > 0.0f)
+            network_draw_download_progress(bar_x, y + h - pad - bar_h,
+                                           bar_w, bar_h, it->percent);
     }
 }
 
@@ -1256,13 +1447,18 @@ screen_network_view_draw(struct playos_shell *s)
     if (tab == NET_TAB_DOWNLOADS) {
         float heading_scale = xmb_font_scale(18.0f, u);
         float card_y = spot_y + (NET_WIFI_HEAD_H + 6.0f) * u;
-        float card_h = 220.0f * u;
-        float second_head_y = card_y + card_h + 22.0f * u;
+        float active_area_h = 236.0f * u;
+        float active_row_h = 84.0f * u;
+        float active_gap = 6.0f * u;
+        float second_head_y = card_y + active_area_h + 20.0f * u;
         float second_y = second_head_y + (NET_WIFI_HEAD_H + 4.0f) * u;
-        float second_h = footer_top - second_y;
-        static const struct xmb_hint_item hints[3] = {
+        float recent_row_h = 56.0f * u;
+        float recent_gap = 6.0f * u;
+        char note[64];
+        int active_n = shell_downloads_active_count(&s->downloads);
+        int recent_n = shell_downloads_recent_count(&s->downloads);
+        static const struct xmb_hint_item hints[2] = {
             { "L1/R1", "Switch Tab", 1, 0 },
-            { "A", "Select", 0, 1 },
             { "B", "Back", 0, 0 }
         };
 
@@ -1270,8 +1466,8 @@ screen_network_view_draw(struct playos_shell *s)
                               safe_x, spot_y, heading_scale,
                               XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
                               1.0f);
+        snprintf(note, sizeof(note), "%d active", active_n);
         {
-            const char *note = "Download manager coming soon";
             float nw = render_text_width_face(RENDER_FONT_MONO, note,
                                               xmb_font_scale(11.0f, u));
             render_draw_text_face(RENDER_FONT_MONO, note,
@@ -1281,29 +1477,85 @@ screen_network_view_draw(struct playos_shell *s)
                                   XMB_OUTLINE_R, XMB_OUTLINE_G,
                                   XMB_OUTLINE_B, 0.92f);
         }
-        network_draw_tab_card(s, u, safe_x, card_y, content_w, card_h, 1,
-                              "No active downloads",
-                              "Coming soon",
-                              "The download queue is not wired yet. System updates still run from System.",
-                              "Status", "Coming soon",
-                              "Backend", "Not configured");
-        if (footer_top - second_y > 150.0f * u) {
-            render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
-                                  "Recently Completed", safe_x, second_head_y,
-                                  heading_scale, XMB_ON_SURF_R,
-                                  XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
-            if (second_h > 84.0f * u) {
-                if (second_h > 150.0f * u)
-                    second_h = 150.0f * u;
-                network_draw_tab_card(s, u, safe_x, second_y, content_w,
-                                      second_h, 2, "Nothing completed yet",
-                                      "None",
-                                      "Finished downloads and updates will appear here once the queue exists.",
-                                      "Completed", "None",
-                                      "History", "None");
+
+        if (active_n <= 0) {
+            network_draw_tab_card(s, u, safe_x, card_y, content_w,
+                                  active_area_h, 1,
+                                  "No active downloads",
+                                  "Idle",
+                                  "Downloads started from System or the Store appear here while they run.",
+                                  "Status", "Idle",
+                                  "Transfers", "None");
+        } else {
+            int max_rows = (int)((active_area_h + active_gap) /
+                                 (active_row_h + active_gap));
+            int shown = active_n;
+            if (max_rows < 1)
+                max_rows = 1;
+            if (shown > max_rows)
+                shown = max_rows;
+            for (int i = 0; i < shown; i++) {
+                const struct shell_download_item *it =
+                    shell_downloads_active_at(&s->downloads, i);
+                if (!it)
+                    break;
+                network_draw_download_row(s, u, safe_x,
+                                          card_y + (float)i *
+                                              (active_row_h + active_gap),
+                                          content_w, active_row_h, it);
             }
         }
-        xmb_draw_hint_row(s, u, hints, 3);
+
+        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
+                              "Recently Completed", safe_x, second_head_y,
+                              heading_scale, XMB_ON_SURF_R,
+                              XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
+        snprintf(note, sizeof(note), "%d item%s", recent_n,
+                 recent_n == 1 ? "" : "s");
+        {
+            float nw = render_text_width_face(RENDER_FONT_MONO, note,
+                                              xmb_font_scale(11.0f, u));
+            render_draw_text_face(RENDER_FONT_MONO, note,
+                                  safe_x + content_w - nw,
+                                  second_head_y + 4.0f * u,
+                                  xmb_font_scale(11.0f, u),
+                                  XMB_OUTLINE_R, XMB_OUTLINE_G,
+                                  XMB_OUTLINE_B, 0.92f);
+        }
+
+        if (footer_top - second_y > 90.0f * u) {
+            if (recent_n <= 0) {
+                float eh = footer_top - second_y;
+                if (eh > 150.0f * u)
+                    eh = 150.0f * u;
+                network_draw_tab_card(s, u, safe_x, second_y, content_w,
+                                      eh, 2, "Nothing completed yet",
+                                      "None",
+                                      "Finished downloads and updates will appear here.",
+                                      "Completed", "None",
+                                      "History", "None");
+            } else {
+                float avail = footer_top - second_y;
+                int max_rows = (int)((avail + recent_gap) /
+                                     (recent_row_h + recent_gap));
+                int shown = recent_n;
+                if (max_rows < 1)
+                    max_rows = 1;
+                if (shown > max_rows)
+                    shown = max_rows;
+                for (int i = 0; i < shown; i++) {
+                    const struct shell_download_item *it =
+                        shell_downloads_recent_at(&s->downloads, i);
+                    if (!it)
+                        break;
+                    network_draw_download_row(s, u, safe_x,
+                                              second_y + (float)i *
+                                                  (recent_row_h + recent_gap),
+                                              content_w, recent_row_h, it);
+                }
+            }
+        }
+        xmb_draw_hint_row(s, u, hints, 2);
         return;
     }
 

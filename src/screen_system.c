@@ -70,11 +70,26 @@ system_begin_download(struct playos_shell *s)
     }
 
     shell_update_begin_download(&s->update_flow);
+    {
+        char subtitle[128];
+        snprintf(subtitle, sizeof(subtitle), "Version %s",
+                 s->update_flow.version);
+        (void)shell_downloads_begin(&s->downloads, "update", "update",
+                                    "System Update", subtitle,
+                                    s->update_flow.size, s->elapsed_time);
+    }
 #ifdef PLAYOS_TRUSTED_IPC
-    if (playos_trusted_start_download(-1, s->update_flow.version) != 0)
+    if (playos_trusted_start_download(-1, s->update_flow.version) != 0) {
         shell_update_error(&s->update_flow, "internal");
+        shell_downloads_fail(&s->downloads, "update",
+                             shell_update_reason_text("internal"),
+                             s->elapsed_time);
+    }
 #else
     shell_update_error(&s->update_flow, "internal");
+    shell_downloads_fail(&s->downloads, "update",
+                         shell_update_reason_text("internal"),
+                         s->elapsed_time);
 #endif
 }
 

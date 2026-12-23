@@ -1277,6 +1277,7 @@ main(int argc, char *argv[])
     struct playos_shell *s = &shell_state;
     s->settings_pending_tab = -1;
     shell_update_flow_init(&s->update_flow);
+    shell_downloads_init(&s->downloads);
     g_shell = s;
 
     clock_gettime(CLOCK_MONOTONIC, &s->start_time);
@@ -1696,6 +1697,16 @@ main(int argc, char *argv[])
                     } else {
                         shell_update_check_result(&s->update_flow, status,
                                                   version, size, reason);
+                        if (strcmp(status, "staged") == 0) {
+                            char subtitle[128];
+                            snprintf(subtitle, sizeof(subtitle),
+                                     "Version %s",
+                                     version[0] ? version : "unknown");
+                            shell_downloads_record_completed(
+                                &s->downloads, "update", "update",
+                                "System Update", subtitle, size,
+                                s->elapsed_time);
+                        }
                         if (strcmp(status, "up_to_date") == 0) {
                             shell_set_toast(s, "PlayOS is up to date");
                         } else if (strcmp(status, "update_available") == 0) {
@@ -1718,6 +1729,9 @@ main(int argc, char *argv[])
                         int pct = -1;
                         (void)json_util_get_int(ev_json, "percent", &pct);
                         shell_update_progress(&s->update_flow, step, pct);
+                        shell_downloads_progress(&s->downloads, "update",
+                                                 pct, -1, step,
+                                                 s->elapsed_time);
                     }
                 }
                 else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_DOWNLOAD_COMPLETE) == 0) {
@@ -1735,6 +1749,15 @@ main(int argc, char *argv[])
                     }
                     shell_update_download_complete(&s->update_flow,
                                                    version, size);
+                    {
+                        char subtitle[128];
+                        snprintf(subtitle, sizeof(subtitle), "Version %s",
+                                 version[0] ? version : "unknown");
+                        shell_downloads_record_completed(
+                            &s->downloads, "update", "update",
+                            "System Update", subtitle, size,
+                            s->elapsed_time);
+                    }
                     shell_set_toast(s, "Update downloaded - ready to apply");
                     PLAYOS_LOG_I("shell", "update downloaded: %s", path);
                 }
@@ -1751,6 +1774,10 @@ main(int argc, char *argv[])
                     json_util_get_string(ev_json, "reason", reason, sizeof(reason));
                     shell_update_error(&s->update_flow,
                                        reason[0] ? reason : "internal");
+                    shell_downloads_fail(
+                        &s->downloads, "update",
+                        shell_update_reason_text(reason[0] ? reason : "internal"),
+                        s->elapsed_time);
                     snprintf(toast, sizeof(toast), "Update failed: %.150s",
                              s->update_flow.error);
                     shell_toast_push(s, toast, 5.0);
