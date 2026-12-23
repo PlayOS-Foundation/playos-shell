@@ -540,7 +540,6 @@ screen_home_update(struct playos_shell *s)
                 s->home.focus = 0;
             } else {
                 int step = s->home.nav_step;
-                s->home.focus = 0;
                 if (s->home.nav == 1) {
                     shell_switch_screen_dir(s, SCREEN_MEDIA, step);
                 } else if (s->home.nav == 2) {

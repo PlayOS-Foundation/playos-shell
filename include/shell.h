@@ -648,6 +648,8 @@ void render_end_frame(struct playos_shell *s);
  * screen draw renders into a RenderTexture2D, then restore the normal path. */
 void render_capture_begin(void);
 void render_capture_end(void);
+/* S82: translate the live screen draw (incoming SLIDE offset); reset to 0. */
+void render_set_frame_offset(float dx, float dy);
 void render_screen_dims(int *w, int *h);
 float render_text_width(const char *text, float scale);
 float render_text_width_bold(const char *text, float scale);

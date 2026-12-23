@@ -1021,9 +1021,11 @@ shell_topbar_update(struct playos_shell *s)
         int step = s->topbar_nav_step;
 
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
-        s->topbar_focus = false;
-        if (nav == section)
+        if (nav == section) {
+            s->topbar_focus = false;
+            s->topbar_nav_step = 0;
             return;
+        }
         switch (nav) {
         case 0:
             s->home.focus = 0;
@@ -1203,6 +1205,8 @@ static void
 shell_switch_screen_now(struct playos_shell *s, enum playos_screen screen)
 {
     shell_refresh_elapsed(s);
+    if (s->current_screen == SCREEN_HOME && screen != SCREEN_HOME)
+        s->home.focus = 0;
     s->topbar_focus = false;
     s->previous_screen = s->current_screen;
     s->current_screen = screen;
@@ -2144,7 +2148,23 @@ main(int argc, char *argv[])
                 s->last_draw_time = s->elapsed_time;
                 shell_status_refresh(s);
 
-                shell_draw_screen(s, s->current_screen);
+                {
+                    float slide_in_x = 0.0f;
+                    if (s->transition.active &&
+                        s->transition.kind == SHELL_TRANSITION_SLIDE &&
+                        s->transition.snapshot_ready) {
+                        double now_ms = s->elapsed_time * 1000.0;
+                        float prog = (float)shell_transition_progress(
+                            &s->transition, now_ms);
+                        float eased = shell_transition_ease_out(prog);
+                        slide_in_x = -(float)s->transition.direction *
+                                     (float)s->output_width * 0.04f *
+                                     (1.0f - eased);
+                    }
+                    render_set_frame_offset(slide_in_x, 0.0f);
+                    shell_draw_screen(s, s->current_screen);
+                    render_set_frame_offset(0.0f, 0.0f);
+                }
 
                 /* S81: veil fade or snapshot compositing over the live
                  * incoming screen. */
