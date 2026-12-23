@@ -870,7 +870,7 @@ static void shell_input_volume_adjust(struct playos_shell *s, float delta)
  * Returns 1 on EV_SYN (end of one kernel frame), 0 otherwise. */
 static int shell_input_process_event(struct playos_shell *s,
                                      const struct input_event *ev,
-                                     int face_swap)
+                                     int face_swap, int from_gamepad)
 {
     switch (ev->type) {
     case EV_KEY: {
@@ -931,7 +931,12 @@ static int shell_input_process_event(struct playos_shell *s,
         case KEY_PROG1:
         case BTN_TRIGGER_HAPPY1:
         case KEY_F17:  /* ROG Ally Armoury Crate (long-press, hid-asus) */
-            input_apply_button(s, PLAYOS_BUTTON_SYSTEM, ev->value);
+            /* Keyboard/vendor Armoury Crate is intercepted and toggled by
+             * the compositor's seat listener; do not also drive it from the
+             * shell or the second press races back into ShowOverlay. Only a
+             * gamepad BTN_MODE needs the shell's ShowOverlay path. */
+            if (from_gamepad)
+                input_apply_button(s, PLAYOS_BUTTON_SYSTEM, ev->value);
             break;
         case KEY_F18:  /* ROG Ally Armoury Crate long-press release marker */
             /* hid-asus emits F18 on release of the long-press. Treat any
@@ -1155,7 +1160,8 @@ static void shell_input_drain_fd(struct playos_shell *s, int fd, const char *nam
          * so limiting the drain to one EV_SYN batch left newer stick/trigger
          * values sitting in the kernel buffer until the next frame — that
          * coalescing backlog is what made the Live Input Test feel laggy. */
-        shell_input_process_event(s, &ev, face_swap);
+        shell_input_process_event(s, &ev, face_swap,
+                                  name && strcmp(name, "gamepad") == 0);
     }
 }
 
