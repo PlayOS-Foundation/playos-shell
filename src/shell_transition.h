@@ -53,5 +53,7 @@ double shell_transition_slide_offset(const struct shell_transition *t, double no
 bool   shell_transition_needs_fade_switch(const struct shell_transition *t,
                                           double now_ms);
 bool   shell_transition_done(const struct shell_transition *t, double now_ms);
+bool   shell_transition_uses_snapshot(int kind);
+int    shell_transition_fallback_kind(int kind);
 
 #endif /* PLAYOS_SHELL_TRANSITION_H */

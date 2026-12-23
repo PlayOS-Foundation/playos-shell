@@ -167,8 +167,8 @@ CMakeLists.txt
   carousel with Guest → existing users → Add User, selected user centred and scaled with
   double glow rings, neighbours faded, and the persisted `last_active_at` pill under the
   centred profile.
-- Host tests (19 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
-  gallery update_flow shader_compat layout_math xmb_layout library_model home_model
+- Host tests (20 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
+  gallery update_flow transition shader_compat layout_math xmb_layout library_model home_model
   json_util shell_state hud_model icons sdf_math svg screen_wiring perf_stats`. Run
   `tools/check-screen-wiring.sh` before adding/changing screens; it enforces enum →
   enter/update/draw/prototype/scene/debug/state-reset wiring. Debug names include existing

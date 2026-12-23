@@ -110,6 +110,16 @@ static struct playos_shell *g_shell = NULL;
 /* SIGUSR1 is a dev-only remote screenshot trigger (SSH: kill -USR1). */
 static volatile sig_atomic_t g_screenshot_request = 0;
 
+/* S81: one lazily-created outgoing-frame snapshot, reused/resized across
+ * transitions. Renderer-side state lives here; shell_transition stays pure
+ * and Raylib-free so the host transition test can link it directly. */
+static struct {
+    RenderTexture2D texture;
+    int width;
+    int height;
+    bool failed_logged;
+} g_transition_snapshot;
+
 /* ── UI sounds (Sprint 8, polished in Sprint 32) ────────────────────────
  * Procedurally generated short tones; unavailable (and gracefully skipped)
  * when no audio device exists, e.g. under QEMU/CI. Each tone is enveloped to
@@ -1025,8 +1035,164 @@ shell_topbar_update(struct playos_shell *s)
     }
 }
 
-void
-shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
+/* ── Screen transition framework (Sprint 81) ─────────────────────────── */
+
+static void shell_switch_screen_now(struct playos_shell *s,
+                                    enum playos_screen screen);
+static void shell_draw_screen(struct playos_shell *s, enum playos_screen screen);
+
+static bool
+shell_screen_owns_hud(const struct playos_shell *s, enum playos_screen screen)
+{
+    switch (screen) {
+    case SCREEN_HOME:        return screen_home_hud_owns(s);
+    case SCREEN_LIBRARY:     return screen_library_view_hud_owns(s);
+    case SCREEN_NETWORK:     return screen_network_view_hud_owns(s);
+    case SCREEN_SYSTEM:      return screen_system_view_hud_owns(s);
+    case SCREEN_SETTINGS:    return screen_settings_hud_owns(s);
+    case SCREEN_STORE:       return screen_store_hud_owns(s);
+    case SCREEN_PROFILE:     return screen_profile_hud_owns(s);
+    case SCREEN_MEDIA:       return screen_media_hud_owns(s);
+    default:                 return false;
+    }
+}
+
+static void
+shell_draw_screen(struct playos_shell *s, enum playos_screen screen)
+{
+    switch (screen) {
+    case SCREEN_HOME:        screen_home_draw(s);        break;
+    case SCREEN_LIBRARY:     screen_library_view_draw(s); break;
+    case SCREEN_GAME_DETAIL: screen_game_detail_draw(s); break;
+    case SCREEN_SETTINGS:    screen_settings_draw(s);    break;
+    case SCREEN_ABOUT:       screen_about_draw(s);       break;
+    case SCREEN_TIME:        screen_time_draw(s);        break;
+    case SCREEN_GALLERY:     screen_gallery_draw(s);     break;
+    case SCREEN_RECOVERY:    screen_recovery_draw(s);    break;
+    case SCREEN_INSTALLER:   screen_installer_draw(s);   break;
+    case SCREEN_USERS:       screen_users_draw(s);       break;
+    case SCREEN_NETWORK:     screen_network_view_draw(s); break;
+    case SCREEN_SYSTEM:      screen_system_view_draw(s); break;
+    case SCREEN_STORE:       screen_store_draw(s);       break;
+    case SCREEN_PROFILE:     screen_profile_draw(s);     break;
+    case SCREEN_MEDIA:       screen_media_draw(s);       break;
+    }
+}
+
+static void
+shell_transition_snapshot_drop(void)
+{
+    if (g_transition_snapshot.texture.id != 0)
+        UnloadRenderTexture(g_transition_snapshot.texture);
+    memset(&g_transition_snapshot, 0, sizeof(g_transition_snapshot));
+}
+
+/* Draw the outgoing screen into the reused snapshot texture. The offscreen
+ * capture suppresses BeginDrawing() inside render_begin_frame(); BeginTextureMode
+ * owns the framebuffer projection until EndTextureMode() restores the screen. */
+static bool
+shell_transition_snapshot_capture(struct playos_shell *s,
+                                  enum playos_screen screen)
+{
+    int w = s->output_width;
+    int h = s->output_height;
+
+    if (w <= 0 || h <= 0)
+        return false;
+
+    if (g_transition_snapshot.texture.id == 0 ||
+        g_transition_snapshot.width != w ||
+        g_transition_snapshot.height != h) {
+        shell_transition_snapshot_drop();
+        RenderTexture2D rt = LoadRenderTexture(w, h);
+        if (!IsRenderTextureValid(rt)) {
+            if (rt.id > 0 || rt.texture.id > 0)
+                UnloadRenderTexture(rt);
+            if (!g_transition_snapshot.failed_logged) {
+                PLAYOS_LOG_W("shell",
+                             "transition snapshot unavailable — using veil fade");
+                g_transition_snapshot.failed_logged = true;
+            }
+            return false;
+        }
+        g_transition_snapshot.texture = rt;
+        g_transition_snapshot.width = w;
+        g_transition_snapshot.height = h;
+    }
+
+    BeginTextureMode(g_transition_snapshot.texture);
+    render_capture_begin();
+    shell_draw_screen(s, screen);
+    if (s->status_bar_mode != SHELL_STATUS_BAR_OFF &&
+        screen != SCREEN_USERS && !shell_screen_owns_hud(s, screen))
+        shell_status_bar_draw(s);
+    render_capture_end();
+    EndTextureMode();
+    return true;
+}
+
+static bool
+shell_screen_is_top_level(enum playos_screen screen)
+{
+    return screen == SCREEN_HOME || screen == SCREEN_MEDIA ||
+           screen == SCREEN_NETWORK || screen == SCREEN_PROFILE ||
+           screen == SCREEN_SETTINGS;
+}
+
+/* Conservative S81 mapping; S82 refines top-level direction/SLIDE. */
+static int
+shell_transition_choose_kind(enum playos_screen from, enum playos_screen to,
+                             int *direction)
+{
+    *direction = 1;
+
+    if (from == to)
+        return SHELL_TRANSITION_NONE;
+
+    if ((from == SCREEN_HOME &&
+         (to == SCREEN_LIBRARY || to == SCREEN_STORE ||
+          to == SCREEN_GAME_DETAIL)) ||
+        ((from == SCREEN_MEDIA || from == SCREEN_SYSTEM) &&
+         to == SCREEN_GALLERY)) {
+        *direction = 1;
+        return SHELL_TRANSITION_PUSH;
+    }
+    if ((to == SCREEN_HOME &&
+         (from == SCREEN_LIBRARY || from == SCREEN_STORE ||
+          from == SCREEN_GAME_DETAIL)) ||
+        (from == SCREEN_GALLERY &&
+         (to == SCREEN_MEDIA || to == SCREEN_HOME))) {
+        *direction = -1;
+        return SHELL_TRANSITION_PUSH;
+    }
+
+    if (shell_screen_is_top_level(from) && shell_screen_is_top_level(to)) {
+        int fs = topbar_section_for_screen(from);
+        int ts = topbar_section_for_screen(to);
+        *direction = (ts >= fs) ? 1 : -1;
+        return SHELL_TRANSITION_CROSSFADE;
+    }
+
+    return SHELL_TRANSITION_FADE;
+}
+
+static bool
+shell_transition_bypass(const struct playos_shell *s, enum playos_screen to)
+{
+    if (!s || s->current_screen == to)
+        return true;
+    if (s->reduce_motion || !s->rendered_once || s->splash.active ||
+        s->is_suspended)
+        return true;
+    if (s->current_screen == SCREEN_RECOVERY ||
+        s->current_screen == SCREEN_INSTALLER ||
+        to == SCREEN_RECOVERY || to == SCREEN_INSTALLER)
+        return true;
+    return false;
+}
+
+static void
+shell_switch_screen_now(struct playos_shell *s, enum playos_screen screen)
 {
     shell_refresh_elapsed(s);
     s->topbar_focus = false;
@@ -1052,6 +1218,94 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_STORE:       screen_store_enter(s); break;
     case SCREEN_PROFILE:     screen_profile_enter(s); break;
     case SCREEN_MEDIA:       screen_media_enter(s); break;
+    }
+}
+
+/* Finish an active transition immediately: a pending FADE enters its target,
+ * then the transition state is cleared. */
+static void
+shell_transition_settle(struct playos_shell *s)
+{
+    struct shell_transition *t;
+
+    if (!s || !s->transition.active)
+        return;
+    t = &s->transition;
+    if (t->kind == SHELL_TRANSITION_FADE && !t->switched)
+        shell_switch_screen_now(s, (enum playos_screen)t->to_screen);
+    shell_transition_reset(t);
+}
+
+/* Wall-clock driven: called at the top of each main-loop iteration. */
+static void
+shell_transition_advance(struct playos_shell *s)
+{
+    struct shell_transition *t;
+    double now_ms;
+
+    if (!s || !s->transition.active)
+        return;
+    if (s->is_suspended) {
+        shell_transition_settle(s);
+        return;
+    }
+    t = &s->transition;
+    now_ms = s->elapsed_time * 1000.0;
+    if (t->kind == SHELL_TRANSITION_FADE && !t->switched &&
+        shell_transition_needs_fade_switch(t, now_ms)) {
+        shell_switch_screen_now(s, (enum playos_screen)t->to_screen);
+        t->switched = true;
+    }
+    if (shell_transition_done(t, now_ms)) {
+        if (t->kind == SHELL_TRANSITION_FADE && !t->switched)
+            shell_switch_screen_now(s, (enum playos_screen)t->to_screen);
+        shell_transition_reset(t);
+    }
+}
+
+void
+shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
+{
+    enum playos_screen from;
+    int kind;
+    int direction = 1;
+    bool snapshot_ok = false;
+
+    if (!s)
+        return;
+    shell_refresh_elapsed(s);
+
+    if (s->transition.active)
+        shell_transition_settle(s);
+
+    if (shell_transition_bypass(s, screen)) {
+        shell_switch_screen_now(s, screen);
+        return;
+    }
+
+    from = s->current_screen;
+    kind = shell_transition_choose_kind(from, screen, &direction);
+    if (kind == SHELL_TRANSITION_NONE) {
+        shell_switch_screen_now(s, screen);
+        return;
+    }
+
+    if (shell_transition_uses_snapshot(kind)) {
+        snapshot_ok = shell_transition_snapshot_capture(s, from);
+        if (!snapshot_ok)
+            kind = shell_transition_fallback_kind(kind);
+    }
+
+    shell_transition_start(&s->transition, kind, direction,
+                           (int)from, (int)screen, s->elapsed_time * 1000.0);
+    PLAYOS_LOG_D("shell", "transition kind=%d dir=%d %d->%d snapshot=%d",
+                 kind, direction, (int)from, (int)screen, snapshot_ok ? 1 : 0);
+    if (kind == SHELL_TRANSITION_FADE) {
+        s->transition.switched = false;
+    } else {
+        shell_switch_screen_now(s, screen);
+        s->transition.switched = true;
+        s->transition.snapshot_ready = snapshot_ok;
     }
 }
 
@@ -1435,6 +1689,10 @@ main(int argc, char *argv[])
                           (frame_start.tv_nsec - s->start_time.tv_nsec) / 1e9;
         int rendered_frame = 0;
 
+        /* S81: advance/complete the active screen transition (wall-clock
+         * driven; may switch the FADE target at its midpoint). */
+        shell_transition_advance(s);
+
         /* Input — direct evdev, buttons AND analog axes decoded in
          * shell_input_poll() on one fresh frame (no Raylib one-frame lag). */
         shell_input_poll(s);
@@ -1445,7 +1703,7 @@ main(int argc, char *argv[])
             s->touch_event = false;
             s->last_input_activity = s->elapsed_time;
         }
-        if (!s->is_suspended && !s->splash.active) {
+        if (!s->is_suspended && !s->splash.active && !s->transition.active) {
             int tc = GetTouchPointCount();
             if (tc > 0) {
                 Vector2 tp = GetTouchPosition(0);
@@ -1533,7 +1791,7 @@ main(int argc, char *argv[])
         settings_flush(s);
 
         /* UI sounds: confirm on A, back on B, move on d-pad / shoulders. */
-        if (!s->is_suspended) {
+        if (!s->is_suspended && !s->transition.active) {
             if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH))
                 shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
             else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST))
@@ -1561,6 +1819,7 @@ main(int argc, char *argv[])
                            ev == PLAYOS_LIFECYCLE_SUSPEND) {
                     PLAYOS_LOG_I("shell", "lifecycle: suspend/background (%d)", ev);
                     s->is_suspended = true;
+                    shell_transition_settle(s);
                 } else if (ev == PLAYOS_LIFECYCLE_FOREGROUND ||
                            ev == PLAYOS_LIFECYCLE_RESUME) {
                     PLAYOS_LOG_I("shell", "lifecycle: resume/foreground (%d)", ev);
@@ -1616,6 +1875,7 @@ main(int argc, char *argv[])
                      * for an invisible window (the cause of in-game volume
                      * keys not being drained until the game exits). */
                     s->is_suspended = true;
+                    shell_transition_settle(s);
                     /* The game owns the playback PCM from here (ADR-0007). */
                     shell_audio_release_for_game();
                 }
@@ -1775,7 +2035,9 @@ main(int argc, char *argv[])
          * on B. While suspended the shell's UI must be inert; only the
          * reserved-button gestures above and the volume keys may act. */
         if (!s->is_suspended) {
-            if (s->splash.active) {
+            if (s->transition.active) {
+                /* S81: input is locked out while a transition is active. */
+            } else if (s->splash.active) {
                 screen_splash_update(s);
             } else if (s->topbar_focus) {
                 shell_topbar_update(s);
@@ -1818,6 +2080,7 @@ main(int argc, char *argv[])
                 s->recovery_log_view ||
                 s->installer_confirm ||
                 s->installer_hold_start > 0.0 ||
+                s->transition.active ||
                 screen_splash_busy(s) ||
                 (s->current_screen == SCREEN_HOME &&
                  screen_home_busy(s)) ||
@@ -1855,22 +2118,51 @@ main(int argc, char *argv[])
                 s->last_draw_time = s->elapsed_time;
                 shell_status_refresh(s);
 
-                switch (s->current_screen) {
-                case SCREEN_HOME:        screen_home_draw(s);        break;
-                case SCREEN_LIBRARY:     screen_library_view_draw(s); break;
-                case SCREEN_GAME_DETAIL: screen_game_detail_draw(s); break;
-                case SCREEN_SETTINGS:    screen_settings_draw(s);    break;
-                case SCREEN_ABOUT:       screen_about_draw(s);       break;
-                case SCREEN_TIME:        screen_time_draw(s);         break;
-                case SCREEN_GALLERY:     screen_gallery_draw(s);     break;
-                case SCREEN_RECOVERY:    screen_recovery_draw(s);    break;
-                case SCREEN_INSTALLER:   screen_installer_draw(s);     break;
-                case SCREEN_USERS:       screen_users_draw(s);       break;
-                case SCREEN_NETWORK:     screen_network_view_draw(s); break;
-                case SCREEN_SYSTEM:      screen_system_view_draw(s); break;
-                case SCREEN_STORE:       screen_store_draw(s); break;
-                case SCREEN_PROFILE:     screen_profile_draw(s); break;
-                case SCREEN_MEDIA:       screen_media_draw(s); break;
+                shell_draw_screen(s, s->current_screen);
+
+                /* S81: veil fade or snapshot compositing over the live
+                 * incoming screen. */
+                if (s->transition.active) {
+                    struct shell_transition *t = &s->transition;
+                    double now_ms = s->elapsed_time * 1000.0;
+                    float tw = (float)s->output_width;
+                    float th = (float)s->output_height;
+
+                    if (t->kind == SHELL_TRANSITION_FADE) {
+                        float a = shell_transition_fade_alpha(t, now_ms);
+                        if (a > 0.0f)
+                            render_draw_rect(0.0f, 0.0f, tw, th,
+                                             XMB_BG_DEEP_R, XMB_BG_DEEP_G,
+                                             XMB_BG_DEEP_B, a);
+                    } else if (t->snapshot_ready &&
+                               g_transition_snapshot.texture.id != 0) {
+                        float a = shell_transition_overlay_alpha(t, now_ms);
+                        if (a > 0.0f) {
+                            float dx = 0.0f, dy = 0.0f;
+                            float dw = tw, dh = th;
+                            float prog = (float)shell_transition_progress(t,
+                                                                          now_ms);
+                            if (t->kind == SHELL_TRANSITION_SLIDE) {
+                                dx = (float)shell_transition_slide_offset(
+                                    t, now_ms, (double)tw);
+                            } else if (t->kind == SHELL_TRANSITION_PUSH) {
+                                float scl = 1.0f + 0.04f * prog;
+                                dw = tw * scl;
+                                dh = th * scl;
+                                dx = (tw - dw) * 0.5f;
+                                dy = (th - dh) * 0.5f;
+                            }
+                            DrawTexturePro(
+                                g_transition_snapshot.texture.texture,
+                                (Rectangle){ 0.0f, 0.0f,
+                                             (float)g_transition_snapshot.width,
+                                             -(float)g_transition_snapshot.height },
+                                (Rectangle){ dx, dy, dw, dh },
+                                (Vector2){ 0.0f, 0.0f }, 0.0f,
+                                (Color){ 255, 255, 255,
+                                         (unsigned char)(a * 255.0f) });
+                        }
+                    }
                 }
                 if (s->splash.active)
                     screen_splash_draw(s);
@@ -1910,6 +2202,7 @@ main(int argc, char *argv[])
                     shell_toast_draw(s);
 
                 render_end_frame(s);   /* EndDrawing() + swap via backend */
+                s->rendered_once = true;
                 frame_count++;
                 rendered_frame = 1;
             }
@@ -1987,6 +2280,7 @@ main(int argc, char *argv[])
     /* ── Cleanup ── */
     PLAYOS_LOG_I("shell", "shutting down");
 
+    shell_transition_snapshot_drop();
     settings_flush_now(s);
     shell_audio_shutdown();
     if (g_shot_thumb_loaded) {

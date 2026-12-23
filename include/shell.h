@@ -16,6 +16,7 @@
 #include "settings.h"
 #include "update_flow.h"
 #include "shell_screen_state.h"
+#include "shell_transition.h"
 
 /* S14 P4 tunables */
 #define PLAYOS_INPUT_ACTIVE_S          0.6   /* keep full rate this long after input */
@@ -87,6 +88,10 @@ struct playos_shell {
     /* ── Screens ── */
     enum playos_screen current_screen;
     enum playos_screen previous_screen;
+    /* S81: screen transition state (pure helpers in shell_transition.c;
+     * the snapshot RenderTexture and compositing live in main.c). */
+    struct shell_transition transition;
+    bool rendered_once;   /* at least one frame drawn; enables transition snapshots */
     /* S70: owned plain-C screen/input state (see shell_screen_state.h) */
     struct shell_home_state         home;
     struct shell_library_view_state library_view;
@@ -635,6 +640,10 @@ void render_draw_text_gradient(const char *text, float x, float y, float scale,
                                float top_r, float top_g, float top_b);
 void render_begin_frame(float r, float g, float b, float a);
 void render_end_frame(struct playos_shell *s);
+/* S81: offscreen snapshot capture — suppress nested BeginDrawing() while a
+ * screen draw renders into a RenderTexture2D, then restore the normal path. */
+void render_capture_begin(void);
+void render_capture_end(void);
 void render_screen_dims(int *w, int *h);
 float render_text_width(const char *text, float scale);
 float render_text_width_bold(const char *text, float scale);

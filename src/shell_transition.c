@@ -129,3 +129,17 @@ shell_transition_done(const struct shell_transition *t, double now_ms)
         return true;
     return shell_transition_progress(t, now_ms) >= 1.0;
 }
+
+bool
+shell_transition_uses_snapshot(int kind)
+{
+    return kind == SHELL_TRANSITION_CROSSFADE ||
+           kind == SHELL_TRANSITION_SLIDE ||
+           kind == SHELL_TRANSITION_PUSH;
+}
+
+int
+shell_transition_fallback_kind(int kind)
+{
+    return shell_transition_uses_snapshot(kind) ? SHELL_TRANSITION_FADE : kind;
+}
