@@ -144,10 +144,10 @@ system_retry_update(struct playos_shell *s)
     }
 }
 
-static const char *const k_system_labels[10] = {
+static const char *const k_system_labels[11] = {
     "Check for Update", "Apply Update", "Restart to Apply",
     "Install PlayOS", "Screenshot", "About", "Screenshots",
-    "Date & Time", "Switch User", "Log Out"
+    "Date & Time", "Account", "Switch User", "Log Out"
 };
 
 static const char *const k_power_labels[3] = {
@@ -157,13 +157,13 @@ static const char *const k_power_labels[3] = {
 int
 screen_system_item_count(void)
 {
-    return 10;
+    return 11;
 }
 
 const char *
 screen_system_item_label(int item)
 {
-    if (item < 0 || item >= 10)
+    if (item < 0 || item >= 11)
         return "";
     return k_system_labels[item];
 }
@@ -177,7 +177,7 @@ screen_system_item_value(const struct playos_shell *s, int item,
     if (!out || outsz == 0)
         return;
     out[0] = '\0';
-    if (!s || item < 0 || item > 9)
+    if (!s || item < 0 || item > 10)
         return;
     f = &s->update_flow;
 
@@ -230,7 +230,18 @@ screen_system_item_value(const struct playos_shell *s, int item,
                  s->install_payload_present ? "USB" : "--");
     } else if (item == 4) {
         snprintf(out, outsz, "%s", s->screenshot_enabled ? "On" : "Off");
-    } else if (item == 8 || item == 9) {
+    } else if (item == 8) {
+        if (s->account_ui.phase == SHELL_ACCOUNT_PHASE_LINKED ||
+            s->account_ui.phase == SHELL_ACCOUNT_PHASE_REAUTH) {
+            snprintf(out, outsz, "%s",
+                     s->account_ui.account_name[0]
+                         ? s->account_ui.account_name
+                         : (s->account_ui.phase == SHELL_ACCOUNT_PHASE_REAUTH
+                                ? "Sign in again" : "Linked"));
+        } else {
+            snprintf(out, outsz, "Not linked");
+        }
+    } else if (item == 9 || item == 10) {
         snprintf(out, outsz, "%s",
                  s->profile_signed_in && s->profile_name[0]
                      ? s->profile_name : "Sign in");
@@ -304,11 +315,14 @@ screen_system_activate(struct playos_shell *s, int item)
     case 7: /* Date & Time (Sprint 47) */
         shell_switch_screen(s, SCREEN_TIME);
         break;
-    case 8: /* Switch User (Sprint 21) */
+    case 8: /* Account (Sprint 25) */
+        shell_switch_screen(s, SCREEN_ACCOUNT);
+        break;
+    case 9: /* Switch User (Sprint 21) */
         s->users_from_switch = 1;
         shell_switch_screen(s, SCREEN_USERS);
         break;
-    case 9: /* Log Out (S21 follow-up): flush + clear session, force picker */
+    case 10: /* Log Out (S21 follow-up): flush + clear session, force picker */
         settings_flush_now(s);
         s->profile_signed_in = false;
         s->profile_id[0] = '\0';

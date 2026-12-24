@@ -80,6 +80,7 @@ shell_perf_scene(enum playos_screen screen)
     case SCREEN_STORE:       return "store";
     case SCREEN_PROFILE:     return "profile";
     case SCREEN_MEDIA:       return "media";
+    case SCREEN_ACCOUNT:     return "account";
     default:                 return NULL;
     }
 }
@@ -1052,6 +1053,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_STORE:       screen_store_enter(s); break;
     case SCREEN_PROFILE:     screen_profile_enter(s); break;
     case SCREEN_MEDIA:       screen_media_enter(s); break;
+    case SCREEN_ACCOUNT:     screen_account_enter(s); break;
     }
 }
 
@@ -1189,6 +1191,10 @@ shell_debug_screen_override(struct playos_shell *s)
     }
     if (strcmp(wanted, "time") == 0) {
         shell_switch_screen(s, SCREEN_TIME);
+        return;
+    }
+    if (strcmp(wanted, "account") == 0 || strcmp(wanted, "identity") == 0) {
+        shell_switch_screen(s, SCREEN_ACCOUNT);
         return;
     }
     if (strcmp(wanted, "settings") == 0) {
@@ -1822,6 +1828,7 @@ main(int argc, char *argv[])
             case SCREEN_STORE:       screen_store_update(s); break;
             case SCREEN_PROFILE:     screen_profile_update(s); break;
             case SCREEN_MEDIA:       screen_media_update(s); break;
+            case SCREEN_ACCOUNT:     screen_account_update(s); break;
             }
         }
 
@@ -1898,6 +1905,7 @@ main(int argc, char *argv[])
                 case SCREEN_STORE:       screen_store_draw(s); break;
                 case SCREEN_PROFILE:     screen_profile_draw(s); break;
                 case SCREEN_MEDIA:       screen_media_draw(s); break;
+                case SCREEN_ACCOUNT:     screen_account_draw(s); break;
                 }
                 if (s->splash.active)
                     screen_splash_draw(s);

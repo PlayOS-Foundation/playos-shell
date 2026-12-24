@@ -71,6 +71,15 @@ shell_about_state_reset(struct shell_about_state *st)
 }
 
 void
+shell_account_state_reset(struct shell_account_state *st)
+{
+    if (!st)
+        return;
+    memset(st, 0, sizeof(*st));
+    st->osk_purpose = 0;
+}
+
+void
 shell_time_state_reset(struct shell_time_state *st)
 {
     if (st)

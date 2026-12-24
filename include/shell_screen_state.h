@@ -179,6 +179,32 @@ struct shell_gallery_state {
     double message_until;
 };
 
+#define SHELL_ACCOUNT_PHASE_CHECKING   0
+#define SHELL_ACCOUNT_PHASE_UNLINKED   1
+#define SHELL_ACCOUNT_PHASE_CODE       2
+#define SHELL_ACCOUNT_PHASE_LINKED     3
+#define SHELL_ACCOUNT_PHASE_REAUTH     4
+#define SHELL_ACCOUNT_PHASE_ERROR      5
+
+struct shell_account_state {
+    int    phase;
+    int    error_code;
+    char   code[16];
+    char   url[256];
+    char   account_name[96];
+    char   email[128];
+    char   password[128];
+    int    osk_open;
+    int    osk_purpose;      /* 1 email, 2 password */
+    int    confirm_unlink;
+    double next_poll;
+    double deadline;
+    double next_state;
+    double message_until;
+    char   message[160];
+    int    message_error;
+};
+
 struct shell_about_state {
     char version[64];
     char spec[32];
@@ -237,6 +263,7 @@ void shell_splash_state_reset(struct shell_splash_state *st);
 void shell_users_state_reset(struct shell_users_state *st);
 void shell_gallery_state_reset(struct shell_gallery_state *st);
 void shell_about_state_reset(struct shell_about_state *st);
+void shell_account_state_reset(struct shell_account_state *st);
 void shell_time_state_reset(struct shell_time_state *st);
 void shell_media_state_reset(struct shell_media_state *st);
 void shell_profile_state_reset(struct shell_profile_state *st);
