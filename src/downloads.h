@@ -43,7 +43,16 @@ struct shell_downloads {
     struct shell_download_item items[SHELL_DOWNLOAD_MAX];
     int count;
     unsigned long next_order;
+    bool dirty;             /* in-memory state changed since last save */
 };
+
+/* Global (device-wide, not per-profile) queue store. Versioned JSON,
+ * atomic temp+fsync+rename with a .bak copy; active entries loaded after a
+ * reboot are surfaced as paused/interrupted. */
+#define SHELL_DOWNLOADS_STORE_PATH "/data/config/downloads.json"
+int  shell_downloads_load(struct shell_downloads *q, const char *path);
+int  shell_downloads_save(struct shell_downloads *q, const char *path);
+bool shell_downloads_dirty(const struct shell_downloads *q);
 
 void shell_downloads_init(struct shell_downloads *q);
 

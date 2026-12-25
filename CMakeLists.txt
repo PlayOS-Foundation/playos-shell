@@ -386,7 +386,8 @@ if(BUILD_TESTS)
 
     add_executable(test_downloads
         tests/test_downloads.c
-        src/downloads.c)
+        src/downloads.c
+        src/json_util.c)
     target_include_directories(test_downloads PRIVATE src)
     target_compile_options(test_downloads PRIVATE -Wall -Wextra)
     add_test(NAME downloads COMMAND test_downloads)

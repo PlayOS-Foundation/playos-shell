@@ -1179,6 +1179,11 @@ shell_debug_screen_override(struct playos_shell *s)
         shell_switch_screen(s, SCREEN_NETWORK);
         return;
     }
+    if (strcmp(wanted, "downloads") == 0) {
+        shell_switch_screen(s, SCREEN_NETWORK);
+        s->network.view_tab = 2;   /* NET_TAB_DOWNLOADS */
+        return;
+    }
     if (strcmp(wanted, "system") == 0) {
         shell_switch_screen(s, SCREEN_SYSTEM);
         return;
@@ -1291,6 +1296,7 @@ main(int argc, char *argv[])
     s->settings_pending_tab = -1;
     shell_update_flow_init(&s->update_flow);
     shell_downloads_init(&s->downloads);
+    (void)shell_downloads_load(&s->downloads, SHELL_DOWNLOADS_STORE_PATH);
     g_shell = s;
 
     clock_gettime(CLOCK_MONOTONIC, &s->start_time);
@@ -1421,6 +1427,7 @@ main(int argc, char *argv[])
 
     /* ── Main loop ── */
     int    frame_count = 0;
+    double downloads_next_save = 0.0;
     double frame_samples[600];
     int    frame_sample_n = 0;
     struct timespec last_fps_time = s->start_time;
@@ -1545,6 +1552,12 @@ main(int argc, char *argv[])
         shell_audio_bootstrap();
         shell_audio_apply_defaults();
         settings_flush(s);
+        if (shell_downloads_dirty(&s->downloads) &&
+            s->elapsed_time >= downloads_next_save) {
+            (void)shell_downloads_save(&s->downloads,
+                                       SHELL_DOWNLOADS_STORE_PATH);
+            downloads_next_save = s->elapsed_time + 1.0;
+        }
 
         /* UI sounds: confirm on A, back on B, move on d-pad / shoulders. */
         if (!s->is_suspended) {
@@ -2036,6 +2049,8 @@ main(int argc, char *argv[])
     PLAYOS_LOG_I("shell", "shutting down");
 
     settings_flush_now(s);
+    if (shell_downloads_dirty(&s->downloads))
+        (void)shell_downloads_save(&s->downloads, SHELL_DOWNLOADS_STORE_PATH);
     shell_audio_shutdown();
     if (g_shot_thumb_loaded) {
         UnloadTexture(g_shot_thumb);

@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 /**
  * test_downloads.c — host tests for the shared shell download queue
  *
@@ -7,7 +8,10 @@
 #include "downloads.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static int failures;
 
@@ -102,6 +106,107 @@ main(void)
     CHECK(shell_downloads_remove(&q, "game:three"), "remove active");
     CHECK(shell_downloads_count(&q) == 1, "remove shrinks queue");
     CHECK(shell_downloads_remove(&q, "missing") == false, "remove missing");
+
+    /* ── Global persistence (Sprint 101 follow-up) ── */
+    {
+        char dir[] = "/tmp/playos-dl-XXXXXX";
+        char path[320], bad[340], bak[340];
+        struct shell_downloads q1, q2, q3;
+        const struct shell_download_item *x;
+
+        CHECK(mkdtemp(dir) != NULL, "mkdtemp");
+        snprintf(path, sizeof(path), "%s/downloads.json", dir);
+        snprintf(bad, sizeof(bad), "%s.bad", path);
+        snprintf(bak, sizeof(bak), "%s.bak", path);
+
+        shell_downloads_init(&q1);
+        CHECK(!shell_downloads_dirty(&q1), "fresh queue clean");
+        shell_downloads_record_completed(&q1, "update", "update",
+                                         "System \"Update\"", "Version 0.3.25",
+                                         1000, 10.0);
+        shell_downloads_begin(&q1, "game:one", "game", "Game One", "v1",
+                              2000, 20.0);
+        shell_downloads_progress(&q1, "game:one", 70, 1400, "download", 21.0);
+        shell_downloads_begin(&q1, "game:two", "game", "Game Two", "v2",
+                              3000, 30.0);
+        shell_downloads_fail(&q1, "game:two", "connection lost", 31.0);
+        shell_downloads_begin(&q1, "game:three", "game", "Game Three", "v3",
+                              4000, 40.0);
+        shell_downloads_stop(&q1, "game:three", 41.0);
+        CHECK(shell_downloads_dirty(&q1), "dirty after mutations");
+        CHECK(shell_downloads_save(&q1, path) == 0, "save queue");
+        CHECK(!shell_downloads_dirty(&q1), "clean after save");
+        CHECK(access(path, F_OK) == 0, "store file exists");
+        {
+            char tmp[340];
+            snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+            CHECK(access(tmp, F_OK) != 0, "tmp cleaned after save");
+        }
+
+        /* Load into a fresh queue: completed/failed/stopped survive, active
+         * becomes paused/interrupted. */
+        shell_downloads_load(&q2, path);
+        CHECK(shell_downloads_count(&q2) == 4, "reload four items");
+        CHECK(!shell_downloads_dirty(&q2), "loaded queue clean");
+        x = &q2.items[0];
+        CHECK(strcmp(x->id, "update") == 0 &&
+              x->state == SHELL_DOWNLOAD_COMPLETED &&
+              x->size_bytes == 1000 &&
+              strcmp(x->title, "System \"Update\"") == 0,
+              "completed item round-trips with escaped title");
+        x = &q2.items[1];
+        CHECK(strcmp(x->id, "game:one") == 0 &&
+              x->state == SHELL_DOWNLOAD_PAUSED &&
+              x->percent == 70 &&
+              strcmp(x->step, "interrupted") == 0,
+              "active item loads paused/interrupted");
+        x = &q2.items[2];
+        CHECK(x->state == SHELL_DOWNLOAD_FAILED &&
+              strcmp(x->error, "connection lost") == 0,
+              "failed item round-trips");
+        x = &q2.items[3];
+        CHECK(x->state == SHELL_DOWNLOAD_STOPPED, "stopped item round-trips");
+        CHECK(q2.next_order == q1.next_order, "next_order persists");
+
+        /* Backup + corrupt fallback: save a good state, then a changed state
+         * (which backs up the previous one), corrupt the primary and reload. */
+        CHECK(shell_downloads_save(&q2, path) == 0, "save loaded state");
+        shell_downloads_remove(&q2, "game:three");
+        CHECK(shell_downloads_save(&q2, path) == 0, "save changed state");
+        CHECK(access(bak, F_OK) == 0, "backup exists");
+        {
+            FILE *f = fopen(path, "w");
+            CHECK(f != NULL, "open primary for corruption");
+            if (f) {
+                fputs("{broken", f);
+                fclose(f);
+            }
+        }
+        shell_downloads_init(&q3);
+        CHECK(shell_downloads_load(&q3, path) == 0, "fallback load succeeds");
+        CHECK(shell_downloads_count(&q3) == 4, "backup restores previous queue");
+        CHECK(access(bad, F_OK) == 0, "corrupt primary kept as .bad");
+
+        /* Missing file: empty queue, no error. */
+        struct shell_downloads qm;
+        shell_downloads_init(&qm);
+        CHECK(shell_downloads_load(&qm, "/nonexistent/downloads.json") == 0,
+              "missing file is empty");
+        CHECK(shell_downloads_count(&qm) == 0, "missing file empty queue");
+
+        /* Unsupported version rejected. */
+        {
+            char p2[340], b2[360];
+            snprintf(p2, sizeof(p2), "%s/badver.json", dir);
+            snprintf(b2, sizeof(b2), "%s.bad", p2);
+            FILE *f = fopen(p2, "w");
+            if (f) { fputs("{\"v\":99,\"items\":[]}", f); fclose(f); }
+            shell_downloads_init(&q3);
+            CHECK(shell_downloads_load(&q3, p2) != 0, "bad version rejected");
+            CHECK(shell_downloads_count(&q3) == 0, "bad version empty");
+            CHECK(access(b2, F_OK) == 0, "bad version renamed .bad");
+        }
+    }
 
     if (failures) {
         fprintf(stderr, "test_downloads: %d failure(s)\n", failures);
