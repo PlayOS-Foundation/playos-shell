@@ -21,6 +21,7 @@
 #include "shell.h"
 #include "gamepad_db.h"
 #include "playos/playos_audio.h"
+#include "playos/playos_device.h"
 #include "playos/playos_input.h"
 #include "playos/playos_logging.h"
 
@@ -144,8 +145,9 @@ static void shell_input_detect_face_swap(struct playos_shell *s)
     ioctl(s->evdev_fd, EVIOCGPHYS(sizeof(phys) - 1), phys);
 
     s->gamepad_face_swap = shell_input_rog_ally_face_swap(name, phys);
-    PLAYOS_LOG_I("input", "gamepad face-swap quirk %s (name='%s' phys='%s')",
-                 s->gamepad_face_swap ? "ON" : "off", name, phys);
+    PLAYOS_LOG_I("input", "gamepad face-swap quirk %s (name='%s' phys='%s' profile=%s)",
+                 s->gamepad_face_swap ? "ON" : "off", name, phys,
+                 playos_device_profile_id());
 
     /* The devd virtual pad emits BTN_* codes in their natural Linux order; a
      * DB entry matched by its Xbox GUID can remap START/X/Y to wrong buttons.
@@ -768,6 +770,12 @@ find_touch_device(void)
 int shell_input_init(struct playos_shell *s)
 {
     shell_input_state_reset(&s->input);
+    PLAYOS_LOG_I("input", "device profile %s (schema %d) active "
+                 "(effective input.basic=%d touch=%d)",
+                 playos_device_profile_id(),
+                 playos_device_profile_schema_version(),
+                 playos_device_has_capability("input.basic"),
+                 playos_device_has_capability("input.touch"));
     shell_input_dump_proc_devices();
     shell_input_dump_capabilities();
 
@@ -906,6 +914,39 @@ static int shell_input_process_event(struct playos_shell *s,
             }
             if ((int)code == s->input.db_remap.dpad_btn_right) {
                 input_apply_button(s, PLAYOS_BUTTON_DPAD_RIGHT, ev->value);
+                return 0;
+            }
+        }
+
+        /* Sprint 89: reserved/volume actions resolve through the active
+         * device profile first (libplayos), with the built-in Xbox/ASUS
+         * aliases kept inside the API fallback. Standard face buttons stay
+         * on the per-device DB + Ally face-swap path above. */
+        {
+            PlayOSDeviceInputAction action = playos_device_input_action(code);
+
+            if (action == PLAYOS_DEVICE_ACTION_HOME) {
+                /* Keyboard/vendor Armoury Crate is intercepted and toggled by
+                 * the compositor's seat listener; only a gamepad BTN_MODE
+                 * needs the shell's ShowOverlay path. */
+                if (from_gamepad)
+                    input_apply_button(s, PLAYOS_BUTTON_SYSTEM, ev->value);
+                return 0;
+            }
+            if (action == PLAYOS_DEVICE_ACTION_QUICK_SETTINGS) {
+                input_apply_button(s, PLAYOS_BUTTON_QUICK_MENU, ev->value);
+                return 0;
+            }
+            if (action == PLAYOS_DEVICE_ACTION_VOLUME_UP) {
+                s->volume_up_held = (ev->value != 0);
+                if (ev->value)
+                    shell_input_volume_adjust(s, 0.05f);
+                return 0;
+            }
+            if (action == PLAYOS_DEVICE_ACTION_VOLUME_DOWN) {
+                s->volume_down_held = (ev->value != 0);
+                if (ev->value)
+                    shell_input_volume_adjust(s, -0.05f);
                 return 0;
             }
         }
