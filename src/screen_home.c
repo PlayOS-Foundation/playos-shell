@@ -514,12 +514,11 @@ screen_home_update(struct playos_shell *s)
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST)) {
             library_search_start(s);
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+            /* B on Home clears an active search only; it must never leave
+             * the signed-in session for the user picker/login screen. */
             if (s->library.filter[0]) {
                 library_search_clear(s);
                 home_rebuild_list(s, 1);
-            } else {
-                s->users_from_switch = 1;
-                shell_switch_screen(s, SCREEN_USERS);
             }
             return;
         }
