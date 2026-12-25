@@ -20,6 +20,7 @@
 #include "shell_theme.h"
 #include "json_util.h"
 #include "ui_metrics.h"
+#include "playos-runtime/store.h"
 
 #include "timezone.h"
 #include "playos/playos_logging.h"
@@ -436,30 +437,6 @@ build_profile_json(char *buf, size_t n, const struct shell_settings *st)
     return (size_t)off < n ? 0 : -1;
 }
 
-static int
-copy_file(const char *src, const char *dst)
-{
-    FILE *in = fopen(src, "r");
-    if (!in)
-        return -1;
-    FILE *out = fopen(dst, "w");
-    if (!out) {
-        fclose(in);
-        return -1;
-    }
-
-    char buf[1024];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof(buf), in)) > 0)
-        if (fwrite(buf, 1, n, out) != n) {
-            fclose(in);
-            fclose(out);
-            return -1;
-        }
-    fclose(in);
-    return fclose(out) == 0 ? 0 : -1;
-}
-
 static void
 fsync_parent(const char *path)
 {
@@ -484,35 +461,11 @@ fsync_parent(const char *path)
     }
 }
 
-static int
-ensure_parent_dir(const char *path)
+static void
+settings_store_log(void *uc, const char *line)
 {
-    char dir[400];
-    const char *slash = strrchr(path, '/');
-    size_t len;
-    char buf[400];
-
-    if (!slash)
-        return 0;
-    len = (size_t)(slash - path);
-    if (len >= sizeof(dir))
-        return -1;
-    memcpy(dir, path, len);
-    dir[len] = '\0';
-    if (len >= sizeof(buf))
-        return -1;
-    memcpy(buf, dir, len + 1);
-    for (char *p = buf + 1; *p; p++) {
-        if (*p != '/')
-            continue;
-        *p = '\0';
-        if (mkdir(buf, 0755) != 0 && errno != EEXIST)
-            return -1;
-        *p = '/';
-    }
-    if (mkdir(buf, 0755) != 0 && errno != EEXIST)
-        return -1;
-    return 0;
+    (void)uc;
+    PLAYOS_LOG_W("store", "%s", line ? line : "");
 }
 
 static int
@@ -520,45 +473,23 @@ save_json(const char *path, const char *json,
           int (*verify)(const char *, struct shell_settings *),
           const struct shell_settings *st)
 {
-    char tmp[440], bak[440];
     struct shell_settings check;
-    int fd;
-    size_t len = strlen(json);
-
-    if (ensure_parent_dir(path) != 0)
-        return -1;
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    snprintf(bak, sizeof(bak), "%s.bak", path);
-
-    fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0)
-        return -1;
-    if (write(fd, json, len) != (ssize_t)len || fsync(fd) != 0) {
-        close(fd);
-        unlink(tmp);
-        return -1;
-    }
-    close(fd);
+    struct playos_store store;
+    int rc;
 
     set_defaults(&check);
-    if (!settings_version_ok(json) || verify(json, &check) != 0) {
-        unlink(tmp);
+    if (!settings_version_ok(json) || verify(json, &check) != 0)
         return -1;
-    }
-
-    if (access(path, F_OK) == 0) {
-        (void)unlink(bak);
-        if (copy_file(path, bak) != 0)
-            PLAYOS_LOG_W("settings", "backup copy failed");
-    }
-
-    if (rename(tmp, path) != 0) {
-        unlink(tmp);
+    if (playos_store_init(&store, path, 0644, SETTINGS_MAX_BYTES) !=
+        PLAYOS_STORE_OK)
         return -1;
-    }
-    fsync_parent(path);
+    playos_store_set_logger(&store, settings_store_log, NULL);
+    store.lock_timeout_ms = 250;
+    rc = playos_store_save(&store, json, strlen(json));
+    if (rc != PLAYOS_STORE_OK)
+        PLAYOS_LOG_W("settings", "store save %s failed rc=%d len=%zu", path, rc, strlen(json));
     (void)st;
-    return 0;
+    return rc == PLAYOS_STORE_OK ? 0 : -1;
 }
 
 static int
@@ -585,40 +516,29 @@ load_json(const char *path, char *json, size_t json_sz,
           int (*parse)(const char *, struct shell_settings *),
           struct shell_settings *st)
 {
-    FILE *f;
-    size_t n;
+    struct playos_store store;
+    size_t len = 0;
+    char detail[128] = {0};
+    int rc;
 
-    if (access(path, F_OK) != 0)
-        return 1;
-    f = fopen(path, "r");
-    if (!f)
+    if (playos_store_init(&store, path, 0644, SETTINGS_MAX_BYTES) !=
+        PLAYOS_STORE_OK)
         return -1;
-    n = fread(json, 1, json_sz - 1, f);
-    fclose(f);
-    json[n] = '\0';
-    if (!settings_version_ok(json))
-        goto corrupt;
-    if (parse(json, st) != 0)
-        goto corrupt;
-    return 0;
-
-corrupt:
-    {
-        char bad[440], bak[440];
-        snprintf(bad, sizeof(bad), "%s.bad", path);
-        snprintf(bak, sizeof(bak), "%s.bak", path);
-        (void)rename(path, bad);
-        PLAYOS_LOG_W("settings", "%s corrupt; trying backup", path);
-        f = fopen(bak, "r");
-        if (!f)
-            return -1;
-        n = fread(json, 1, json_sz - 1, f);
-        fclose(f);
-        json[n] = '\0';
-        if (!settings_version_ok(json) || parse(json, st) != 0)
-            return -1;
-        return 0;
+    playos_store_set_logger(&store, settings_store_log, NULL);
+    rc = playos_store_load(&store, json, json_sz, &len, detail, sizeof(detail));
+    if (rc == PLAYOS_STORE_MISSING)
+        return 1;
+    if (rc != PLAYOS_STORE_OK && rc != PLAYOS_STORE_RECOVERED_BAK &&
+        rc != PLAYOS_STORE_RECOVERED_PREV) {
+        PLAYOS_LOG_W("settings", "%s unreadable (%s)", path,
+                     detail[0] ? detail : "error");
+        return -1;
     }
+    if (!settings_version_ok(json) || parse(json, st) != 0) {
+        PLAYOS_LOG_W("settings", "%s payload invalid", path);
+        return -1;
+    }
+    return 0;
 }
 
 /* ── Apply / capture ──────────────────────────────────────────────────── */

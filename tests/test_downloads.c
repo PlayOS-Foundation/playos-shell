@@ -194,6 +194,42 @@ main(void)
               "missing file is empty");
         CHECK(shell_downloads_count(&qm) == 0, "missing file empty queue");
 
+        /* Legacy plain v1 downloads.json migrates transparently. */
+        {
+            char lp[340], leg[360];
+            const char *plain =
+                "{\"v\":1,\"next_order\":1,\"items\":[{\"id\":\"update\","
+                "\"kind\":\"update\",\"title\":\"System Update\","
+                "\"subtitle\":\"Version 0.3.24\",\"state\":1,"
+                "\"percent\":20,\"size\":100,\"done\":20,"
+                "\"step\":\"download\",\"error\":\"\","
+                "\"started\":1000,\"updated\":2000,\"order\":1}]}";
+            snprintf(lp, sizeof(lp), "%s/legacy-downloads.json", dir);
+            snprintf(leg, sizeof(leg), "%s.legacy", lp);
+            {
+                FILE *f = fopen(lp, "w");
+                if (f) { fputs(plain, f); fclose(f); }
+            }
+            struct shell_downloads ql;
+            shell_downloads_init(&ql);
+            CHECK(shell_downloads_load(&ql, lp) == 0, "legacy downloads load");
+            CHECK(shell_downloads_count(&ql) == 1 &&
+                  ql.items[0].state == SHELL_DOWNLOAD_PAUSED &&
+                  strcmp(ql.items[0].step, "interrupted") == 0,
+                  "legacy active -> paused");
+            CHECK(access(leg, F_OK) == 0, "legacy downloads copy kept");
+            CHECK(shell_downloads_save(&ql, lp) == 0, "legacy save envelope");
+            {
+                char raw[600];
+                FILE *f = fopen(lp, "r");
+                size_t rn = f ? fread(raw, 1, sizeof(raw) - 1, f) : 0;
+                if (f) fclose(f);
+                raw[rn] = '\0';
+                CHECK(strstr(raw, "\"format\":\"playos-store\"") != NULL,
+                      "legacy rewritten as envelope");
+            }
+        }
+
         /* Unsupported version rejected. */
         {
             char p2[340], b2[360];

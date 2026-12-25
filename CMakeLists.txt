@@ -34,6 +34,7 @@ find_path(PLAYOS_INCLUDE_DIR playos/playos.h
 # libplayos-trusted wraps /run/playos/control.sock for game launch etc.
 set(PLAYOS_RUNTIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../playos-runtime"
     CACHE PATH "Path to playos-runtime source tree")
+include_directories(${PLAYOS_RUNTIME_DIR}/include)
 find_library(PLAYOS_TRUSTED_LIB playos-trusted
     HINTS ${CMAKE_SYSROOT}/usr/lib
           ${PLAYOS_RUNTIME_DIR}/build)
@@ -43,6 +44,15 @@ if(NOT PLAYOS_TRUSTED_LIB)
 else()
     message(STATUS "Found libplayos-trusted: ${PLAYOS_TRUSTED_LIB}")
     set(PLAYOS_SHELL_HAS_TRUSTED_IPC ON)
+endif()
+
+# Sprint 102: shared durable store
+find_library(PLAYOS_STORE_LIB playos-store
+    HINTS ${CMAKE_SYSROOT}/usr/lib
+          ${PLAYOS_RUNTIME_DIR}/build)
+if(NOT PLAYOS_STORE_LIB)
+    message(STATUS "libplayos-store not found — building store from source")
+    set(PLAYOS_STORE_LIB "")
 endif()
 
 # ── Wayland scanner for protocols ──────────────────────────────────────
@@ -254,6 +264,8 @@ if(PLAYOS_SHELL_HAS_TRUSTED_IPC)
     target_include_directories(playos-shell PRIVATE
         ${PLAYOS_RUNTIME_DIR}/include)
 endif()
+target_include_directories(playos-shell PRIVATE
+    ${PLAYOS_RUNTIME_DIR}/include)
 
 target_link_directories(playos-shell PRIVATE
     ${WAYLAND_CLIENT_LIBRARY_DIRS}
@@ -276,6 +288,11 @@ target_link_libraries(playos-shell PRIVATE ${RAYLIB_LIB} plutosvg)
 if(PLAYOS_SHELL_HAS_TRUSTED_IPC)
     target_link_libraries(playos-shell PRIVATE ${PLAYOS_TRUSTED_LIB})
     target_compile_definitions(playos-shell PRIVATE PLAYOS_TRUSTED_IPC)
+endif()
+if(PLAYOS_STORE_LIB)
+    target_link_libraries(playos-shell PRIVATE ${PLAYOS_STORE_LIB})
+else()
+    target_sources(playos-shell PRIVATE ${PLAYOS_RUNTIME_DIR}/src/store.c)
 endif()
 
 target_compile_definitions(playos-shell PRIVATE
@@ -331,6 +348,11 @@ if(BUILD_TESTS)
         _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
     target_compile_options(test_theme PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(test_theme PRIVATE -Wl,--gc-sections)
+    if(PLAYOS_STORE_LIB)
+        target_link_libraries(test_theme PRIVATE ${PLAYOS_STORE_LIB})
+    else()
+        target_sources(test_theme PRIVATE ${PLAYOS_RUNTIME_DIR}/src/store.c)
+    endif()
     add_test(NAME theme COMMAND test_theme)
 
     # Sprint 49: DST comes from tzdata, so assert two dates in one zone
@@ -354,12 +376,18 @@ if(BUILD_TESTS)
         src/shell_fonts.c)
     target_include_directories(test_settings PRIVATE
         src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
+        ${PLAYOS_RUNTIME_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src)
     target_compile_definitions(test_settings PRIVATE
         _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
     target_compile_options(test_settings PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(test_settings PRIVATE -Wl,--gc-sections)
     target_link_libraries(test_settings PRIVATE ${PLAYOS_LIB})
+    if(PLAYOS_STORE_LIB)
+        target_link_libraries(test_settings PRIVATE ${PLAYOS_STORE_LIB})
+    else()
+        target_sources(test_settings PRIVATE ${PLAYOS_RUNTIME_DIR}/src/store.c)
+    endif()
     add_test(NAME settings COMMAND test_settings)
 
     add_executable(test_gallery
@@ -388,8 +416,14 @@ if(BUILD_TESTS)
         tests/test_downloads.c
         src/downloads.c
         src/json_util.c)
-    target_include_directories(test_downloads PRIVATE src)
+    target_include_directories(test_downloads PRIVATE
+        src ${PLAYOS_RUNTIME_DIR}/include)
     target_compile_options(test_downloads PRIVATE -Wall -Wextra)
+    if(PLAYOS_STORE_LIB)
+        target_link_libraries(test_downloads PRIVATE ${PLAYOS_STORE_LIB})
+    else()
+        target_sources(test_downloads PRIVATE ${PLAYOS_RUNTIME_DIR}/src/store.c)
+    endif()
     add_test(NAME downloads COMMAND test_downloads)
 
     # Sprint 54: pure shader-source translator, no GL/raylib link dependency

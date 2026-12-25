@@ -7,6 +7,7 @@
 
 #include "downloads.h"
 #include "json_util.h"
+#include "playos-runtime/store.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -375,7 +376,7 @@ shell_downloads_active_at(const struct shell_downloads *q, int index)
     return NULL;
 }
 
-/* ── Global queue persistence ────────────────────────────────────────── */
+/* ── Global queue persistence (libplayos-store, Sprint 102) ─────────── */
 
 #define DOWNLOADS_STORE_MAX 32768
 #define DOWNLOADS_STORE_VERSION 1
@@ -478,90 +479,32 @@ dl_build_json(const struct shell_downloads *q, char *buf, size_t bufsz)
     return dl_append(buf, bufsz, &pos, "]}");
 }
 
-static int
-dl_ensure_parent(const char *path)
+static void
+dl_store_log(void *uc, const char *line)
 {
-    char dir[512];
-    snprintf(dir, sizeof(dir), "%s", path);
-    char *slash = strrchr(dir, '/');
-    if (!slash)
-        return 0;
-    *slash = '\0';
-    if (!dir[0])
-        return 0;
-    for (char *p = dir + 1; *p; p++) {
-        if (*p != '/')
-            continue;
-        *p = '\0';
-        if (mkdir(dir, 0755) != 0 && errno != EEXIST)
-            return -1;
-        *p = '/';
-    }
-    if (mkdir(dir, 0755) != 0 && errno != EEXIST)
-        return -1;
-    return 0;
-}
-
-static int
-dl_copy_file(const char *src, const char *dst)
-{
-    int in = open(src, O_RDONLY);
-    if (in < 0) return -1;
-    char data[DOWNLOADS_STORE_MAX];
-    ssize_t n = read(in, data, sizeof(data));
-    close(in);
-    if (n < 0) return -1;
-    int out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (out < 0) return -1;
-    int ok = (write(out, data, (size_t)n) == n);
-    if (ok) (void)fsync(out);
-    close(out);
-    return ok ? 0 : -1;
+    (void)uc;
+    fprintf(stderr, "%s\n", line ? line : "");
 }
 
 int
 shell_downloads_save(struct shell_downloads *q, const char *path)
 {
     char json[DOWNLOADS_STORE_MAX];
-    char tmp[600], bak[600], dir[512];
-    int fd;
+    struct playos_store st;
+    int rc;
 
     if (!q || !path || !path[0])
         return -1;
     if (dl_build_json(q, json, sizeof(json)) != 0)
         return -1;
-    if (dl_ensure_parent(path) != 0)
+    if (playos_store_init(&st, path, 0644, DOWNLOADS_STORE_MAX) !=
+        PLAYOS_STORE_OK)
         return -1;
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    snprintf(bak, sizeof(bak), "%s.bak", path);
-    fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0)
+    playos_store_set_logger(&st, dl_store_log, NULL);
+    st.lock_timeout_ms = 250;
+    rc = playos_store_save(&st, json, strlen(json));
+    if (rc != PLAYOS_STORE_OK)
         return -1;
-    size_t len = strlen(json);
-    if (write(fd, json, len) != (ssize_t)len || fsync(fd) != 0) {
-        close(fd);
-        unlink(tmp);
-        return -1;
-    }
-    close(fd);
-    if (access(path, F_OK) == 0) {
-        (void)unlink(bak);
-        (void)dl_copy_file(path, bak);
-    }
-    if (rename(tmp, path) != 0) {
-        unlink(tmp);
-        return -1;
-    }
-    snprintf(dir, sizeof(dir), "%s", path);
-    char *slash = strrchr(dir, '/');
-    if (slash) {
-        *slash = '\0';
-        int dfd = open(dir[0] ? dir : "/", O_RDONLY | O_DIRECTORY);
-        if (dfd >= 0) {
-            (void)fsync(dfd);
-            close(dfd);
-        }
-    }
     q->dirty = false;
     return 0;
 }
@@ -630,49 +573,27 @@ dl_parse_store(struct shell_downloads *q, const char *json)
 int
 shell_downloads_load(struct shell_downloads *q, const char *path)
 {
-    FILE *f;
-    char *buf;
-    size_t n;
-    char bad[600], bak[600];
+    struct playos_store st;
+    char buf[DOWNLOADS_STORE_MAX + 1];
+    size_t len = 0;
+    char detail[128] = {0};
+    int rc;
 
     if (!q)
         return -1;
     shell_downloads_init(q);
-    if (!path || !path[0] || access(path, F_OK) != 0)
+    if (!path || !path[0])
         return 0;
-    buf = malloc(DOWNLOADS_STORE_MAX);
-    if (!buf)
+    if (playos_store_init(&st, path, 0644, DOWNLOADS_STORE_MAX) !=
+        PLAYOS_STORE_OK)
         return -1;
-    f = fopen(path, "r");
-    if (!f) {
-        free(buf);
-        return -1;
-    }
-    n = fread(buf, 1, DOWNLOADS_STORE_MAX - 1, f);
-    fclose(f);
-    buf[n] = '\0';
-    if (dl_parse_store(q, buf) == 0) {
-        free(buf);
+    playos_store_set_logger(&st, dl_store_log, NULL);
+    rc = playos_store_load(&st, buf, sizeof(buf), &len, detail,
+                           sizeof(detail));
+    if (rc == PLAYOS_STORE_MISSING)
         return 0;
-    }
-    free(buf);
-    snprintf(bad, sizeof(bad), "%s.bad", path);
-    snprintf(bak, sizeof(bak), "%s.bak", path);
-    (void)unlink(bad);
-    (void)rename(path, bad);
-    shell_downloads_init(q);
-    f = fopen(bak, "r");
-    if (!f)
+    if (rc != PLAYOS_STORE_OK && rc != PLAYOS_STORE_RECOVERED_BAK &&
+        rc != PLAYOS_STORE_RECOVERED_PREV)
         return -1;
-    buf = malloc(DOWNLOADS_STORE_MAX);
-    if (!buf) {
-        fclose(f);
-        return -1;
-    }
-    n = fread(buf, 1, DOWNLOADS_STORE_MAX - 1, f);
-    fclose(f);
-    buf[n] = '\0';
-    int rc = dl_parse_store(q, buf);
-    free(buf);
-    return rc;
+    return dl_parse_store(q, buf);
 }
