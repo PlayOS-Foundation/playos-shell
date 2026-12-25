@@ -80,6 +80,13 @@ shell_account_state_reset(struct shell_account_state *st)
 }
 
 void
+shell_account_register_state_reset(struct shell_account_register_state *st)
+{
+    if (st)
+        memset(st, 0, sizeof(*st));
+}
+
+void
 shell_time_state_reset(struct shell_time_state *st)
 {
     if (st)

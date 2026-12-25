@@ -203,6 +203,7 @@ set(SHELL_SOURCES
     src/downloads.c
     src/screen_about.c
     src/screen_account.c
+    src/screen_account_register.c
     src/screen_time.c
     src/timezone.c
     src/screen_network.c

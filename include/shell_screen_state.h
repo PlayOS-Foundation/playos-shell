@@ -197,12 +197,34 @@ struct shell_account_state {
     int    osk_open;
     int    osk_purpose;      /* 1 email, 2 password */
     int    confirm_unlink;
+    int    focus;            /* focused action row in the OpenXMB list */
     double next_poll;
     double deadline;
     double next_state;
     double message_until;
     char   message[160];
     int    message_error;
+};
+
+#define SHELL_REG_STEP_EMAIL       0
+#define SHELL_REG_STEP_USERNAME    1
+#define SHELL_REG_STEP_PASSWORD    2
+#define SHELL_REG_STEP_CONFIRM     3
+#define SHELL_REG_STEP_REVIEW      4
+#define SHELL_REG_STEP_SUBMITTING  5
+
+struct shell_account_register_state {
+    int    step;
+    int    osk_open;
+    int    osk_field;        /* 0 email, 1 username, 2 password, 3 confirm */
+    char   email[128];
+    char   username[65];
+    char   password[128];
+    char   confirm[128];
+    int    terms;
+    int    review_focus;     /* 0 email, 1 username, 2 password, 3 terms, 4 create */
+    char   error[160];
+    int    submit_pending;
 };
 
 struct shell_about_state {
@@ -264,6 +286,7 @@ void shell_users_state_reset(struct shell_users_state *st);
 void shell_gallery_state_reset(struct shell_gallery_state *st);
 void shell_about_state_reset(struct shell_about_state *st);
 void shell_account_state_reset(struct shell_account_state *st);
+void shell_account_register_state_reset(struct shell_account_register_state *st);
 void shell_time_state_reset(struct shell_time_state *st);
 void shell_media_state_reset(struct shell_media_state *st);
 void shell_profile_state_reset(struct shell_profile_state *st);

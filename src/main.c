@@ -81,6 +81,7 @@ shell_perf_scene(enum playos_screen screen)
     case SCREEN_PROFILE:     return "profile";
     case SCREEN_MEDIA:       return "media";
     case SCREEN_ACCOUNT:     return "account";
+    case SCREEN_ACCOUNT_REGISTER: return "account_register";
     default:                 return NULL;
     }
 }
@@ -1054,6 +1055,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_PROFILE:     screen_profile_enter(s); break;
     case SCREEN_MEDIA:       screen_media_enter(s); break;
     case SCREEN_ACCOUNT:     screen_account_enter(s); break;
+    case SCREEN_ACCOUNT_REGISTER: screen_account_register_enter(s); break;
     }
 }
 
@@ -1195,6 +1197,11 @@ shell_debug_screen_override(struct playos_shell *s)
     }
     if (strcmp(wanted, "account") == 0 || strcmp(wanted, "identity") == 0) {
         shell_switch_screen(s, SCREEN_ACCOUNT);
+        return;
+    }
+    if (strcmp(wanted, "account-register") == 0 ||
+        strcmp(wanted, "account_register") == 0) {
+        shell_switch_screen(s, SCREEN_ACCOUNT_REGISTER);
         return;
     }
     if (strcmp(wanted, "settings") == 0) {
@@ -1829,6 +1836,7 @@ main(int argc, char *argv[])
             case SCREEN_PROFILE:     screen_profile_update(s); break;
             case SCREEN_MEDIA:       screen_media_update(s); break;
             case SCREEN_ACCOUNT:     screen_account_update(s); break;
+            case SCREEN_ACCOUNT_REGISTER: screen_account_register_update(s); break;
             }
         }
 
@@ -1906,6 +1914,7 @@ main(int argc, char *argv[])
                 case SCREEN_PROFILE:     screen_profile_draw(s); break;
                 case SCREEN_MEDIA:       screen_media_draw(s); break;
                 case SCREEN_ACCOUNT:     screen_account_draw(s); break;
+                case SCREEN_ACCOUNT_REGISTER: screen_account_register_draw(s); break;
                 }
                 if (s->splash.active)
                     screen_splash_draw(s);
@@ -1926,7 +1935,11 @@ main(int argc, char *argv[])
                     (s->current_screen == SCREEN_PROFILE &&
                      screen_profile_hud_owns(s)) ||
                     (s->current_screen == SCREEN_MEDIA &&
-                     screen_media_hud_owns(s));
+                     screen_media_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_ACCOUNT &&
+                     screen_account_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_ACCOUNT_REGISTER &&
+                     screen_account_register_hud_owns(s));
                 if (s->status_bar_mode != SHELL_STATUS_BAR_OFF &&
                     s->current_screen != SCREEN_USERS && !hud_owned)
                     shell_status_bar_draw(s);

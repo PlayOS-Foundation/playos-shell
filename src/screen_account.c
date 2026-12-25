@@ -1,18 +1,17 @@
 /**
- * screen_account.c — PlayOSUniverse account panel (Sprint 25)
+ * screen_account.c - PlayOSUniverse Account (OpenXMB screen, Sprint 101)
  *
- * Rail-less System → Account panel: link with a device code or on-device
- * email/password (masked OSK), show link state, re-auth and unlink.
+ * Dedicated full-screen OpenXMB surface reached from System → Account:
+ * identity card on the left, focusable action rows on the right with visible
+ * inline keycaps (A/Y/X/B), device-code view, on-device email/password OSK
+ * flow, linked/re-auth states and an unlink confirmation.
  *
  * SPDX-License-Identifier: MIT
  */
 
 #include "shell.h"
-#include "shell_background.h"
-#include "shell_theme.h"
 #include "shell_tokens.h"
-#include "ui_chrome.h"
-#include "layout_math.h"
+#include "xmb_ui.h"
 
 #include "playos/playos_account.h"
 #include "playos/playos_input.h"
@@ -23,6 +22,20 @@
 
 #define ACK_OSK_EMAIL    1
 #define ACK_OSK_PASSWORD 2
+
+enum account_action {
+    ACT_LINK_CODE = 0,
+    ACT_SIGN_IN,
+    ACT_CREATE,
+    ACT_UNLINK
+};
+
+struct account_action_desc {
+    int         action;
+    const char *key;
+    const char *title;
+    const char *desc;
+};
 
 static const char *profile_id(const struct playos_shell *s)
 {
@@ -114,6 +127,12 @@ static void account_open_osk(struct playos_shell *s, int purpose)
     a->osk_open = 1;
 }
 
+static void account_zero_password(struct shell_account_state *a)
+{
+    volatile char *vp = a->password;
+    for (size_t i = 0; i < sizeof(a->password); i++) vp[i] = 0;
+}
+
 static void account_handle_osk(struct playos_shell *s)
 {
     struct shell_account_state *a = &s->account_ui;
@@ -144,8 +163,7 @@ static void account_handle_osk(struct playos_shell *s)
                 } else {
                     int rc = playos_account_link_password(profile_id(s),
                                                           a->email, a->password);
-                    volatile char *vp = a->password;
-                    for (size_t i = 0; i < sizeof(a->password); i++) vp[i] = 0;
+                    account_zero_password(a);
                     if (rc == 0) {
                         account_refresh(s);
                         account_message(s, "Account linked", 0);
@@ -157,13 +175,104 @@ static void account_handle_osk(struct playos_shell *s)
                 }
             }
         } else {
-            if (a->osk_purpose == ACK_OSK_PASSWORD) {
-                volatile char *vp = a->password;
-                for (size_t i = 0; i < sizeof(a->password); i++) vp[i] = 0;
-            }
+            if (a->osk_purpose == ACK_OSK_PASSWORD)
+                account_zero_password(a);
             a->osk_open = 0;
             a->osk_purpose = 0;
         }
+    }
+}
+
+static int account_actions(struct playos_shell *s,
+                           struct account_action_desc *out, int max)
+{
+    struct shell_account_state *a = &s->account_ui;
+    int n = 0;
+
+    if (a->phase == SHELL_ACCOUNT_PHASE_UNLINKED ||
+        a->phase == SHELL_ACCOUNT_PHASE_ERROR) {
+        if (n < max) out[n++] = (struct account_action_desc){
+            ACT_LINK_CODE, "A", "Link with a code",
+            "Get a short code and finish on your phone or PC" };
+        if (n < max) out[n++] = (struct account_action_desc){
+            ACT_SIGN_IN, "Y", "Sign in on this device",
+            "Enter your PlayOSUniverse email and password on the keyboard" };
+        if (n < max) out[n++] = (struct account_action_desc){
+            ACT_CREATE, "X", "Create a PlayOSUniverse account",
+            "New here? Make a Player account on this device" };
+    } else if (a->phase == SHELL_ACCOUNT_PHASE_REAUTH) {
+        if (n < max) out[n++] = (struct account_action_desc){
+            ACT_LINK_CODE, "A", "Link again with a code",
+            "Refresh the link with a short device code" };
+        if (n < max) out[n++] = (struct account_action_desc){
+            ACT_SIGN_IN, "Y", "Sign in again",
+            "Re-enter your password on the keyboard" };
+        if (n < max) out[n++] = (struct account_action_desc){
+            ACT_UNLINK, "X", "Unlink this account",
+            "Remove the account from this profile" };
+    } else if (a->phase == SHELL_ACCOUNT_PHASE_LINKED) {
+        if (n < max) out[n++] = (struct account_action_desc){
+            ACT_UNLINK, "X", "Unlink this account",
+            "Remove the account from this profile and revoke its tokens" };
+    }
+    return n;
+}
+
+static void account_start_code(struct playos_shell *s)
+{
+    struct shell_account_state *a = &s->account_ui;
+    char code[16] = {0}, url[256] = {0};
+    int rc;
+
+    if (a->phase == SHELL_ACCOUNT_PHASE_ERROR) {
+        account_refresh(s);
+        if (a->phase == SHELL_ACCOUNT_PHASE_ERROR)
+            return;
+    }
+    if (a->phase == SHELL_ACCOUNT_PHASE_LINKED)
+        return;
+    rc = playos_account_link_start(profile_id(s), code, sizeof(code), url,
+                                   sizeof(url));
+    if (rc == 0) {
+        snprintf(a->code, sizeof(a->code), "%s", code);
+        snprintf(a->url, sizeof(a->url), "%s", url);
+        a->phase = SHELL_ACCOUNT_PHASE_CODE;
+        a->deadline = s->elapsed_time + 600.0;
+        a->next_poll = s->elapsed_time + 1.0;
+        a->focus = 0;
+        account_message(s, "", 0);
+    } else if (rc == -EEXIST) {
+        account_refresh(s);
+    } else {
+        account_message(s, error_text(rc), 1);
+        if (rc == -ENOTSUP || rc == -ENETUNREACH || rc == -ETIMEDOUT)
+            a->phase = SHELL_ACCOUNT_PHASE_ERROR;
+    }
+}
+
+static void account_run_action(struct playos_shell *s, int action)
+{
+    struct shell_account_state *a = &s->account_ui;
+
+    switch (action) {
+    case ACT_LINK_CODE:
+        shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+        account_start_code(s);
+        break;
+    case ACT_SIGN_IN:
+        shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+        account_open_osk(s, ACK_OSK_EMAIL);
+        break;
+    case ACT_CREATE:
+        shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+        shell_switch_screen(s, SCREEN_ACCOUNT_REGISTER);
+        break;
+    case ACT_UNLINK:
+        shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+        a->confirm_unlink = 1;
+        break;
+    default:
+        break;
     }
 }
 
@@ -175,10 +284,19 @@ screen_account_enter(struct playos_shell *s)
     account_refresh(s);
 }
 
+bool
+screen_account_hud_owns(const struct playos_shell *s)
+{
+    (void)s;
+    return true;
+}
+
 void
 screen_account_update(struct playos_shell *s)
 {
     struct shell_account_state *a = &s->account_ui;
+    struct account_action_desc acts[4] = {{0}};
+    int nacts;
 
     if (s->is_suspended)
         return;
@@ -198,12 +316,12 @@ screen_account_update(struct playos_shell *s)
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             a->confirm_unlink = 0;
+            shell_ui_tone_play(s, SHELL_TONE_BACK);
         }
         return;
     }
 
-    switch (a->phase) {
-    case SHELL_ACCOUNT_PHASE_CODE:
+    if (a->phase == SHELL_ACCOUNT_PHASE_CODE) {
         if (s->elapsed_time >= a->next_poll) {
             int linked = 0;
             int rc = playos_account_link_poll(&linked);
@@ -232,195 +350,569 @@ screen_account_update(struct playos_shell *s)
             a->url[0] = '\0';
             account_message(s, "Link code expired", 1);
         }
-        break;
-    case SHELL_ACCOUNT_PHASE_LINKED:
-    case SHELL_ACCOUNT_PHASE_REAUTH:
-        if (s->elapsed_time >= a->next_state) {
-            account_refresh(s);
-        }
-        break;
-    default:
-        break;
-    }
-
-    if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-        shell_ui_tone_play(s, SHELL_TONE_BACK);
-        if (a->phase == SHELL_ACCOUNT_PHASE_CODE) {
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+            shell_ui_tone_play(s, SHELL_TONE_BACK);
             (void)playos_account_cancel();
             a->phase = SHELL_ACCOUNT_PHASE_UNLINKED;
             a->code[0] = '\0';
             a->url[0] = '\0';
-        } else {
-            shell_switch_screen(s, SCREEN_SYSTEM);
         }
         return;
     }
 
-    if (a->phase == SHELL_ACCOUNT_PHASE_UNLINKED ||
-        a->phase == SHELL_ACCOUNT_PHASE_REAUTH ||
-        a->phase == SHELL_ACCOUNT_PHASE_ERROR) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            char code[16] = {0}, url[256] = {0};
-            shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
-            if (a->phase == SHELL_ACCOUNT_PHASE_ERROR)
-                account_refresh(s);
-            if (a->phase == SHELL_ACCOUNT_PHASE_ERROR)
-                return;
-            if (a->phase == SHELL_ACCOUNT_PHASE_LINKED ||
-                a->phase == SHELL_ACCOUNT_PHASE_REAUTH)
-                return;
-            int rc = playos_account_link_start(profile_id(s), code,
-                                               sizeof(code), url, sizeof(url));
-            if (rc == 0) {
-                snprintf(a->code, sizeof(a->code), "%s", code);
-                snprintf(a->url, sizeof(a->url), "%s", url);
-                a->phase = SHELL_ACCOUNT_PHASE_CODE;
-                a->deadline = s->elapsed_time + 600.0;
-                a->next_poll = s->elapsed_time + 1.0;
-                account_message(s, "", 0);
-            } else {
-                account_message(s, error_text(rc), 1);
-                if (rc == -ENOTSUP || rc == -ENETUNREACH ||
-                    rc == -ETIMEDOUT)
-                    a->phase = SHELL_ACCOUNT_PHASE_ERROR;
-            }
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
-            shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
-            account_open_osk(s, ACK_OSK_EMAIL);
-        }
-    }
     if (a->phase == SHELL_ACCOUNT_PHASE_LINKED ||
         a->phase == SHELL_ACCOUNT_PHASE_REAUTH) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST)) {
-            shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
-            a->confirm_unlink = 1;
+        if (s->elapsed_time >= a->next_state)
+            account_refresh(s);
+    }
+
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+        shell_ui_tone_play(s, SHELL_TONE_BACK);
+        shell_switch_screen(s, SCREEN_SYSTEM);
+        return;
+    }
+
+    nacts = account_actions(s, acts, 4);
+    if (a->focus < 0)
+        a->focus = 0;
+    if (nacts > 0 && a->focus >= nacts)
+        a->focus = nacts - 1;
+
+    if (nacts > 0) {
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+            a->focus = (a->focus + nacts - 1) % nacts;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
+            a->focus = (a->focus + 1) % nacts;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+            account_run_action(s, acts[a->focus].action);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
+            /* Y shortcut: sign in on device where available */
+            for (int i = 0; i < nacts; i++) {
+                if (acts[i].action == ACT_SIGN_IN) {
+                    account_run_action(s, ACT_SIGN_IN);
+                    break;
+                }
+            }
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST)) {
+            /* X shortcut: create account when unlinked, unlink when linked */
+            for (int i = 0; i < nacts; i++) {
+                if (acts[i].action == ACT_CREATE ||
+                    acts[i].action == ACT_UNLINK) {
+                    if (acts[i].action == ACT_CREATE ||
+                        acts[i].action == ACT_UNLINK)
+                        account_run_action(s, acts[i].action);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/* ── Drawing ─────────────────────────────────────────────────────────── */
+
+static void
+account_panel(float x, float y, float w, float h, float radius, int focused,
+              float u)
+{
+    render_draw_rect_rounded(x, y, w, h, radius,
+                             focused ? XMB_SURF_CONT_R : XMB_SURF_LOW_R,
+                             focused ? XMB_SURF_CONT_G : XMB_SURF_LOW_G,
+                             focused ? XMB_SURF_CONT_B : XMB_SURF_LOW_B,
+                             focused ? 0.90f : 0.80f);
+    render_draw_rect_rounded_lines(x, y, w, h, radius, (focused ? 2.0f : 1.0f) * u,
+                                   focused ? XMB_FOCUS_R : XMB_OUTLINE_VAR_R,
+                                   focused ? XMB_FOCUS_G : XMB_OUTLINE_VAR_G,
+                                   focused ? XMB_FOCUS_B : XMB_OUTLINE_VAR_B,
+                                   focused ? 0.95f : 0.80f);
+    if (focused)
+        xmb_draw_selection_backfill(x + 2.0f * u, y + 2.0f * u,
+                                    w - 4.0f * u, h - 4.0f * u, radius, u);
+}
+
+static void
+account_keycap(float cx, float cy, float r, const char *key, int focused,
+               float u)
+{
+    float kscale = xmb_font_scale(13.0f, u);
+    float kpx = (float)render_font_size(kscale);
+    float kw = render_text_width_face(RENDER_FONT_MONO, key, kscale);
+
+    if (focused)
+        xmb_draw_glow(cx, cy, r * 2.2f, XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
+                      XMB_GLOW_CYAN_B, 0.35f);
+    render_draw_circle(cx, cy, r,
+                       focused ? XMB_PRIMARY_R : XMB_SURF_HIGH_R,
+                       focused ? XMB_PRIMARY_G : XMB_SURF_HIGH_G,
+                       focused ? XMB_PRIMARY_B : XMB_SURF_HIGH_B,
+                       focused ? 0.95f : 0.80f);
+    render_draw_circle_lines(cx, cy, r, XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B,
+                             focused ? 0.95f : 0.45f);
+    render_draw_text_face(RENDER_FONT_MONO, key, cx - kw * 0.5f,
+                          cy - kpx * 0.5f, kscale,
+                          focused ? XMB_BG_DEEP_R : XMB_ON_SURF_R,
+                          focused ? XMB_BG_DEEP_G : XMB_ON_SURF_G,
+                          focused ? XMB_BG_DEEP_B : XMB_ON_SURF_B, 1.0f);
+}
+
+static void
+account_inline_key(float x, float y, const char *key, const char *label,
+                   float u, float *out_w)
+{
+    float kscale = xmb_font_scale(12.0f, u);
+    float lscale = xmb_font_scale(13.0f, u);
+    float kw = render_text_width_face(RENDER_FONT_MONO, key, kscale);
+    float lw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, label, lscale);
+    float r = 12.0f * u;
+
+    account_keycap(x + r, y + r, r, key, 0, u);
+    render_draw_text_face(RENDER_FONT_BODY_MEDIUM, label, x + r * 2.0f + 8.0f * u,
+                          y + r - (float)render_font_size(lscale) * 0.5f,
+                          lscale, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                          XMB_ON_SURF_VAR_B, 0.95f);
+    if (out_w)
+        *out_w = r * 2.0f + 8.0f * u + lw;
+    (void)kw;
+}
+
+static void
+account_draw_identity(struct playos_shell *s, float x, float y, float w,
+                      float h, float u)
+{
+    struct shell_account_state *a = &s->account_ui;
+    float radius = 18.0f * u;
+    float pad = 24.0f * u;
+    float cx = x + w * 0.5f;
+    float av_d = 104.0f * u;
+    float av_r = av_d * 0.5f;
+    float av_cy = y + pad + av_r + 8.0f * u;
+    float name_scale = xmb_font_scale(26.0f, u);
+    float name_px = (float)render_font_size(name_scale);
+    const char *name = (s->profile_name[0]) ? s->profile_name : "Guest";
+    const char *state_text = "Checking";
+    const char *state_desc = "";
+    const char *badge_color = "amber";
+    char initial[4] = "P";
+    float pr = 0.30f, pg = 0.60f, pb = 1.0f;
+    float y_cursor;
+
+    switch (a->phase) {
+    case SHELL_ACCOUNT_PHASE_LINKED:
+        state_text = "Linked"; state_desc = "Your profile is linked to PlayOSUniverse"; badge_color = "green"; break;
+    case SHELL_ACCOUNT_PHASE_REAUTH:
+        state_text = "Sign in again"; state_desc = "Re-enter your password to refresh this link"; badge_color = "amber"; break;
+    case SHELL_ACCOUNT_PHASE_CODE:
+        state_text = "Waiting for code"; state_desc = "Finish the link on your phone or PC"; badge_color = "blue"; break;
+    case SHELL_ACCOUNT_PHASE_UNLINKED:
+        state_text = "Not linked"; state_desc = "Linking is optional - offline play stays local"; badge_color = "slate"; break;
+    case SHELL_ACCOUNT_PHASE_ERROR:
+        state_text = "Unavailable"; state_desc = a->message[0] ? a->message : "Account service unavailable"; badge_color = "red"; break;
+    default:
+        state_text = "Checking"; state_desc = "Checking account state..."; badge_color = "slate"; break;
+    }
+
+    account_panel(x, y, w, h, radius, 0, u);
+    shell_profile_color_rgb(s->profile_color[0] ? s->profile_color : "blue",
+                            &pr, &pg, &pb);
+
+    xmb_draw_glow(cx, av_cy, av_r * 2.15f, pr, pg, pb, 0.30f);
+    render_draw_circle(cx, av_cy, av_r, pr * 0.82f, pg * 0.82f, pb * 0.82f, 1.0f);
+    render_draw_circle(cx, av_cy, av_r * 0.92f, pr, pg, pb, 0.98f);
+    render_draw_ring(cx, av_cy, av_r - 1.6f * u, av_r + 1.6f * u, 0.0f, 360.0f,
+                     XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 0.95f);
+    if (name[0]) {
+        initial[0] = name[0];
+        if (initial[0] >= 'a' && initial[0] <= 'z')
+            initial[0] = (char)(initial[0] - 'a' + 'A');
+        initial[1] = '\0';
+    }
+    {
+        float iscale = xmb_font_scale(av_d * 0.34f, u);
+        float ipx = (float)render_font_size(iscale);
+        float iw = render_text_width_face(RENDER_FONT_DISPLAY_SEMIBOLD, initial,
+                                          iscale);
+        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, initial,
+                              cx - iw * 0.5f, av_cy - ipx * 0.5f, iscale,
+                              XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
+    }
+
+    y_cursor = av_cy + av_r + 14.0f * u;
+    {
+        float nw = render_text_width_face(RENDER_FONT_DISPLAY_SEMIBOLD, name,
+                                          name_scale);
+        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, name,
+                              cx - nw * 0.5f, y_cursor, name_scale,
+                              XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
+    }
+    y_cursor += name_px + 10.0f * u;
+
+    {
+        float chip_scale = xmb_font_scale(12.0f, u);
+        float chip_px = (float)render_font_size(chip_scale);
+        float chip_w = render_text_width_face(RENDER_FONT_MONO, state_text, chip_scale);
+        float cpr = 0.55f, cpg = 0.65f, cpb = 0.85f;
+        float dot_r = 4.0f * u;
+        float chip_x = cx - chip_w * 0.5f;
+        shell_profile_color_rgb(badge_color, &cpr, &cpg, &cpb);
+        xmb_draw_glow(chip_x - 12.0f * u, y_cursor + chip_px * 0.5f,
+                      dot_r * 2.6f, cpr, cpg, cpb, 0.55f);
+        render_draw_circle(chip_x - 12.0f * u, y_cursor + chip_px * 0.5f,
+                           dot_r, cpr, cpg, cpb, 1.0f);
+        render_draw_text_face(RENDER_FONT_MONO, state_text, chip_x, y_cursor,
+                              chip_scale, XMB_ON_SURF_R, XMB_ON_SURF_G,
+                              XMB_ON_SURF_B, 0.98f);
+        y_cursor += chip_px + 8.0f * u;
+    }
+    if (state_desc[0]) {
+        float ds = xmb_font_scale(12.5f, u);
+        float dpx = (float)render_font_size(ds);
+        float dw = render_text_width_face(RENDER_FONT_BODY, state_desc, ds);
+        if (dw > w - pad * 2.0f)
+            dw = w - pad * 2.0f;
+        render_draw_text_face_clipped(RENDER_FONT_BODY, state_desc,
+                                      x + pad, y_cursor, ds, w - pad * 2.0f,
+                                      XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                                      XMB_ON_SURF_VAR_B, 0.95f);
+        y_cursor += dpx + 12.0f * u;
+    }
+
+    if (a->phase == SHELL_ACCOUNT_PHASE_LINKED ||
+        a->phase == SHELL_ACCOUNT_PHASE_REAUTH ||
+        a->phase == SHELL_ACCOUNT_PHASE_CODE) {
+        const char *acct = a->account_name[0] ? a->account_name : "-";
+        float as = xmb_font_scale(18.0f, u);
+        float aps = (float)render_font_size(as);
+        float aw = render_text_width_face(RENDER_FONT_MONO, acct, as);
+        if (aw > w - pad * 2.0f)
+            aw = w - pad * 2.0f;
+        render_draw_text_face(RENDER_FONT_MONO, acct, cx - aw * 0.5f, y_cursor,
+                              as, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
+        y_cursor += aps + 6.0f * u;
+        if (a->phase == SHELL_ACCOUNT_PHASE_LINKED) {
+            const char *role = "Player";
+            float rs = xmb_font_scale(11.0f, u);
+            float rpx = (float)render_font_size(rs);
+            float rw = render_text_width_face(RENDER_FONT_MONO, role, rs);
+            float rx = cx - rw * 0.5f;
+            render_draw_rect_rounded(rx - 10.0f * u, y_cursor - 2.0f * u,
+                                     rw + 20.0f * u, rpx + 6.0f * u,
+                                     (rpx + 6.0f * u) * 0.5f,
+                                     XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
+                                     0.16f);
+            render_draw_text_face(RENDER_FONT_MONO, role, rx, y_cursor, rs,
+                                  XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
+                                  0.98f);
         }
     }
 }
 
 static void
-account_row(struct playos_shell *s, const char *label, const char *value,
-            float x, float value_x, float y, float scale, float max_w)
+account_draw_code(struct playos_shell *s, float x, float y, float w, float h,
+                  float u)
 {
-    const struct shell_theme *t = shell_theme_get();
-    (void)s;
-    render_draw_text_clipped(label, x, y, scale, value_x - x - 16.0f,
-                             t->dim_r, t->dim_g, t->dim_b, 0.95f);
-    render_draw_text_clipped(value ? value : "", value_x, y, scale, max_w,
-                             t->text_r, t->text_g, t->text_b, 1.0f);
+    struct shell_account_state *a = &s->account_ui;
+    float radius = 18.0f * u;
+    float pad = 28.0f * u;
+    float title_s = xmb_font_scale(20.0f, u);
+    float title_px = (float)render_font_size(title_s);
+    float yc = y + pad;
+    char cd[64];
+
+    account_panel(x, y, w, h, radius, 1, u);
+    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, "Link with a code",
+                          x + pad, yc, title_s,
+                          XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
+    yc += title_px + 6.0f * u;
+    {
+        float ds = xmb_font_scale(13.0f, u);
+        render_draw_text_face(RENDER_FONT_BODY,
+                              "Open the address below on your phone or PC, enter this code and approve.",
+                              x + pad, yc, ds, XMB_ON_SURF_VAR_R,
+                              XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.95f);
+        yc += (float)render_font_size(ds) + 20.0f * u;
+    }
+    {
+        float cs = xmb_font_scale(64.0f, u);
+        float cpx = (float)render_font_size(cs);
+        float cw = render_text_width_face(RENDER_FONT_MONO, a->code, cs);
+        float cx = x + (w - cw) * 0.5f;
+        xmb_draw_glow(x + w * 0.5f, yc + cpx * 0.5f, w * 0.28f,
+                      XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B, 0.22f);
+        render_draw_text_face(RENDER_FONT_MONO, a->code, cx, yc, cs,
+                              XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
+        yc += cpx + 18.0f * u;
+    }
+    {
+        float us = xmb_font_scale(15.0f, u);
+        render_draw_text_face_clipped(RENDER_FONT_MONO, a->url, x + pad, yc,
+                                      us, w - pad * 2.0f,
+                                      XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                      XMB_PRIMARY_B, 0.95f);
+        yc += (float)render_font_size(us) + 12.0f * u;
+    }
+    {
+        int left = (int)(a->deadline - s->elapsed_time);
+        float fs = xmb_font_scale(13.0f, u);
+        float mscale = xmb_font_scale(11.5f, u);
+        if (left < 0) left = 0;
+        snprintf(cd, sizeof(cd), "Expires in %d:%02d", left / 60, left % 60);
+        render_draw_text_face(RENDER_FONT_BODY_MEDIUM, cd, x + pad, yc, fs,
+                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                              XMB_ON_SURF_VAR_B, 0.95f);
+        yc += (float)render_font_size(fs) + 8.0f * u;
+        render_draw_text_face(RENDER_FONT_BODY,
+                              "This screen updates by itself once you approve.",
+                              x + pad, yc, mscale, XMB_ON_SURF_VAR_R,
+                              XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.85f);
+    }
+    {
+        float ic_y = y + h - pad - 24.0f * u;
+        account_inline_key(x + pad, ic_y, "B", "Cancel", u, NULL);
+    }
+}
+
+static void
+account_draw_confirm(struct playos_shell *s, float x, float y, float w,
+                     float h, float u)
+{
+    struct shell_account_state *a = &s->account_ui;
+    float radius = 18.0f * u;
+    float pad = 28.0f * u;
+    float yc = y + pad;
+    float ts = xmb_font_scale(20.0f, u);
+    float bs = xmb_font_scale(14.0f, u);
+    char title[256];
+
+    account_panel(x, y, w, h, radius, 1, u);
+    snprintf(title, sizeof(title), "Unlink %.64s from %.64s?",
+             a->account_name[0] ? a->account_name : "this account",
+             s->profile_name[0] ? s->profile_name : "Player 1");
+    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, title, x + pad, yc,
+                          ts, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
+    yc += (float)render_font_size(ts) + 10.0f * u;
+    render_draw_text_face_clipped(RENDER_FONT_BODY,
+        "This removes the account from this profile and revokes its refresh token.",
+        x + pad, yc, bs, w - pad * 2.0f,
+        XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.95f);
+    yc += (float)render_font_size(bs) + 12.0f * u;
+    render_draw_text_face(RENDER_FONT_BODY,
+        "Your saves, settings and screenshots stay on this device.",
+        x + pad, yc, bs, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+        XMB_ON_SURF_VAR_B, 0.90f);
+    {
+        float ic_y = y + h - pad - 28.0f * u;
+        float kw = 0;
+        account_inline_key(x + pad, ic_y, "A", "Confirm unlink", u, &kw);
+        account_inline_key(x + pad + kw + 28.0f * u, ic_y, "B", "Cancel", u,
+                           NULL);
+    }
+}
+
+static void
+account_draw_osk_progress(struct playos_shell *s, float x, float y, float w,
+                          float h, float u)
+{
+    struct shell_account_state *a = &s->account_ui;
+    float radius = 18.0f * u;
+    float pad = 28.0f * u;
+    float yc = y + pad;
+    float ts = xmb_font_scale(20.0f, u);
+    float ds = xmb_font_scale(14.0f, u);
+    float ms = xmb_font_scale(12.0f, u);
+    const char *step = (a->osk_purpose == ACK_OSK_EMAIL)
+        ? "Step 1 of 2 - Email" : "Step 2 of 2 - Password";
+    int password = a->osk_purpose == ACK_OSK_PASSWORD;
+
+    account_panel(x, y, w, h, radius, 1, u);
+    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
+                          "Sign in on this device", x + pad, yc, ts,
+                          XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
+    yc += (float)render_font_size(ts) + 8.0f * u;
+    render_draw_text_face(RENDER_FONT_MONO, step, x + pad, yc, ms,
+                          XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.95f);
+    yc += (float)render_font_size(ms) + 16.0f * u;
+    render_draw_text_face(RENDER_FONT_BODY,
+        password ? "Enter your PlayOSUniverse password. It is sent once and never stored."
+                 : "Enter the email address for your PlayOSUniverse account.",
+        x + pad, yc, ds, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+        XMB_ON_SURF_VAR_B, 0.95f);
+    yc += (float)render_font_size(ds) + 22.0f * u;
+    render_draw_text_face(RENDER_FONT_BODY, "Email", x + pad, yc, ms,
+                          XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                          XMB_ON_SURF_VAR_B, 0.90f);
+    yc += (float)render_font_size(ms) + 4.0f * u;
+    render_draw_text_face_clipped(RENDER_FONT_MONO,
+        a->email[0] ? a->email : "-", x + pad, yc, ds, w - pad * 2.0f,
+        XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
+    yc += (float)render_font_size(ds) + 18.0f * u;
+    render_draw_text_face(RENDER_FONT_BODY, "Password", x + pad, yc, ms,
+                          XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                          XMB_ON_SURF_VAR_B, 0.90f);
+    yc += (float)render_font_size(ms) + 4.0f * u;
+    {
+        char dots[24];
+        size_t n = strlen(a->password);
+        if (n > 16) n = 16;
+        for (size_t i = 0; i < n; i++) dots[i] = '*';
+        dots[n] = '\0';
+        render_draw_text_face(RENDER_FONT_MONO, n ? dots : "-", x + pad, yc,
+                              ds, XMB_ON_SURF_R, XMB_ON_SURF_G,
+                              XMB_ON_SURF_B, 1.0f);
+    }
+    render_draw_text_face(RENDER_FONT_BODY,
+        "Use the on-screen keyboard to enter this step.",
+        x + pad, y + h - pad - (float)render_font_size(ms),
+        ms, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.80f);
+}
+
+static void
+account_draw_actions(struct playos_shell *s, float x, float y, float w,
+                     float h, float u)
+{
+    struct shell_account_state *a = &s->account_ui;
+    struct account_action_desc acts[4];
+    int n = account_actions(s, acts, 4);
+    float gap = 10.0f * u;
+    float row_h = 58.0f * u;
+    float radius = 14.0f * u;
+    float pad = 18.0f * u;
+    float yc = y;
+
+    for (int i = 0; i < n; i++) {
+        int focused = (i == a->focus);
+        float kx = x + pad + 16.0f * u;
+        float ky = yc + row_h * 0.5f;
+        float tscale = xmb_font_scale(17.0f, u);
+        float dscale = xmb_font_scale(12.5f, u);
+        float tpx = (float)render_font_size(tscale);
+
+        account_panel(x, yc, w, row_h, radius, focused, u);
+        account_keycap(kx, ky, 14.0f * u, acts[i].key, focused, u);
+        render_draw_text_face(RENDER_FONT_BODY_MEDIUM, acts[i].title,
+                              x + pad + 44.0f * u,
+                              yc + row_h * 0.5f - tpx * 0.95f,
+                              tscale, XMB_ON_SURF_R, XMB_ON_SURF_G,
+                              XMB_ON_SURF_B, 1.0f);
+        render_draw_text_face_clipped(RENDER_FONT_BODY, acts[i].desc,
+                                      x + pad + 44.0f * u,
+                                      yc + row_h * 0.5f + 3.0f * u,
+                                      dscale, w - pad * 2.0f - 44.0f * u,
+                                      XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                                      XMB_ON_SURF_VAR_B, 0.92f);
+        yc += row_h + gap;
+    }
+    if (n == 0) {
+        account_panel(x, y, w, 120.0f * u, radius, 0, u);
+        render_draw_text_face(RENDER_FONT_BODY,
+                              "Checking account state...",
+                              x + pad, y + 44.0f * u, xmb_font_scale(15.0f, u),
+                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                              XMB_ON_SURF_VAR_B, 0.95f);
+    }
 }
 
 void
 screen_account_draw(struct playos_shell *s)
 {
     struct shell_account_state *a = &s->account_ui;
-    const struct shell_theme *t = shell_theme_get();
-    int w = s->output_width;
-    int h = s->output_height;
-    float fw = (float)w;
-    float fh = (float)h;
-    float scale = ui_font_scale(fh, UI_FONT_BODY_FRAC);
-    ui_rect safe;
-    float panel_y, panel_h, row_x, value_x, max_w, row_y, step;
-    const char *state_text = "Checking";
-    struct ui_hint hints[4];
-    int nh = 0;
+    float w = (float)s->output_width;
+    float h = (float)s->output_height;
+    float u, safe_x, safe_y;
+    float header_y, title_scale, title_px;
+    float content_top, content_w, avail_h, gap;
+    float left_w, right_w, left_x, right_x;
+    const char *state_badge = "Not linked";
+    const char *sub = "Your account on this device";
+    int has_message;
 
-    if (w <= 0 || h <= 0)
+    if (w <= 0.0f || h <= 0.0f)
         return;
 
-    render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
-    shell_background_draw(s);
-    ui_header_draw(s, "Account", "PlayOSUniverse account for this profile");
+    u = h / 720.0f;
+    safe_x = XMB_SAFE_X * u;
+    safe_y = XMB_SAFE_Y * u;
 
-    layout_safe_area(fw, fh, s->status_bar_mode, &safe);
-    panel_y = safe.y;
-    panel_h = safe.h;
-    ui_glass_panel(safe.x + fw * 0.04f, panel_y,
-                   safe.w - fw * 0.08f, panel_h,
-                   fh * UI_CARD_RADIUS_FRAC, false, 0.82f);
-
-    row_x = safe.x + fw * 0.09f;
-    value_x = safe.x + safe.w * 0.34f;
-    max_w = safe.x + safe.w - value_x - fw * 0.07f;
-    row_y = panel_y + panel_h * 0.12f;
-    step = panel_h * 0.76f / 6.0f;
+    render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
+    xmb_draw_home_backdrop(s, u);
+    xmb_draw_topbar(s, u, -1);
 
     switch (a->phase) {
-    case SHELL_ACCOUNT_PHASE_LINKED: state_text = "Linked"; break;
-    case SHELL_ACCOUNT_PHASE_REAUTH: state_text = "Sign in again"; break;
-    case SHELL_ACCOUNT_PHASE_CODE:   state_text = "Waiting for code"; break;
-    case SHELL_ACCOUNT_PHASE_UNLINKED: state_text = "Not linked"; break;
-    case SHELL_ACCOUNT_PHASE_ERROR:  state_text = "Unavailable"; break;
-    default: state_text = "Checking"; break;
+    case SHELL_ACCOUNT_PHASE_LINKED: state_badge = "Linked"; break;
+    case SHELL_ACCOUNT_PHASE_REAUTH: state_badge = "Sign in again"; break;
+    case SHELL_ACCOUNT_PHASE_CODE: state_badge = "Waiting for code"; break;
+    case SHELL_ACCOUNT_PHASE_ERROR: state_badge = "Unavailable"; break;
+    default: state_badge = "Not linked"; break;
     }
 
-    account_row(s, "Profile",
-                s->profile_name[0] ? s->profile_name : "Guest",
-                row_x, value_x, row_y, scale, max_w);
-    account_row(s, "State", state_text, row_x, value_x, row_y + step,
-                scale, max_w);
-    account_row(s, "Account",
-                a->account_name[0] ? a->account_name : "-",
-                row_x, value_x, row_y + step * 2.0f, scale, max_w);
+    header_y = safe_y + 74.0f * u;
+    title_scale = xmb_font_scale(34.0f, u);
+    title_px = (float)render_font_size(title_scale);
+    {
+        float sub_scale = xmb_font_scale(14.0f, u);
+        float tw = render_text_width_face(RENDER_FONT_DISPLAY, "PlayOSUniverse",
+                                          title_scale);
+        float bs = xmb_font_scale(12.0f, u);
+        float bp = (float)render_font_size(bs);
+        float bw = render_text_width_face(RENDER_FONT_MONO, state_badge, bs);
+        float bx = w - safe_x - bw;
+
+        render_draw_text_face(RENDER_FONT_DISPLAY, "PlayOSUniverse", safe_x,
+                              header_y, title_scale, XMB_ON_SURF_R,
+                              XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
+        render_draw_text_face_clipped(RENDER_FONT_BODY, sub,
+                                      safe_x + tw + 20.0f * u,
+                                      header_y + (title_px - (float)render_font_size(sub_scale)) * 0.72f,
+                                      sub_scale, bx - 30.0f * u - (safe_x + tw + 20.0f * u),
+                                      XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                                      XMB_ON_SURF_VAR_B, 0.95f);
+        render_draw_text_face(RENDER_FONT_MONO, state_badge, bx,
+                              header_y + (title_px - bp) * 0.72f, bs,
+                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                              XMB_ON_SURF_VAR_B, 0.95f);
+    }
+
+    content_top = header_y + title_px + 22.0f * u;
+    avail_h = (h - safe_y) - content_top;
+    if (avail_h < 240.0f * u)
+        avail_h = 240.0f * u;
+    content_w = w - 2.0f * safe_x;
+    gap = 22.0f * u;
+    left_w = content_w * 0.30f;
+    right_w = content_w - left_w - gap;
+    left_x = safe_x;
+    right_x = left_x + left_w + gap;
+
+    account_draw_identity(s, left_x, content_top, left_w, avail_h, u);
 
     if (a->phase == SHELL_ACCOUNT_PHASE_CODE) {
-        account_row(s, "Code", a->code, row_x, value_x, row_y + step * 3.0f,
-                    scale * 1.3f, max_w);
-        account_row(s, "Activate at", a->url, row_x, value_x,
-                    row_y + step * 4.0f, scale * 0.85f, max_w);
-        int left = (int)(a->deadline - s->elapsed_time);
-        char cd[64];
-        if (left < 0) left = 0;
-        snprintf(cd, sizeof(cd), "%d s remaining", left);
-        account_row(s, "Expires", cd, row_x, value_x,
-                    row_y + step * 5.0f, scale, max_w);
-    } else if (a->phase == SHELL_ACCOUNT_PHASE_REAUTH) {
-        account_row(s, "Action", "Sign in again to refresh this link",
-                    row_x, value_x, row_y + step * 3.0f, scale, max_w);
-    } else if (a->phase == SHELL_ACCOUNT_PHASE_UNLINKED) {
-        account_row(s, "Action", "Link with a code or sign in on device",
-                    row_x, value_x, row_y + step * 3.0f, scale, max_w);
-    }
-
-    if (a->message[0] && s->elapsed_time < a->message_until) {
-        account_row(s, a->message_error ? "!" : "Info", a->message,
-                    row_x, value_x, row_y + step * 6.0f, scale * 0.9f, max_w);
-    }
-
-    if (a->confirm_unlink) {
-        account_row(s, "Unlink?", "This removes the account from this profile",
-                    row_x, value_x, row_y + step * 3.0f, scale, max_w);
-        hints[nh++] = (struct ui_hint){ "A", "Confirm" };
-        hints[nh++] = (struct ui_hint){ "B", "Cancel" };
+        account_draw_code(s, right_x, content_top, right_w, avail_h, u);
+    } else if (a->confirm_unlink) {
+        account_draw_confirm(s, right_x, content_top, right_w, avail_h, u);
     } else if (a->osk_open) {
-        /* The overlay owns the keyboard and its hints. */
+        account_draw_osk_progress(s, right_x, content_top, right_w, avail_h, u);
     } else {
-        switch (a->phase) {
-        case SHELL_ACCOUNT_PHASE_UNLINKED:
-        case SHELL_ACCOUNT_PHASE_ERROR:
-            hints[nh++] = (struct ui_hint){ "A", "Link" };
-            hints[nh++] = (struct ui_hint){ "Y", "Sign in" };
-            hints[nh++] = (struct ui_hint){ "B", "Back" };
-            break;
-        case SHELL_ACCOUNT_PHASE_CODE:
-            hints[nh++] = (struct ui_hint){ "B", "Cancel" };
-            break;
-        case SHELL_ACCOUNT_PHASE_LINKED:
-            hints[nh++] = (struct ui_hint){ "X", "Unlink" };
-            hints[nh++] = (struct ui_hint){ "B", "Back" };
-            break;
-        case SHELL_ACCOUNT_PHASE_REAUTH:
-            hints[nh++] = (struct ui_hint){ "A", "Link" };
-            hints[nh++] = (struct ui_hint){ "Y", "Sign in" };
-            hints[nh++] = (struct ui_hint){ "X", "Unlink" };
-            hints[nh++] = (struct ui_hint){ "B", "Back" };
-            break;
-        default:
-            hints[nh++] = (struct ui_hint){ "B", "Back" };
-            break;
-        }
+        account_draw_actions(s, right_x, content_top, right_w, avail_h, u);
     }
-    if (nh > 0)
-        ui_hint_bar_draw(s, hints, nh);
+
+    has_message = a->message[0] && s->elapsed_time < a->message_until;
+    if (has_message) {
+        float mscale = xmb_font_scale(13.0f, u);
+        float mpx = (float)render_font_size(mscale);
+        float my = content_top + avail_h - mpx - 52.0f * u;
+        float r = a->message_error ? 0.96f : 0.45f;
+        float g = a->message_error ? 0.55f : 0.90f;
+        float b = a->message_error ? 0.55f : 0.72f;
+        render_draw_rect_rounded(right_x, my - 8.0f * u, right_w,
+                                 mpx + 16.0f * u, 10.0f * u, r, g, b, 0.10f);
+        render_draw_text_face_clipped(RENDER_FONT_BODY_MEDIUM, a->message,
+                                      right_x + 14.0f * u, my, mscale,
+                                      right_w - 28.0f * u, r, g, b, 0.98f);
+    }
+
+    /* Global back key prompt (inline, since hint bars are retired). */
+    if (a->phase != SHELL_ACCOUNT_PHASE_CODE && !a->confirm_unlink) {
+        account_inline_key(right_x, content_top + avail_h - 20.0f * u,
+                           "B", "Back", u, NULL);
+    }
 }

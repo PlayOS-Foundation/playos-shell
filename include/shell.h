@@ -50,7 +50,8 @@ enum playos_screen {
     SCREEN_STORE,         /* S78: OpenXMB Store placeholder */
     SCREEN_PROFILE,       /* OpenXMB User Profile (Stitch) */
     SCREEN_MEDIA,         /* OpenXMB Media launcher (Stitch Media) */
-    SCREEN_ACCOUNT,       /* S25: PlayOSUniverse account linking panel */
+    SCREEN_ACCOUNT,       /* S25/S101: PlayOSUniverse account (OpenXMB screen) */
+    SCREEN_ACCOUNT_REGISTER, /* S101: on-device PlayOSUniverse registration wizard */
 };
 
 /* S33: persisted status-bar styles. */
@@ -103,6 +104,7 @@ struct playos_shell {
     struct shell_profile_state      profile_ui;
     struct shell_media_state        media;
     struct shell_account_state      account_ui;
+    struct shell_account_register_state account_reg_ui;
     bool               running;
     bool               configured;
 
@@ -450,6 +452,11 @@ void screen_about_draw(struct playos_shell *s);
 void screen_account_enter(struct playos_shell *s);
 void screen_account_update(struct playos_shell *s);
 void screen_account_draw(struct playos_shell *s);
+bool screen_account_hud_owns(const struct playos_shell *s);
+void screen_account_register_enter(struct playos_shell *s);
+void screen_account_register_update(struct playos_shell *s);
+void screen_account_register_draw(struct playos_shell *s);
+bool screen_account_register_hud_owns(const struct playos_shell *s);
 
 /* S38: screenshot gallery (rail-less panel). */
 void screen_gallery_enter(struct playos_shell *s);
