@@ -4,7 +4,9 @@ Source: https://github.com/lucide-icons/lucide
 Pinned commit: 2f44fd7ca3943a86f73de4416ab316c8261eb232
 Icons: monitor, palette, volume-2, gamepad-2, bluetooth, zap, wifi,
 hard-drive, settings, layout-grid, user, user-round, user-plus, moon,
-rotate-cw, power, search, arrow-down-up, play, heart, camera.
+rotate-cw, power, search, arrow-down-up, play, heart, camera, server,
+monitor-play, audio-lines, tv, film, circle-play, list-video, headphones,
+download, cloud, cast, store.
 The SVGs are vendored with `stroke="currentColor"` replaced by
 `stroke="#ffffff"` so the shell's alpha texture can be tinted at draw time.
 

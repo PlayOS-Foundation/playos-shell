@@ -99,6 +99,11 @@ library_draw_download_icon(float cx, float cy, float size,
                         float r, float g_out, float b, float a)
 {
     float th = size * 0.12f;
+
+    if (icon_registry_pack() == SHELL_ICON_PACK_LUCIDE &&
+        shell_icons_draw_lucide("download", cx - size * 0.5f,
+                                cy - size * 0.5f, size, r, g_out, b, a))
+        return;
     render_draw_line(cx, cy - size * 0.34f, cx, cy + size * 0.12f, th,
                      r, g_out, b, a);
     render_draw_line(cx - size * 0.22f, cy - size * 0.06f,
@@ -115,6 +120,11 @@ library_draw_drive_icon(float cx, float cy, float size,
                      float r, float g_out, float b, float a)
 {
     float th = size * 0.11f;
+
+    if (icon_registry_pack() == SHELL_ICON_PACK_LUCIDE &&
+        shell_icons_draw_lucide("hard-drive", cx - size * 0.5f,
+                                cy - size * 0.5f, size, r, g_out, b, a))
+        return;
     render_draw_rect_rounded_lines(cx - size * 0.42f, cy - size * 0.28f,
                                    size * 0.84f, size * 0.54f,
                                    size * 0.12f, th, r, g_out, b, a);
@@ -146,6 +156,11 @@ library_draw_search_icon(float cx, float cy, float size, float r, float g,
 {
     float rad = size * 0.28f;
     float th = size * 0.09f;
+
+    if (icon_registry_pack() == SHELL_ICON_PACK_LUCIDE &&
+        shell_icons_draw_lucide("search", cx - size * 0.5f,
+                                cy - size * 0.5f, size, r, g, b, a))
+        return;
 
     render_draw_circle_lines(cx - size * 0.06f, cy - size * 0.06f, rad,
                              r, g, b, a);

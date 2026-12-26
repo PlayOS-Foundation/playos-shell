@@ -91,13 +91,16 @@ main(void)
     /* S116: every vendored Lucide SVG parses with white strokes (the loader
      * tints alpha textures at draw time). */
     {
-        static const char *const lucide[21] = {
+        static const char *const lucide[33] = {
             "monitor", "palette", "volume-2", "gamepad-2", "bluetooth",
             "zap", "wifi", "hard-drive", "settings", "layout-grid",
             "user", "user-round", "user-plus", "moon", "rotate-cw",
-            "power", "search", "arrow-down-up", "play", "heart", "camera"
+            "power", "search", "arrow-down-up", "play", "heart", "camera",
+            "server", "monitor-play", "audio-lines", "tv", "film",
+            "circle-play", "list-video", "headphones", "download", "cloud",
+            "cast", "store"
         };
-        for (int i = 0; i < 21; i++) {
+        for (int i = 0; i < 33; i++) {
             int visible = 0, white = 0;
             unsigned char *px;
             snprintf(path, sizeof(path), "%s/lucide/%s.svg",

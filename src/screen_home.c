@@ -224,6 +224,11 @@ home_draw_apps_icon(float cx, float cy, float size,
                     float r, float g_out, float b, float a)
 {
     float gap = size * 0.14f;
+
+    if (icon_registry_pack() == SHELL_ICON_PACK_LUCIDE &&
+        shell_icons_draw_lucide("layout-grid", cx - size * 0.5f,
+                                cy - size * 0.5f, size, r, g_out, b, a))
+        return;
     float cell = (size - gap) * 0.5f;
     float th = size * 0.10f;
     for (int i = 0; i < 4; i++) {
@@ -239,6 +244,11 @@ home_draw_store_icon(float cx, float cy, float size,
                      float r, float g_out, float b, float a)
 {
     float th = size * 0.09f;
+
+    if (icon_registry_pack() == SHELL_ICON_PACK_LUCIDE &&
+        shell_icons_draw_lucide("store", cx - size * 0.5f,
+                                cy - size * 0.5f, size, r, g_out, b, a))
+        return;
     render_draw_rect_rounded_lines(cx - size * 0.36f, cy - size * 0.36f,
                                    size * 0.72f, size * 0.24f,
                                    size * 0.07f, th, r, g_out, b, a);

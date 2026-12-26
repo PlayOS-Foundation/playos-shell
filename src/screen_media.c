@@ -96,6 +96,24 @@ media_draw_icon_shape(int kind, float cx, float cy, float sz,
     float h = sz * 0.5f;
     float th = sz * 0.085f;
 
+    if (icon_registry_pack() == SHELL_ICON_PACK_LUCIDE) {
+        const char *ln = NULL;
+
+        switch (kind) {
+        case MI_ALL:     ln = "layout-grid"; break;
+        case MI_PLEX:    ln = "server"; break;
+        case MI_YOUTUBE: ln = "monitor-play"; break;
+        case MI_SPOTIFY: ln = "audio-lines"; break;
+        case MI_TWITCH:  ln = "tv"; break;
+        case MI_JELLYFIN: ln = "film"; break;
+        case MI_CAPTURES: ln = "camera"; break;
+        default: break;
+        }
+        if (ln && shell_icons_draw_lucide(ln, cx - sz * 0.5f,
+                                          cy - sz * 0.5f, sz, r, g, b, a))
+            return;
+    }
+
     switch (kind) {
     case MI_ALL:
         for (int i = 0; i < 4; i++) {
@@ -281,6 +299,16 @@ media_draw_subcard_icon(int idx, float cx, float cy, float sz,
 {
     float h = sz * 0.5f;
     float th = sz * 0.09f;
+
+    if (icon_registry_pack() == SHELL_ICON_PACK_LUCIDE) {
+        static const char *const names[3] = {
+            "circle-play", "list-video", "headphones"
+        };
+        if (idx >= 0 && idx < 3 &&
+            shell_icons_draw_lucide(names[idx], cx - sz * 0.5f,
+                                    cy - sz * 0.5f, sz, r, g, b, a))
+            return;
+    }
 
     if (idx == 0) {
         render_draw_ring(cx, cy, h * 0.82f - th * 0.5f,

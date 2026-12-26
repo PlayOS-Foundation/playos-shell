@@ -957,6 +957,14 @@ static void
 network_draw_card_icon(struct playos_shell *s, int kind, float cx, float cy,
                        float size, float r, float g, float b, float a)
 {
+    if (kind >= 1 && icon_registry_pack() == SHELL_ICON_PACK_LUCIDE) {
+        const char *ln = kind == 1 ? "download"
+                       : (kind == 2 ? "cloud" : "cast");
+
+        if (shell_icons_draw_lucide(ln, cx - size * 0.5f,
+                                    cy - size * 0.5f, size, r, g, b, a))
+            return;
+    }
     if (kind == 0) {
         shell_icons_draw_icon(s, SHELL_ICON_NETWORK,
                               cx - size * 0.5f, cy - size * 0.5f,
