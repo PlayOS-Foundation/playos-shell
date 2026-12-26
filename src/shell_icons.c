@@ -22,8 +22,18 @@
 #include <string.h>
 #include <unistd.h>
 
-static Texture2D s_textures[SHELL_ICON_COUNT];
-static bool      s_attempted[SHELL_ICON_COUNT];
+static Texture2D s_textures[2][SHELL_ICON_COUNT];
+static bool      s_attempted[2][SHELL_ICON_COUNT];
+
+/* S116: named Lucide cache (Settings categories + shell icons not in the
+ * 16-icon PlayOS registry, e.g. monitor/palette/bluetooth). */
+#define LUCIDE_CACHE_MAX 40
+struct lucide_cache_entry {
+    char name[40];
+    Texture2D tex;
+    bool attempted;
+};
+static struct lucide_cache_entry s_lucide_cache[LUCIDE_CACHE_MAX];
 
 static const char *const k_legacy_category[5] = {
     "gamepad-2", "settings", "wifi", "sliders", "power",
@@ -52,28 +62,77 @@ load_svg_texture(const char *path)
 }
 
 static Texture2D
+load_lucide_texture(const char *name)
+{
+    int slot = -1;
+
+    if (!name || !name[0])
+        return (Texture2D){ 0 };
+    for (int i = 0; i < LUCIDE_CACHE_MAX; i++) {
+        if (s_lucide_cache[i].attempted &&
+            strcmp(s_lucide_cache[i].name, name) == 0)
+            return s_lucide_cache[i].tex;
+        if (slot < 0 && !s_lucide_cache[i].attempted)
+            slot = i;
+    }
+    if (slot < 0)
+        return (Texture2D){ 0 };
+    snprintf(s_lucide_cache[slot].name,
+             sizeof(s_lucide_cache[slot].name), "%s", name);
+    s_lucide_cache[slot].attempted = true;
+    s_lucide_cache[slot].tex = (Texture2D){ 0 };
+    {
+        char inst[512], repo[512];
+        Texture2D tex;
+
+        icon_registry_lucide_svg_paths(name, inst, sizeof(inst),
+                                       repo, sizeof(repo));
+        tex = load_svg_texture(inst);
+        if (tex.id == 0)
+            tex = load_svg_texture(repo);
+        if (tex.id == 0)
+            PLAYOS_LOG_W("shell",
+                         "lucide icon %s: SVG raster failed — using fallback",
+                         name);
+        s_lucide_cache[slot].tex = tex;
+    }
+    return s_lucide_cache[slot].tex;
+}
+
+static Texture2D
 load_icon_texture(int id)
 {
+    int pack;
+
     if (id < 0 || id >= SHELL_ICON_COUNT)
         return (Texture2D){ 0 };
-    if (s_attempted[id])
-        return s_textures[id];
-    s_attempted[id] = true;
+    pack = icon_registry_pack() == SHELL_ICON_PACK_PLAYOS ? 0 : 1;
+    if (s_attempted[pack][id])
+        return s_textures[pack][id];
+    s_attempted[pack][id] = true;
 
     char installed[512], repo[512];
     char svg_installed[512], svg_repo[512];
     Texture2D tex = { 0 };
     const struct shell_icon_desc *d = icon_registry_get(id);
 
-    icon_registry_svg_paths(id, svg_installed, sizeof(svg_installed),
-                            svg_repo, sizeof(svg_repo));
-    tex = load_svg_texture(svg_installed);
-    if (tex.id == 0)
-        tex = load_svg_texture(svg_repo);
-    if (tex.id == 0 && (access(svg_installed, F_OK) == 0 ||
-                        access(svg_repo, F_OK) == 0)) {
-        PLAYOS_LOG_W("shell", "icon %s: SVG raster failed — using fallback",
-                     d ? d->name : "?");
+    if (pack == 1) {
+        const char *ln = icon_registry_lucide_icon_name(id);
+        if (ln)
+            tex = load_lucide_texture(ln);
+    }
+
+    if (tex.id == 0) {
+        icon_registry_svg_paths(id, svg_installed, sizeof(svg_installed),
+                                svg_repo, sizeof(svg_repo));
+        tex = load_svg_texture(svg_installed);
+        if (tex.id == 0)
+            tex = load_svg_texture(svg_repo);
+        if (tex.id == 0 && (access(svg_installed, F_OK) == 0 ||
+                            access(svg_repo, F_OK) == 0)) {
+            PLAYOS_LOG_W("shell", "icon %s: SVG raster failed — using fallback",
+                         d ? d->name : "?");
+        }
     }
 
     if (tex.id == 0) {
@@ -100,7 +159,7 @@ load_icon_texture(int id)
         }
     }
 
-    s_textures[id] = tex;
+    s_textures[pack][id] = tex;
     return tex;
 }
 
@@ -307,6 +366,31 @@ shell_icons_draw_icon(struct playos_shell *s, int icon_id,
         return;
     }
     shell_icons_procedural(icon_id, x, y, size, r, g, b, alpha);
+}
+
+int
+shell_icons_draw_lucide(const char *name, float x, float y, float size,
+                        float r, float g, float b, float alpha)
+{
+    Texture2D tex;
+    Rectangle src, dst;
+    Color tint;
+
+    if (!name || size <= 0.0f || alpha <= 0.0f)
+        return 0;
+    tex = load_lucide_texture(name);
+    if (tex.id == 0)
+        return 0;
+    src = (Rectangle){ 0.0f, 0.0f, (float)tex.width, (float)tex.height };
+    dst = (Rectangle){ x, y, size, size };
+    tint = (Color){
+        (unsigned char)(clamp01(r) * 255.0f),
+        (unsigned char)(clamp01(g) * 255.0f),
+        (unsigned char)(clamp01(b) * 255.0f),
+        (unsigned char)(clamp01(alpha) * 255.0f)
+    };
+    DrawTexturePro(tex, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
+    return 1;
 }
 
 /* Category-slot icon helper: resolves through the registry and procedural

@@ -31,6 +31,11 @@ enum shell_icon_id {
     SHELL_ICON_COUNT
 };
 
+enum shell_icon_pack {
+    SHELL_ICON_PACK_PLAYOS = 0,
+    SHELL_ICON_PACK_LUCIDE = 1
+};
+
 struct shell_icon_desc {
     int         id;
     const char *name;
@@ -50,5 +55,14 @@ void icon_registry_paths(int id, char *installed, size_t icap,
                          char *repo, size_t rcap);
 void icon_registry_svg_paths(int id, char *installed, size_t icap,
                              char *repo, size_t rcap);
+
+/* S116: icon pack selection (pure global state, no raylib) and the Lucide
+ * subset mappings: the 16 shell icons and the 9 Settings area categories. */
+void icon_registry_set_pack(int pack);
+int  icon_registry_pack(void);
+const char *icon_registry_lucide_icon_name(int id);
+const char *icon_registry_lucide_setting_name(int area);
+void icon_registry_lucide_svg_paths(const char *name, char *installed,
+                                    size_t icap, char *repo, size_t rcap);
 
 #endif /* PLAYOS_ICON_REGISTRY_H */

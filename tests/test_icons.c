@@ -127,6 +127,54 @@ main(void)
     CHECK(file_nonempty(lic), "icon LICENSE present");
     CHECK(file_nonempty(readme), "icon README present");
 
+    /* S116: Lucide pack mapping, assets and license. */
+    CHECK(icon_registry_pack() == SHELL_ICON_PACK_LUCIDE,
+          "default icon pack is Lucide");
+    for (int i = 0; i < SHELL_ICON_COUNT; i++) {
+        const char *ln = icon_registry_lucide_icon_name(i);
+        char lpath[512], inst[512], repo[512];
+        CHECK(ln != NULL && ln[0] != '\0', "lucide icon name mapped");
+        if (!ln)
+            continue;
+        snprintf(lpath, sizeof(lpath), "%s/lucide/%s.svg",
+                 PLAYOS_ICON_ASSET_DIR, ln);
+        CHECK(file_nonempty(lpath), "lucide svg present");
+        icon_registry_lucide_svg_paths(ln, inst, sizeof(inst), repo,
+                                       sizeof(repo));
+        CHECK(strstr(inst, "/usr/share/playos-shell/assets/xmb/icons/lucide/")
+                  != NULL, "lucide installed path prefix");
+        CHECK(strstr(repo, "assets/xmb/icons/lucide/") != NULL,
+              "lucide repo path prefix");
+    }
+    for (int area = 0; area < 9; area++) {
+        const char *ln = icon_registry_lucide_setting_name(area);
+        char lpath[512];
+        CHECK(ln != NULL && ln[0] != '\0',
+              "lucide settings area name mapped");
+        if (!ln)
+            continue;
+        snprintf(lpath, sizeof(lpath), "%s/lucide/%s.svg",
+                 PLAYOS_ICON_ASSET_DIR, ln);
+        CHECK(file_nonempty(lpath), "lucide settings svg present");
+    }
+    CHECK(icon_registry_lucide_setting_name(-1) == NULL,
+          "lucide settings area out of range");
+    snprintf(lic, sizeof(lic), "%s/lucide/LICENSE", PLAYOS_ICON_ASSET_DIR);
+    CHECK(file_nonempty(lic), "lucide LICENSE present");
+    {
+        char bad_i[8] = "", bad_r[8] = "";
+        icon_registry_lucide_svg_paths("../evil", bad_i, sizeof(bad_i),
+                                       bad_r, sizeof(bad_r));
+        CHECK(bad_i[0] == '\0' && bad_r[0] == '\0',
+              "lucide path rejects bad names");
+    }
+    icon_registry_set_pack(SHELL_ICON_PACK_PLAYOS);
+    CHECK(icon_registry_pack() == SHELL_ICON_PACK_PLAYOS, "pack switch playos");
+    icon_registry_set_pack(SHELL_ICON_PACK_LUCIDE);
+    CHECK(icon_registry_pack() == SHELL_ICON_PACK_LUCIDE, "pack switch lucide");
+    icon_registry_set_pack(99);
+    CHECK(icon_registry_pack() == SHELL_ICON_PACK_LUCIDE, "pack clamp");
+
     /* Theme/accent derivation used for icon tinting stays valid across themes. */
     CHECK(shell_theme_apply("blue") == 0, "apply blue theme");
     CHECK(shell_accent_apply("auto") == 0, "accent auto");

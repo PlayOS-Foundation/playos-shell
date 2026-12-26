@@ -818,7 +818,7 @@ screen_settings_update(struct playos_shell *s)
             }
             (*cursor)--;
         }
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 12)
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 13)
             (*cursor)++;
 
         if (*cursor == 0 && (left || right || south)) {
@@ -888,6 +888,19 @@ screen_settings_update(struct playos_shell *s)
                     shell_ui_tone_play(s, SHELL_TONE_MOVE);
                 }
             }
+        } else if (*cursor == 13 && (left || right || south)) {
+            int pack = icon_registry_pack();
+
+            if (left && !right)
+                pack = SHELL_ICON_PACK_PLAYOS;
+            else if (right && !left)
+                pack = SHELL_ICON_PACK_LUCIDE;
+            else
+                pack = pack == SHELL_ICON_PACK_LUCIDE
+                     ? SHELL_ICON_PACK_PLAYOS : SHELL_ICON_PACK_LUCIDE;
+            icon_registry_set_pack(pack);
+            settings_mark_dirty(s);
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
         }
 
     } else if (s->settings_tab == TAB_BLUETOOTH) {
@@ -971,6 +984,18 @@ settings_draw_area_icon(struct playos_shell *s, int idx, float cx, float cy,
                         float size, float r, float g, float b, float a)
 {
     float h = size * 0.5f;
+
+    /* S116: Lucide pack uses the vendored SVG subset; any raster failure
+     * falls through to the procedural PlayOS glyph below. */
+    if (icon_registry_pack() == SHELL_ICON_PACK_LUCIDE) {
+        const char *ln = icon_registry_lucide_setting_name(idx);
+        float lsize = size * 1.15f;
+
+        if (ln && shell_icons_draw_lucide(ln, cx - lsize * 0.5f,
+                                          cy - lsize * 0.5f, lsize,
+                                          r, g, b, a))
+            return;
+    }
 
     switch (idx) {
     case 0: /* display */
@@ -2332,6 +2357,13 @@ draw_appearance_tab(struct playos_shell *s)
             draw_dropdown_row(s, "Font", fd ? fd->label : "PlayOS Default",
                               toggle_y + step * 10.0f, cursor == 12,
                               s->settings_font_open);
+        }
+        {
+            const char *pack_label =
+                icon_registry_pack() == SHELL_ICON_PACK_LUCIDE
+                ? "Lucide" : "PlayOS";
+            draw_toggle_row(s, "Icon pack", pack_label, true,
+                            toggle_y + step * 11.0f, cursor == 13);
         }
     }
 

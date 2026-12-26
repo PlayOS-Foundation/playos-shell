@@ -386,7 +386,8 @@ if(BUILD_TESTS)
     src/gallery_scan.c
     src/screen_gallery.c
         src/shell_theme.c
-        src/shell_fonts.c)
+        src/shell_fonts.c
+        src/icon_registry.c)
     target_include_directories(test_settings PRIVATE
         src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
         ${PLAYOS_RUNTIME_DIR}/include

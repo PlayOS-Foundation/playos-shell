@@ -8,6 +8,7 @@
 #include "shell.h"
 #include "shell_theme.h"
 #include "shell_fonts.h"
+#include "icon_registry.h"
 #include "ui_metrics.h"
 
 #include <stdio.h>
@@ -83,7 +84,10 @@ main(void)
     set_profiles_root(dir);
     memset(&s, 0, sizeof(s));
     s.elapsed_time = 10.0;
+    icon_registry_set_pack(SHELL_ICON_PACK_PLAYOS);
     settings_load(&s);
+    CHECK(icon_registry_pack() == SHELL_ICON_PACK_LUCIDE,
+          "default icon pack lucide applied");
     CHECK(s.status_bar_mode == SHELL_STATUS_BAR_FULL, "default status full");
     CHECK(s.screenshot_enabled, "default screenshot on");
     CHECK(!s.reduce_motion, "default reduce motion off");
@@ -160,6 +164,7 @@ main(void)
     s.audio_volume_percent = 45;
     s.text_scale = 120;
     CHECK(shell_font_apply("plex") == 0, "apply plex font");
+    icon_registry_set_pack(SHELL_ICON_PACK_PLAYOS);
     s.status_wifi = false;
     s.status_hz = false;
     s.waves_stars = false;
@@ -188,6 +193,8 @@ main(void)
               "text scale persisted per profile");
         CHECK(strstr(profj, "\"font\":\"plex\"") != NULL,
               "font family persisted per profile");
+        CHECK(strstr(profj, "\"icon_pack\":\"playos\"") != NULL,
+              "icon pack persisted per profile");
         CHECK(strstr(profj, "\"status_wifi\":false") != NULL &&
               strstr(profj, "\"status_hz\":false") != NULL &&
               strstr(profj, "\"waves_stars\":false") != NULL,
@@ -199,6 +206,8 @@ main(void)
         CHECK(s.text_scale == 120, "text scale restored on load");
         CHECK(strcmp(shell_font_id(), "plex") == 0,
               "font family restored on load");
+        CHECK(icon_registry_pack() == SHELL_ICON_PACK_PLAYOS,
+              "icon pack restored on load");
         CHECK(!s.status_wifi && !s.status_hz && s.status_time &&
               s.status_battery && s.status_profile,
               "status item flags restored on load");

@@ -21,6 +21,7 @@ struct shell_settings {
     char theme[16];
     char accent[16];
     char font[16];
+    char icon_pack[16];     /* S116: "playos" | "lucide" */
     char status_bar[8];
     char hdmi_mode[16];
     bool screenshot;

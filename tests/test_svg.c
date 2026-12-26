@@ -88,6 +88,42 @@ main(void)
     CHECK(img.width == 128 && img.height == 128, "128px dimensions");
     shell_svg_image_free(&img);
 
+    /* S116: every vendored Lucide SVG parses with white strokes (the loader
+     * tints alpha textures at draw time). */
+    {
+        static const char *const lucide[21] = {
+            "monitor", "palette", "volume-2", "gamepad-2", "bluetooth",
+            "zap", "wifi", "hard-drive", "settings", "layout-grid",
+            "user", "user-round", "user-plus", "moon", "rotate-cw",
+            "power", "search", "arrow-down-up", "play", "heart", "camera"
+        };
+        for (int i = 0; i < 21; i++) {
+            int visible = 0, white = 0;
+            unsigned char *px;
+            snprintf(path, sizeof(path), "%s/lucide/%s.svg",
+                     PLAYOS_ICON_ASSET_DIR, lucide[i]);
+            if (shell_svg_rasterize(path, 256, 256, &img) != 0) {
+                fprintf(stderr, "FAIL: lucide SVG failed: %s\n", lucide[i]);
+                failures++;
+                continue;
+            }
+            for (px = img.rgba; px && px < img.rgba + (size_t)img.width *
+                 (size_t)img.height * 4u; px += 4) {
+                if (px[3] > 16) {
+                    visible++;
+                    if (px[0] > 200 && px[1] > 200 && px[2] > 200)
+                        white++;
+                }
+            }
+            if (visible < 50 || white < 50) {
+                fprintf(stderr, "FAIL: lucide SVG nearly empty/black: %s (%d/%d)\n",
+                        lucide[i], visible, white);
+                failures++;
+            }
+            shell_svg_image_free(&img);
+        }
+    }
+
     /* Every shipped icon SVG parses and produces visible alpha. */
     {
         static const char *const names[16] = {
