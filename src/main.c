@@ -238,6 +238,34 @@ shell_audio_apply_defaults(void)
  * appears, then build the UI tones and play the startup chime. Repeated
  * InitAudioDevice() is safe: every failure path in raudio.c uninitializes the
  * half-built context/device and leaves isReady=false. */
+static void shell_audio_shutdown(void);
+
+static double g_audio_boot_delta = 0.0;
+
+/* S97: the speaker amplifiers (CS35L41) are reset during s2idle and the
+ * ALSA PCM stream held by miniaudio can come back alive-but-stalled. Detect
+ * suspend by CLOCK_BOOTTIME advancing while CLOCK_MONOTONIC stayed frozen,
+ * then drop the stale playback device so the normal bootstrap re-opens it
+ * and rebuilds the UI tones. */
+static void
+shell_audio_resume_check(void)
+{
+    struct timespec mono, boot;
+    if (clock_gettime(CLOCK_MONOTONIC, &mono) != 0 ||
+        clock_gettime(CLOCK_BOOTTIME, &boot) != 0)
+        return;
+    double delta = (double)(boot.tv_sec - mono.tv_sec) +
+                   (double)(boot.tv_nsec - mono.tv_nsec) * 1e-9;
+    if (g_audio_boot_delta > 0.0 && delta - g_audio_boot_delta > 1.0) {
+        PLAYOS_LOG_I("shell",
+                     "system resumed after %.1fs suspend - reinitializing audio",
+                     delta - g_audio_boot_delta);
+        shell_audio_shutdown();
+        g_audio_defaults_applied = false;
+    }
+    g_audio_boot_delta = delta;
+}
+
 static void
 shell_audio_bootstrap(void)
 {
@@ -1563,6 +1591,7 @@ main(int argc, char *argv[])
         /* Audio bootstrap: (1) open the playback device once the late-
          * registering card appears, (2) apply unmute + default volume once the
          * mixer is available. */
+        shell_audio_resume_check();
         shell_audio_bootstrap();
         shell_audio_apply_defaults();
         settings_flush(s);
