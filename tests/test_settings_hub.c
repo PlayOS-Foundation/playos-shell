@@ -34,8 +34,17 @@ test_navigation(void)
     assert(settings_hub_move_v(4, -1, 9) == 0);
     assert(settings_hub_move_v(0, -1, 9) == 0);
     assert(settings_hub_move_v(3, 1, 9) == 7);
+    /* Partial last row (only card 8 in column 0): Down from any column of
+     * row 1 lands on the row's last card so the grid scrolls from anywhere. */
+    assert(settings_hub_move_v(4, 1, 9) == 8);
+    assert(settings_hub_move_v(5, 1, 9) == 8);
+    assert(settings_hub_move_v(6, 1, 9) == 8);
+    assert(settings_hub_move_v(7, 1, 9) == 8);
+    assert(settings_hub_move_v(8, -1, 9) == 4);
+    assert(settings_hub_move_v(5, -1, 9) == 1);
     assert(settings_hub_move_v(3, 1, 8) == 7);
     assert(settings_hub_move_v(7, 1, 8) == 7);
+    assert(settings_hub_move_v(5, 1, 8) == 5);
 }
 
 static void

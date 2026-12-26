@@ -44,19 +44,29 @@ settings_hub_move_h(int cursor, int dir, int count)
 int
 settings_hub_move_v(int cursor, int dir, int count)
 {
+    int rows, row, next_row, col, row_cards, next;
+
     if (count <= 0)
         return 0;
     if (cursor < 0 || cursor >= count)
         cursor = 0;
-    if (dir < 0) {
-        int next = cursor - SETTINGS_HUB_COLS;
-        return next < 0 ? cursor : next;
-    }
-    if (dir > 0) {
-        int next = cursor + SETTINGS_HUB_COLS;
-        return next >= count ? cursor : next;
-    }
-    return cursor;
+    if (dir == 0)
+        return cursor;
+    rows = settings_hub_rows(count);
+    row = cursor / SETTINGS_HUB_COLS;
+    next_row = row + (dir < 0 ? -1 : 1);
+    if (next_row < 0 || next_row >= rows)
+        return cursor;
+    /* Preserve the column when the target row has it; a partial last row
+     * clamps to its last card so Down/Up still moves to that row. */
+    col = cursor % SETTINGS_HUB_COLS;
+    row_cards = count - next_row * SETTINGS_HUB_COLS;
+    if (row_cards > SETTINGS_HUB_COLS)
+        row_cards = SETTINGS_HUB_COLS;
+    if (col >= row_cards)
+        col = row_cards - 1;
+    next = next_row * SETTINGS_HUB_COLS + col;
+    return next < 0 ? cursor : next;
 }
 
 float
