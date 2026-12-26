@@ -17,6 +17,7 @@
 #include "update_flow.h"
 #include "downloads.h"
 #include "shell_screen_state.h"
+#include "bt_model.h"
 
 /* S14 P4 tunables */
 #define PLAYOS_INPUT_ACTIVE_S          0.6   /* keep full rate this long after input */
@@ -275,6 +276,20 @@ struct playos_shell {
     int    settings_font_cursor;       /* highlighted font in dropdown */
     int    settings_display_cursor;    /* 0 = brightness, 1 = HDMI output, 2 = panel overdrive (S98) */
     int    settings_perf_cursor;       /* S98 Performance & Power rows: 0 = profile, then battery/TDP */
+
+    /* ── Bluetooth (Sprint 99) ── */
+    int    hw_cap_bluetooth;
+    int    settings_input_cursor;
+    int    settings_bt_pair_open;
+    int    settings_bt_pair_cursor;
+    int    settings_bt_status_valid;
+    double settings_bt_next_poll;
+    double settings_bt_confirm_until;
+    char   settings_bt_confirm_addr[18];
+    char   settings_bt_pair_notified[160];
+    char   settings_bt_last_notified[160];
+    float  settings_input_scroll;
+    struct bt_status settings_bt;
 
     /* ── Developer Companion (Sprint 114, dev images only) ── */
     int    dev_cursor;

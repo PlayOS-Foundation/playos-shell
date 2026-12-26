@@ -214,6 +214,7 @@ set(SHELL_SOURCES
     src/downloads.c
     src/screen_about.c
     src/dev_model.c
+    src/bt_model.c
     src/screen_developer.c
     src/screen_account.c
     src/screen_account_register.c
@@ -539,6 +540,14 @@ if(BUILD_TESTS)
     target_compile_options(test_dev_model PRIVATE -Wall -Wextra)
     add_test(NAME dev_model COMMAND test_dev_model)
 
+    add_executable(test_bt_model
+        tests/test_bt_model.c
+        src/bt_model.c
+        src/json_util.c)
+    target_include_directories(test_bt_model PRIVATE src)
+    target_compile_options(test_bt_model PRIVATE -Wall -Wextra)
+    add_test(NAME bt_model COMMAND test_bt_model)
+
     add_executable(test_cloud_models
         tests/test_cloud_models.c
         src/cloud_models.c
@@ -591,7 +600,7 @@ if(BUILD_TESTS)
     # every assert() into a no-op and made the whole suite vacuous (S49).
     foreach(t test_library_view test_theme test_timezone test_settings test_gallery
               test_update_flow test_shader_compat test_layout_math test_xmb_layout
-              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_svg test_perf_stats test_dev_model test_cloud_models test_cloud_data test_cloud_worker)
+              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_svg test_perf_stats test_dev_model test_bt_model test_cloud_models test_cloud_data test_cloud_worker)
         target_compile_options(${t} PRIVATE -UNDEBUG)
     endforeach()
 endif()
