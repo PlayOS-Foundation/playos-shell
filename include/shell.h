@@ -55,6 +55,7 @@ enum playos_screen {
     SCREEN_ACCOUNT_REGISTER, /* S101: on-device PlayOSUniverse registration wizard */
     SCREEN_TROPHIES,      /* S113: PlayOSUniverse trophies/achievements */
     SCREEN_LEADERBOARD,   /* S113: per-game leaderboards */
+    SCREEN_DEVELOPER,     /* S114: dev-image Developer Companion */
 };
 
 /* S33: persisted status-bar styles. */
@@ -275,6 +276,21 @@ struct playos_shell {
     int    settings_display_cursor;    /* 0 = brightness, 1 = HDMI output, 2 = panel overdrive (S98) */
     int    settings_perf_cursor;       /* S98 Performance & Power rows: 0 = profile, then battery/TDP */
 
+    /* ── Developer Companion (Sprint 114, dev images only) ── */
+    int    dev_cursor;
+    int    dev_status_valid;
+    int    dev_supported;
+    int    dev_ssh_supported;
+    int    dev_ssh_enabled;
+    int    dev_ssh_running;
+    int    dev_devd_supported;
+    int    dev_devd_enabled;
+    int    dev_devd_running;
+    char   dev_net_state[24];
+    char   dev_ssid[64];
+    char   dev_ip[64];
+    double dev_next_poll;
+
     /* ── Hardware policy (Sprint 98) ── */
     int    hw_cap_battery_limit;       /* playos_device_has_capability("power.battery_limit") */
     int    hw_cap_tdp;                 /* playos_device_has_capability("power.tdp") */
@@ -469,6 +485,12 @@ void screen_time_draw(struct playos_shell *s);
 void screen_about_enter(struct playos_shell *s);
 void screen_about_update(struct playos_shell *s);
 void screen_about_draw(struct playos_shell *s);
+
+/* Sprint 114: Developer Companion (dev images only). */
+int  screen_developer_available(void);
+void screen_developer_enter(struct playos_shell *s);
+void screen_developer_update(struct playos_shell *s);
+void screen_developer_draw(struct playos_shell *s);
 
 /* Sprint 25: PlayOSUniverse account panel (System -> Account). */
 void screen_account_enter(struct playos_shell *s);

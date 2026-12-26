@@ -84,6 +84,7 @@ shell_perf_scene(enum playos_screen screen)
     case SCREEN_ACCOUNT_REGISTER: return "account_register";
     case SCREEN_TROPHIES:    return "trophies";
     case SCREEN_LEADERBOARD: return "leaderboard";
+    case SCREEN_DEVELOPER:   return "developer";
     default:                 return NULL;
     }
 }
@@ -1088,6 +1089,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_ACCOUNT_REGISTER: screen_account_register_enter(s); break;
     case SCREEN_TROPHIES:    screen_trophies_enter(s); break;
     case SCREEN_LEADERBOARD: screen_leaderboard_enter(s); break;
+    case SCREEN_DEVELOPER:   screen_developer_enter(s); break;
     }
 }
 
@@ -1249,6 +1251,11 @@ shell_debug_screen_override(struct playos_shell *s)
     if (strcmp(wanted, "leaderboard") == 0 ||
         strcmp(wanted, "leaderboards") == 0) {
         shell_switch_screen(s, SCREEN_LEADERBOARD);
+        return;
+    }
+    if (strcmp(wanted, "developer") == 0 ||
+        strcmp(wanted, "dev") == 0) {
+        shell_switch_screen(s, SCREEN_DEVELOPER);
         return;
     }
     if (strcmp(wanted, "settings") == 0) {
@@ -1895,6 +1902,7 @@ main(int argc, char *argv[])
             case SCREEN_ACCOUNT_REGISTER: screen_account_register_update(s); break;
             case SCREEN_TROPHIES:    screen_trophies_update(s); break;
             case SCREEN_LEADERBOARD: screen_leaderboard_update(s); break;
+            case SCREEN_DEVELOPER:   screen_developer_update(s); break;
             }
         }
 
@@ -1979,6 +1987,7 @@ main(int argc, char *argv[])
                 case SCREEN_ACCOUNT_REGISTER: screen_account_register_draw(s); break;
                 case SCREEN_TROPHIES:    screen_trophies_draw(s); break;
                 case SCREEN_LEADERBOARD: screen_leaderboard_draw(s); break;
+                case SCREEN_DEVELOPER:   screen_developer_draw(s); break;
                 }
                 if (s->splash.active)
                     screen_splash_draw(s);

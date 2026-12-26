@@ -157,14 +157,16 @@ static const char *const k_power_labels[3] = {
 int
 screen_system_item_count(void)
 {
-    return 12;
+    return 12 + (screen_developer_available() ? 1 : 0);
 }
 
 const char *
 screen_system_item_label(int item)
 {
-    if (item < 0 || item >= 12)
+    if (item < 0 || item >= screen_system_item_count())
         return "";
+    if (item == 12)
+        return "Developer";
     return k_system_labels[item];
 }
 
@@ -177,11 +179,13 @@ screen_system_item_value(const struct playos_shell *s, int item,
     if (!out || outsz == 0)
         return;
     out[0] = '\0';
-    if (!s || item < 0 || item > 11)
+    if (!s || item < 0 || item >= screen_system_item_count())
         return;
     f = &s->update_flow;
 
-    if (item == 0) {
+    if (item == 12) {
+        snprintf(out, outsz, "%s", "Open");
+    } else if (item == 0) {
         switch (f->phase) {
         case SHELL_UPDATE_CHECKING:
             snprintf(out, outsz, "checking");
@@ -333,6 +337,9 @@ screen_system_activate(struct playos_shell *s, int item)
         s->profile_color[0] = '\0';
         s->users_from_switch = 0;
         shell_switch_screen(s, SCREEN_USERS);
+        break;
+    case 12: /* Developer Companion (S114, dev images only) */
+        shell_switch_screen(s, SCREEN_DEVELOPER);
         break;
 
     default:
