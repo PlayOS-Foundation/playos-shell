@@ -561,6 +561,8 @@ status_mode_to(int mode, char *out, size_t out_sz)
            : mode == SHELL_STATUS_BAR_COMPACT ? "compact" : "full");
 }
 
+static void load_hw_policy(struct playos_shell *s);
+
 static void
 apply_to_shell(struct playos_shell *s, const struct shell_settings *st)
 {
@@ -679,6 +681,7 @@ settings_apply(struct playos_shell *s)
         (void)save_system_store(&st);
 
     apply_to_shell(s, &st);
+    load_hw_policy(s);
 }
 
 void
@@ -743,6 +746,163 @@ settings_write_hdmi_mode(const char *mode)
     }
     fsync_parent(path);
     return 0;
+}
+
+int
+settings_write_plain_file(const char *name, const char *value)
+{
+    char path[340], tmp[340];
+    FILE *f;
+    int ok;
+
+    if (!name || !name[0] || strchr(name, '/') != NULL || !value)
+        return -1;
+    if (snprintf(path, sizeof(path), "%s/%s", g_dir, name) >=
+            (int)sizeof(path) ||
+        snprintf(tmp, sizeof(tmp), "%s/%s.tmp", g_dir, name) >=
+            (int)sizeof(tmp))
+        return -1;
+    f = fopen(tmp, "w");
+    if (!f)
+        return -1;
+    ok = fprintf(f, "%s\n", value) > 0;
+    ok = (fclose(f) == 0) && ok;
+    if (!ok || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    fsync_parent(path);
+    return 0;
+}
+
+static int
+read_plain_line(const char *name, char *out, size_t out_sz)
+{
+    char path[340];
+    FILE *f;
+    size_t n;
+
+    if (!name || !out || out_sz == 0)
+        return -1;
+    if (snprintf(path, sizeof(path), "%s/%s", g_dir, name) >=
+        (int)sizeof(path))
+        return -1;
+    f = fopen(path, "r");
+    if (!f)
+        return -1;
+    if (!fgets(out, (int)out_sz, f)) {
+        fclose(f);
+        return -1;
+    }
+    fclose(f);
+    n = strlen(out);
+    while (n > 0 && (out[n - 1] == '\n' || out[n - 1] == '\r' ||
+                     out[n - 1] == ' ' || out[n - 1] == '\t'))
+        out[--n] = '\0';
+    return out[0] ? 0 : -1;
+}
+
+/* Sprint 98: hardware policy files are plain one-value files so init can
+ * apply them at boot before the shell runs. Missing/malformed → defaults. */
+static void
+load_hw_policy(struct playos_shell *s)
+{
+    char buf[32];
+
+    s->hw_battery_limit = 100;
+    if (read_plain_line("battery-limit", buf, sizeof(buf)) == 0) {
+        int v = atoi(buf);
+        if (v == 60 || v == 80 || v == 100)
+            s->hw_battery_limit = v;
+        else
+            PLAYOS_LOG_W("settings", "invalid battery-limit '%s' - using 100",
+                         buf);
+    }
+
+    snprintf(s->hw_tdp_preset, sizeof(s->hw_tdp_preset), "auto");
+    if (read_plain_line("tdp-preset", buf, sizeof(buf)) == 0) {
+        if (strcmp(buf, "auto") == 0 || strcmp(buf, "low") == 0 ||
+            strcmp(buf, "balanced") == 0 || strcmp(buf, "performance") == 0)
+            snprintf(s->hw_tdp_preset, sizeof(s->hw_tdp_preset), "%s", buf);
+        else
+            PLAYOS_LOG_W("settings", "invalid tdp-preset '%s' - using auto",
+                         buf);
+    }
+
+    s->hw_panel_overdrive = 0;
+    if (read_plain_line("panel-overdrive", buf, sizeof(buf)) == 0) {
+        if (strcmp(buf, "0") == 0 || strcmp(buf, "1") == 0)
+            s->hw_panel_overdrive = atoi(buf);
+        else
+            PLAYOS_LOG_W("settings", "invalid panel-overdrive '%s' - using 0",
+                         buf);
+    }
+}
+
+int
+settings_cycle_battery_limit(int current, int left)
+{
+    static const int opts[3] = { 100, 80, 60 };
+    int idx = 0;
+
+    for (int i = 0; i < 3; i++)
+        if (opts[i] == current)
+            idx = i;
+    return opts[(idx + (left ? 2 : 1)) % 3];
+}
+
+const char *
+settings_cycle_tdp_preset(const char *current, int left)
+{
+    static const char *const opts[4] = {
+        "auto", "low", "balanced", "performance"
+    };
+    int idx = 0;
+
+    for (int i = 0; i < 4; i++)
+        if (current && strcmp(opts[i], current) == 0)
+            idx = i;
+    return opts[(idx + (left ? 3 : 1)) % 4];
+}
+
+const char *
+settings_tdp_preset_label(const char *preset)
+{
+    if (!preset)
+        return "Auto";
+    if (strcmp(preset, "low") == 0)
+        return "Low";
+    if (strcmp(preset, "balanced") == 0)
+        return "Balanced";
+    if (strcmp(preset, "performance") == 0)
+        return "Performance";
+    return "Auto";
+}
+
+int
+settings_perf_row_count(int battery_supported, int tdp_supported)
+{
+    return 1 + (battery_supported ? 1 : 0) + (tdp_supported ? 1 : 0);
+}
+
+int
+settings_perf_row_kind(int row, int battery_supported, int tdp_supported)
+{
+    int idx = 1;
+
+    if (row == 0)
+        return 0;   /* Performance profile */
+    if (battery_supported) {
+        if (row == idx)
+            return 1;   /* Battery limit */
+        idx++;
+    }
+    if (tdp_supported) {
+        if (row == idx)
+            return 2;   /* TDP preset */
+        idx++;
+    }
+    return -1;
 }
 
 void

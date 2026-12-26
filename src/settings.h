@@ -65,6 +65,17 @@ int  settings_set_time_zone(const char *zone);
  * (/data/config/hdmi-mode). Atomic write; "mirror" when mode is NULL/empty. */
 int  settings_write_hdmi_mode(const char *mode);
 
+/* Sprint 98: atomic one-value plain files under the config dir
+ * (/data/config/<name>, name must not contain '/'). */
+int  settings_write_plain_file(const char *name, const char *value);
+
+/* Sprint 98 pure hardware-policy helpers (host-tested). */
+int  settings_cycle_battery_limit(int current, int left);
+const char *settings_cycle_tdp_preset(const char *current, int left);
+const char *settings_tdp_preset_label(const char *preset);
+int  settings_perf_row_count(int battery_supported, int tdp_supported);
+int  settings_perf_row_kind(int row, int battery_supported, int tdp_supported);
+
 /* Test/diagnostics helpers. */
 const char *settings_path(void);
 const char *settings_profile_path(void);

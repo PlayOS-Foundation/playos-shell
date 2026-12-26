@@ -272,7 +272,16 @@ struct playos_shell {
     int    settings_appearance_cursor; /* 0 = palette, 1 = accent, ... 12 = font */
     int    settings_font_open;         /* Appearance font dropdown open */
     int    settings_font_cursor;       /* highlighted font in dropdown */
-    int    settings_display_cursor;    /* 0 = brightness, 1 = HDMI output (S40) */
+    int    settings_display_cursor;    /* 0 = brightness, 1 = HDMI output, 2 = panel overdrive (S98) */
+    int    settings_perf_cursor;       /* S98 Performance & Power rows: 0 = profile, then battery/TDP */
+
+    /* ── Hardware policy (Sprint 98) ── */
+    int    hw_cap_battery_limit;       /* playos_device_has_capability("power.battery_limit") */
+    int    hw_cap_tdp;                 /* playos_device_has_capability("power.tdp") */
+    int    hw_cap_panel_overdrive;     /* playos_device_has_capability("display.panel_overdrive") */
+    int    hw_battery_limit;           /* 60/80/100 (default 100) */
+    char   hw_tdp_preset[16];          /* auto|low|balanced|performance */
+    int    hw_panel_overdrive;         /* 0/1 */
     int    settings_hub_cursor;        /* Settings hub card 0..7 */
     int    settings_hub_open;          /* 1 = inside a settings area */
     int    text_scale;                 /* per-user typography percent 100..120 */

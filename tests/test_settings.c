@@ -357,6 +357,61 @@ main(void)
               "invalid font falls back to default");
     }
 
+    /* 8. Sprint 98: hardware-policy plain files and pure row/cycling helpers. */
+    {
+        CHECK(settings_write_plain_file("battery-limit", "80") == 0,
+              "hw: write battery-limit plain file");
+        CHECK(settings_write_plain_file("tdp-preset", "low") == 0,
+              "hw: write tdp-preset plain file");
+        CHECK(settings_write_plain_file("panel-overdrive", "1") == 0,
+              "hw: write panel-overdrive plain file");
+        CHECK(settings_write_plain_file("bad/name", "1") != 0,
+              "hw: plain file name with slash rejected");
+
+        memset(&s, 0, sizeof(s));
+        settings_load(&s);
+        CHECK(s.hw_battery_limit == 80, "hw: battery limit loaded");
+        CHECK(strcmp(s.hw_tdp_preset, "low") == 0, "hw: tdp preset loaded");
+        CHECK(s.hw_panel_overdrive == 1, "hw: panel overdrive loaded");
+
+        CHECK(settings_write_plain_file("battery-limit", "55") == 0 &&
+              settings_write_plain_file("tdp-preset", "turbo") == 0 &&
+              settings_write_plain_file("panel-overdrive", "7") == 0,
+              "hw: write invalid fixtures");
+        memset(&s, 0, sizeof(s));
+        settings_load(&s);
+        CHECK(s.hw_battery_limit == 100, "hw: invalid battery falls back 100");
+        CHECK(strcmp(s.hw_tdp_preset, "auto") == 0,
+              "hw: invalid tdp falls back auto");
+        CHECK(s.hw_panel_overdrive == 0,
+              "hw: invalid overdrive falls back 0");
+
+        CHECK(settings_cycle_battery_limit(100, 0) == 80, "hw: 100 right -> 80");
+        CHECK(settings_cycle_battery_limit(80, 0) == 60, "hw: 80 right -> 60");
+        CHECK(settings_cycle_battery_limit(60, 0) == 100, "hw: 60 right -> 100");
+        CHECK(settings_cycle_battery_limit(100, 1) == 60, "hw: 100 left -> 60");
+        CHECK(strcmp(settings_cycle_tdp_preset("auto", 0), "low") == 0,
+              "hw: tdp auto right -> low");
+        CHECK(strcmp(settings_cycle_tdp_preset("performance", 0), "auto") == 0,
+              "hw: tdp performance right wraps to auto");
+        CHECK(strcmp(settings_cycle_tdp_preset("auto", 1), "performance") == 0,
+              "hw: tdp auto left wraps to performance");
+        CHECK(strcmp(settings_tdp_preset_label("balanced"), "Balanced") == 0,
+              "hw: tdp label balanced");
+        CHECK(strcmp(settings_tdp_preset_label(NULL), "Auto") == 0,
+              "hw: tdp label fallback auto");
+
+        CHECK(settings_perf_row_count(0, 0) == 1, "hw rows: profile only");
+        CHECK(settings_perf_row_count(1, 1) == 3, "hw rows: all three");
+        CHECK(settings_perf_row_kind(0, 1, 1) == 0, "hw row 0 profile");
+        CHECK(settings_perf_row_kind(1, 1, 1) == 1, "hw row 1 battery");
+        CHECK(settings_perf_row_kind(2, 1, 1) == 2, "hw row 2 tdp");
+        CHECK(settings_perf_row_kind(1, 0, 1) == 2,
+              "hw row 1 tdp when battery hidden");
+        CHECK(settings_perf_row_kind(2, 0, 1) == -1,
+              "hw out-of-range row hidden");
+    }
+
     if (failures == 0)
         printf("test_settings: all checks passed\n");
     return failures ? 1 : 0;

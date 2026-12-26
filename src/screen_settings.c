@@ -23,6 +23,8 @@
 #include "playos/playos_power.h"
 #include "playos/playos_system.h"
 #include "playos/playos_logging.h"
+#include "playos/playos_device.h"
+#include "playos-runtime/trusted_control.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -54,7 +56,7 @@ static const char *const k_area_details[SETTINGS_HUB_CARDS] = {
     "Theme palette, accent colour, status bar, motion, and UI sounds.",
     "Audio output, volume, and mixer diagnostics.",
     "Live controller button and analog stick diagnostics.",
-    "Performance profile and battery/thermal status.",
+    "Performance profile, TDP preset, battery limit and thermal status.",
     "Wi-Fi networks, downloads, and cloud/remote services.",
     "Internal storage usage and save data overview.",
     "Updates, profiles, date & time, about, and power actions."
@@ -412,6 +414,90 @@ screen_settings_wants_full_rate(const struct playos_shell *s)
     return s->settings_hub_open && s->settings_tab == TAB_INPUT;
 }
 
+/* ── Sprint 98: hardware policy actions (battery limit / TDP / overdrive) ── */
+
+static void
+settings_refresh_hw_caps(struct playos_shell *s)
+{
+    s->hw_cap_battery_limit =
+        playos_device_has_capability("power.battery_limit") ? 1 : 0;
+    s->hw_cap_tdp = playos_device_has_capability("power.tdp") ? 1 : 0;
+    s->hw_cap_panel_overdrive =
+        playos_device_has_capability("display.panel_overdrive") ? 1 : 0;
+}
+
+static void
+settings_hw_failed(struct playos_shell *s, const char *what, const char *reason)
+{
+    char msg[128];
+
+    snprintf(msg, sizeof(msg), "%s failed (%s)", what,
+             (reason && reason[0]) ? reason : "error");
+    shell_toast_push(s, msg, 2.8);
+    shell_ui_tone_play(s, SHELL_TONE_ERROR);
+    PLAYOS_LOG_W("shell", "%s failed: %s", what,
+                 (reason && reason[0]) ? reason : "error");
+}
+
+static void
+settings_change_battery_limit(struct playos_shell *s, int left)
+{
+    int next = settings_cycle_battery_limit(s->hw_battery_limit, left);
+    char value[8], reason[32] = {0};
+
+    snprintf(value, sizeof(value), "%d", next);
+    if (playos_trusted_set_hardware_policy(-1, "battery_limit", value,
+                                           reason, sizeof(reason)) != 0) {
+        settings_hw_failed(s, "Battery limit", reason);
+        return;
+    }
+    s->hw_battery_limit = next;
+    (void)settings_write_plain_file("battery-limit", value);
+    shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+    PLAYOS_LOG_I("shell", "battery limit -> %d%%", next);
+}
+
+static void
+settings_change_tdp_preset(struct playos_shell *s, int left)
+{
+    const char *next = settings_cycle_tdp_preset(s->hw_tdp_preset, left);
+    char reason[32] = {0};
+
+    if (playos_trusted_set_hardware_policy(-1, "tdp_preset", next,
+                                           reason, sizeof(reason)) != 0) {
+        if (strcmp(reason, "thermal_denied") == 0) {
+            shell_toast_push(s, "TDP preset refused while hot", 2.8);
+            shell_ui_tone_play(s, SHELL_TONE_ERROR);
+            PLAYOS_LOG_W("shell", "tdp preset denied: thermal");
+        } else {
+            settings_hw_failed(s, "TDP preset", reason);
+        }
+        return;
+    }
+    snprintf(s->hw_tdp_preset, sizeof(s->hw_tdp_preset), "%s", next);
+    (void)settings_write_plain_file("tdp-preset", next);
+    shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+    PLAYOS_LOG_I("shell", "tdp preset -> %s", next);
+}
+
+static void
+settings_change_panel_overdrive(struct playos_shell *s)
+{
+    int next = s->hw_panel_overdrive ? 0 : 1;
+    char value[8], reason[32] = {0};
+
+    snprintf(value, sizeof(value), "%d", next);
+    if (playos_trusted_set_hardware_policy(-1, "panel_overdrive", value,
+                                           reason, sizeof(reason)) != 0) {
+        settings_hw_failed(s, "Panel overdrive", reason);
+        return;
+    }
+    s->hw_panel_overdrive = next;
+    (void)settings_write_plain_file("panel-overdrive", value);
+    shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+    PLAYOS_LOG_I("shell", "panel overdrive -> %d", next);
+}
+
 static void
 settings_select_tab(struct playos_shell *s, int tab)
 {
@@ -425,6 +511,8 @@ settings_select_tab(struct playos_shell *s, int tab)
         s->settings_appearance_cursor = 0;
     if (tab == TAB_DISPLAY)
         s->settings_display_cursor = 0;
+    if (tab == TAB_POWER)
+        s->settings_perf_cursor = 0;
     shell_ui_tone_play(s, SHELL_TONE_MOVE);
 }
 
@@ -440,6 +528,8 @@ settings_open_area(struct playos_shell *s, int tab)
         s->settings_appearance_cursor = 0;
     if (tab == TAB_DISPLAY)
         s->settings_display_cursor = 0;
+    if (tab == TAB_POWER)
+        s->settings_perf_cursor = 0;
     s->settings_content_scroll = 0.0f;
     s->settings_tab_scroll = 0.0f;
 }
@@ -451,6 +541,7 @@ screen_settings_enter(struct playos_shell *s)
 
     s->settings_pending_tab = -1;
     s->settings_font_open = 0;
+    settings_refresh_hw_caps(s);
     if (pending >= 0 && pending < TAB_COUNT) {
         settings_open_area(s, pending);
     } else {
@@ -573,10 +664,13 @@ screen_settings_update(struct playos_shell *s)
         }
 
         int *cursor = &s->settings_display_cursor;
+        int max_row = 1 + (s->hw_cap_panel_overdrive ? 1 : 0);
         bool left = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT);
         bool right = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT);
         bool south = shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH);
 
+        if (*cursor > max_row)
+            *cursor = max_row;
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
             if (*cursor == 0) {
                 shell_topbar_focus_enter(s);
@@ -584,7 +678,8 @@ screen_settings_update(struct playos_shell *s)
             }
             (*cursor)--;
         }
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 1)
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
+            *cursor < max_row)
             (*cursor)++;
 
         if (*cursor == 0) {
@@ -592,18 +687,39 @@ screen_settings_update(struct playos_shell *s)
                 settings_adjust_brightness(s, -5);
             if (right)
                 settings_adjust_brightness(s, 5);
-        } else if (left || right || south) {
-            bool external = strcmp(s->hdmi_mode, "external") == 0;
-            external = !external;
-            snprintf(s->hdmi_mode, sizeof(s->hdmi_mode), "%s",
-                     external ? "external" : "mirror");
-            (void)settings_write_hdmi_mode(s->hdmi_mode);
-            settings_mark_dirty(s);
+        } else if (*cursor == 1) {
+            if (left || right || south) {
+                bool external = strcmp(s->hdmi_mode, "external") == 0;
+                external = !external;
+                snprintf(s->hdmi_mode, sizeof(s->hdmi_mode), "%s",
+                         external ? "external" : "mirror");
+                (void)settings_write_hdmi_mode(s->hdmi_mode);
+                settings_mark_dirty(s);
+            }
+        } else if (*cursor == 2 && s->hw_cap_panel_overdrive) {
+            if (left || right || south)
+                settings_change_panel_overdrive(s);
         }
     } else if (s->settings_tab == TAB_POWER) {
+        int rows = settings_perf_row_count(s->hw_cap_battery_limit,
+                                           s->hw_cap_tdp);
+        int *cursor = &s->settings_perf_cursor;
+
+        if (rows < 1)
+            rows = 1;
+        if (*cursor < 0)
+            *cursor = 0;
+        if (*cursor >= rows)
+            *cursor = rows - 1;
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-            shell_topbar_focus_enter(s);
-            return;
+            if (*cursor == 0) {
+                shell_topbar_focus_enter(s);
+                return;
+            }
+            (*cursor)--;
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
+            if (*cursor < rows - 1)
+                (*cursor)++;
         }
         if (!s->power_info_valid &&
             playos_power_get_info(&s->power_info) == 0)
@@ -614,30 +730,40 @@ screen_settings_update(struct playos_shell *s)
         bool south = shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH);
 
         if (left || right || south) {
-            static const PlayOSPerfProfile order[3] = {
-                PLAYOS_PERF_BALANCED,
-                PLAYOS_PERF_PERFORMANCE,
-                PLAYOS_PERF_POWER_SAVE
-            };
-            int idx = 0;
+            int kind = settings_perf_row_kind(*cursor,
+                                              s->hw_cap_battery_limit,
+                                              s->hw_cap_tdp);
 
-            for (int i = 0; i < 3; i++)
-                if (order[i] == s->power_info.active_profile)
-                    idx = i;
+            if (kind == 0) {
+                static const PlayOSPerfProfile order[3] = {
+                    PLAYOS_PERF_BALANCED,
+                    PLAYOS_PERF_PERFORMANCE,
+                    PLAYOS_PERF_POWER_SAVE
+                };
+                int idx = 0;
 
-            idx = (idx + ((left && !right) ? 2 : 1)) % 3;
-            PlayOSPerfProfile next = order[idx];
+                for (int i = 0; i < 3; i++)
+                    if (order[i] == s->power_info.active_profile)
+                        idx = i;
 
-            if (playos_power_request_profile(next) == 0) {
-                s->power_info.active_profile = next;
-                s->power_info_valid = true;
-                settings_mark_dirty(s);
-                PLAYOS_LOG_I("shell", "performance profile -> %s",
-                             next == PLAYOS_PERF_PERFORMANCE ? "Performance" :
-                             next == PLAYOS_PERF_POWER_SAVE ? "Power Save" :
-                             "Balanced");
-            } else {
-                PLAYOS_LOG_W("shell", "performance profile change denied");
+                idx = (idx + ((left && !right) ? 2 : 1)) % 3;
+                PlayOSPerfProfile next = order[idx];
+
+                if (playos_power_request_profile(next) == 0) {
+                    s->power_info.active_profile = next;
+                    s->power_info_valid = true;
+                    settings_mark_dirty(s);
+                    PLAYOS_LOG_I("shell", "performance profile -> %s",
+                                 next == PLAYOS_PERF_PERFORMANCE ? "Performance" :
+                                 next == PLAYOS_PERF_POWER_SAVE ? "Power Save" :
+                                 "Balanced");
+                } else {
+                    PLAYOS_LOG_W("shell", "performance profile change denied");
+                }
+            } else if (kind == 1) {
+                settings_change_battery_limit(s, left && !right);
+            } else if (kind == 2) {
+                settings_change_tdp_preset(s, left && !right);
             }
         }
     } else if (s->settings_tab == TAB_APPEARANCE) {
@@ -1108,11 +1234,17 @@ draw_display_tab(struct playos_shell *s)
                                  bar_h, bar_h * 0.5f, ar, ag, ab, 1.0f);
     }
 
+    float hdmi_y = bar_y + bar_h + l.body_px * 1.2f;
     draw_display_row(s, "HDMI Output",
                      strcmp(s->hdmi_mode, "external") == 0
                          ? "External Only" : "Mirror",
-                     l.x, bar_y + bar_h + l.body_px * 1.2f, l.body,
-                     cursor == 1);
+                     l.x, hdmi_y, l.body, cursor == 1);
+    if (s->hw_cap_panel_overdrive) {
+        draw_display_row(s, "Panel overdrive",
+                         s->hw_panel_overdrive ? "On" : "Off",
+                         l.x, hdmi_y + l.body_px * 1.55f, l.body,
+                         cursor == 2);
+    }
 }
 
 static void
@@ -1167,12 +1299,35 @@ draw_power_tab(struct playos_shell *s)
     snprintf(temp, sizeof(temp), "CPU %s  GPU %s", cpu, gpu);
     snprintf(prof, sizeof(prof), "%s", profile);
 
+    int cursor = s->topbar_focus ? -1 : s->settings_perf_cursor;
+    int row = 0;
+    if (cursor >= settings_perf_row_count(s->hw_cap_battery_limit,
+                                          s->hw_cap_tdp))
+        cursor = -1;
+
     draw_info(s, "Battery",
               s->power_info.battery_percent >= 0 ? batt : "--",
               l.x, &y, l.body);
     draw_info(s, "Temperatures", temp, l.x, &y, l.body);
-    draw_display_row(s, "Performance", prof, l.x, y, l.body, true);
+    draw_display_row(s, "Performance profile", prof, l.x, y, l.body,
+                     cursor == row);
     y += l.body_px * 1.55f;
+    row++;
+    if (s->hw_cap_battery_limit) {
+        char limit[16];
+        snprintf(limit, sizeof(limit), "%d%%", s->hw_battery_limit);
+        draw_display_row(s, "Battery limit", limit, l.x, y, l.body,
+                         cursor == row);
+        y += l.body_px * 1.55f;
+        row++;
+    }
+    if (s->hw_cap_tdp) {
+        draw_display_row(s, "TDP preset",
+                         settings_tdp_preset_label(s->hw_tdp_preset),
+                         l.x, y, l.body, cursor == row);
+        y += l.body_px * 1.55f;
+        row++;
+    }
 
     if (s->power_info.thermal_state >= PLAYOS_THERMAL_HOT)
         render_draw_text_face(RENDER_FONT_BODY,
