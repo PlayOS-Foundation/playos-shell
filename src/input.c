@@ -1146,7 +1146,8 @@ static void shell_input_drain_fd(struct playos_shell *s, int fd, const char *nam
         latency_enabled = getenv("PLAYOS_INPUT_LATENCY_LOG") != NULL;
 
     struct input_event ev;
-    while (read(fd, &ev, sizeof(ev)) == sizeof(ev)) {
+    ssize_t rn;
+    while ((rn = read(fd, &ev, sizeof(ev))) == sizeof(ev)) {
         if (latency_enabled == 1) {
             struct timespec now_ts;
             clock_gettime(CLOCK_MONOTONIC, &now_ts);
@@ -1203,6 +1204,18 @@ static void shell_input_drain_fd(struct playos_shell *s, int fd, const char *nam
          * coalescing backlog is what made the Live Input Test feel laggy. */
         shell_input_process_event(s, &ev, face_swap,
                                   name && strcmp(name, "gamepad") == 0);
+    }
+
+    /* S97: s2idle resets the internal USB controller and udev recreates the
+     * evdev node. The old fd stays readable-empty and reports ENODEV (it is
+     * shown as "(deleted)" in /proc/self/fd); drop it so the normal retry
+     * path below reopens the new event node. */
+    if (rn < 0 && (errno == ENODEV || errno == EBADF || errno == EIO)) {
+        if (name && strcmp(name, "gamepad") == 0 && s->evdev_fd == fd) {
+            PLAYOS_LOG_W("input", "gamepad device disappeared; reopening");
+            close(fd);
+            s->evdev_fd = -1;
+        }
     }
 }
 
