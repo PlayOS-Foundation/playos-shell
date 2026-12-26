@@ -286,9 +286,6 @@ struct playos_shell {
     int    dev_devd_supported;
     int    dev_devd_enabled;
     int    dev_devd_running;
-    char   dev_net_state[24];
-    char   dev_ssid[64];
-    char   dev_ip[64];
     double dev_next_poll;
 
     /* ── Hardware policy (Sprint 98) ── */
@@ -491,6 +488,7 @@ int  screen_developer_available(void);
 void screen_developer_enter(struct playos_shell *s);
 void screen_developer_update(struct playos_shell *s);
 void screen_developer_draw(struct playos_shell *s);
+bool screen_developer_hud_owns(const struct playos_shell *s);
 
 /* Sprint 25: PlayOSUniverse account panel (System -> Account). */
 void screen_account_enter(struct playos_shell *s);

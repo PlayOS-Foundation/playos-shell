@@ -59,6 +59,7 @@ struct shell_library_view_state {
 
 struct shell_system_view_state {
     int cursor;
+    float scroll;   /* S114: vertical scroll offset for the System/Power grid */
 };
 
 struct shell_net_ap {

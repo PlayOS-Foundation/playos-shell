@@ -59,12 +59,7 @@ dev_model_parse_status(const char *json, struct dev_status *out)
 int
 dev_model_row_count(int ssh_supported, int devd_supported)
 {
-    int n = 2;   /* network info + restart network */
-    if (ssh_supported)
-        n += 2;
-    if (devd_supported)
-        n += 2;
-    return n;
+    return (ssh_supported ? 2 : 0) + (devd_supported ? 2 : 0);
 }
 
 int
@@ -88,9 +83,5 @@ dev_model_row_kind(int row, int ssh_supported, int devd_supported)
             return DEV_ROW_DEVD_RESTART;
         idx += 2;
     }
-    if (row == idx)
-        return DEV_ROW_NETWORK_INFO;
-    if (row == idx + 1)
-        return DEV_ROW_NETWORK_RESTART;
     return -1;
 }

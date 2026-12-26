@@ -27,9 +27,7 @@ enum dev_row_kind {
     DEV_ROW_SSH_TOGGLE = 0,
     DEV_ROW_SSH_RESTART,
     DEV_ROW_DEVD_TOGGLE,
-    DEV_ROW_DEVD_RESTART,
-    DEV_ROW_NETWORK_INFO,
-    DEV_ROW_NETWORK_RESTART
+    DEV_ROW_DEVD_RESTART
 };
 
 int dev_model_parse_status(const char *json, struct dev_status *out);

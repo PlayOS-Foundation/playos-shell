@@ -49,7 +49,36 @@ static void network_downloads_update(struct playos_shell *s);
 static int
 network_row_count(struct playos_shell *s)
 {
-    return net_ap_count(s) + 2 + (net_current_saved(s) ? 1 : 0);
+    return net_ap_count(s) + 3 + (net_current_saved(s) ? 1 : 0);
+}
+
+/* S114: full supervised Wi-Fi stack restart (wpa + dhcpcd + playos-net). */
+static void
+network_restart_wifi(struct playos_shell *s)
+{
+    char reason[32] = {0};
+    int rc = -1;
+
+#ifdef PLAYOS_TRUSTED_IPC
+    rc = playos_trusted_restart_network(-1, reason, sizeof(reason));
+#else
+    snprintf(reason, sizeof(reason), "unavailable");
+#endif
+    if (rc == 0) {
+        snprintf(s->network.message, sizeof(s->network.message), "%s",
+                 "Restarting Wi-Fi...");
+        shell_toast_push(s, "Restarting Wi-Fi", 2.5);
+        shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+        PLAYOS_LOG_I("shell", "network: restart wifi");
+    } else {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Restart Wi-Fi failed (%s)",
+                 reason[0] ? reason : "error");
+        shell_toast_push(s, msg, 2.8);
+        shell_ui_tone_play(s, SHELL_TONE_ERROR);
+        PLAYOS_LOG_W("shell", "network: restart wifi failed: %s",
+                     reason[0] ? reason : "error");
+    }
 }
 
 static int
@@ -250,6 +279,8 @@ screen_network_view_update(struct playos_shell *s)
         } else if (row == apc) {
             net_rescan(s);
         } else if (row == apc + 1) {
+            network_restart_wifi(s);
+        } else if (row == apc + 2) {
             net_disconnect(s);
         } else if (net_current_saved(s)) {
             net_forget(s, net_ssid(s));
@@ -388,6 +419,11 @@ draw_list_row(struct playos_shell *s, float u, float x, float y, float w,
             snprintf(meta, sizeof(meta), "Scan for nearby networks");
             snprintf(pill, sizeof(pill), "Y");
         } else if (row == ap_count + 1) {
+            snprintf(title, sizeof(title), "Restart Wi-Fi");
+            snprintf(meta, sizeof(meta),
+                     "Restart the wireless network stack");
+            snprintf(pill, sizeof(pill), "A");
+        } else if (row == ap_count + 2) {
             snprintf(title, sizeof(title), "Disconnect");
             snprintf(meta, sizeof(meta), "Drop the active connection");
             snprintf(pill, sizeof(pill), "X");

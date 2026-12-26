@@ -2016,7 +2016,9 @@ main(int argc, char *argv[])
                     (s->current_screen == SCREEN_TROPHIES &&
                      screen_trophies_hud_owns(s)) ||
                     (s->current_screen == SCREEN_LEADERBOARD &&
-                     screen_leaderboard_hud_owns(s));
+                     screen_leaderboard_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_DEVELOPER &&
+                     screen_developer_hud_owns(s));
                 if (s->status_bar_mode != SHELL_STATUS_BAR_OFF &&
                     s->current_screen != SCREEN_USERS && !hud_owned)
                     shell_status_bar_draw(s);

@@ -39,27 +39,117 @@ screen_system_view_hud_owns(const struct playos_shell *s)
     return true;
 }
 
+struct system_layout {
+    float u, safe_x, safe_y, grid_top, footer_bottom, viewport_h;
+    float head_h, row_h, row_gap, pitch, section_gap;
+    float sys_rows_top, power_head_y, power_rows_top, content_h;
+    float card_w, gap_x;
+    int sys_count, power_count, total, sys_rows, power_rows;
+};
+
+static void
+system_layout_compute(struct playos_shell *s, struct system_layout *L)
+{
+    float w = (float)s->output_width;
+    float h = (float)s->output_height;
+    float title_px, main_top;
+    float sys_bottom;
+
+    memset(L, 0, sizeof(*L));
+    if (w <= 0 || h <= 0)
+        return;
+    L->u = h / 720.0f;
+    L->safe_x = XMB_SAFE_X * L->u;
+    L->safe_y = XMB_SAFE_Y * L->u;
+    title_px = (float)render_font_size(xmb_font_scale(42.0f, L->u));
+    main_top = L->safe_y + 62.0f * L->u;
+    L->grid_top = main_top + title_px + 36.0f * L->u;
+    L->footer_bottom = h - L->safe_y - 40.0f * L->u;
+    if (L->footer_bottom <= L->grid_top)
+        L->footer_bottom = L->grid_top + 1.0f;
+    L->viewport_h = L->footer_bottom - L->grid_top;
+
+    L->sys_count = screen_system_item_count();
+    L->power_count = screen_power_item_count();
+    L->total = L->sys_count + L->power_count;
+    L->sys_rows = (L->sys_count + SYS_VIEW_COLS - 1) / SYS_VIEW_COLS;
+    L->power_rows = (L->power_count + SYS_VIEW_COLS - 1) / SYS_VIEW_COLS;
+    L->head_h = SYS_VIEW_HEAD_H * L->u;
+    L->row_h = SYS_VIEW_ROW_H * L->u;
+    L->row_gap = SYS_VIEW_ROW_GAP * L->u;
+    L->pitch = L->row_h + L->row_gap;
+    L->section_gap = 16.0f * L->u;
+
+    L->sys_rows_top = L->head_h + 8.0f * L->u;
+    sys_bottom = L->sys_rows_top
+               + (L->sys_rows > 0 ? (float)L->sys_rows * L->row_h
+                                  + (float)(L->sys_rows - 1) * L->row_gap
+                                  : 0.0f);
+    L->power_head_y = sys_bottom + L->section_gap;
+    L->power_rows_top = L->power_head_y + L->head_h + 8.0f * L->u;
+    L->content_h = L->power_rows_top
+                 + (L->power_rows > 0 ? (float)L->power_rows * L->row_h
+                                      + (float)(L->power_rows - 1) * L->row_gap
+                                      : 0.0f);
+    L->gap_x = 16.0f * L->u;
+    L->card_w = (w - 2.0f * L->safe_x - L->gap_x) / 2.0f;
+}
+
+static void
+system_scroll_to_cursor(struct playos_shell *s, const struct system_layout *L,
+                        int cursor)
+{
+    float top, bottom, margin, scroll, max;
+
+    if (L->total <= 0 || L->viewport_h <= 0.0f)
+        return;
+    {
+        int is_power = cursor >= L->sys_count;
+        int local = is_power ? cursor - L->sys_count : cursor;
+        int row = local / SYS_VIEW_COLS;
+
+        top = (is_power ? L->power_rows_top : L->sys_rows_top)
+            + (float)row * L->pitch;
+    }
+    bottom = top + L->row_h;
+    margin = 6.0f * L->u;
+    scroll = s->system_view.scroll;
+    if (top - margin < scroll)
+        scroll = top - margin;
+    if (bottom + margin > scroll + L->viewport_h)
+        scroll = bottom + margin - L->viewport_h;
+    if (scroll < 0.0f)
+        scroll = 0.0f;
+    max = L->content_h - L->viewport_h;
+    if (max < 0.0f)
+        max = 0.0f;
+    if (scroll > max)
+        scroll = max;
+    s->system_view.scroll = scroll;
+}
+
 void
 screen_system_view_update(struct playos_shell *s)
 {
-    int sys_count = screen_system_item_count();
-    int power_count = screen_power_item_count();
-    int total = sys_count + power_count;
-    int cursor = s->system_view.cursor;
+    struct system_layout L;
+    int sys_count, power_count, total, cursor;
 
     if (system_modal_active(s)) {
         screen_system_update_modal(s);
         return;
     }
-
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
         shell_switch_screen(s, SCREEN_HOME);
         return;
     }
 
+    sys_count = screen_system_item_count();
+    power_count = screen_power_item_count();
+    total = sys_count + power_count;
+    cursor = s->system_view.cursor;
     if (cursor < 0)
         cursor = 0;
-    if (cursor >= total)
+    if (total > 0 && cursor >= total)
         cursor = total - 1;
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
@@ -89,6 +179,8 @@ screen_system_view_update(struct playos_shell *s)
             screen_power_activate(s, cursor - sys_count);
     }
     s->system_view.cursor = cursor;
+    system_layout_compute(s, &L);
+    system_scroll_to_cursor(s, &L, cursor);
 }
 
 static void
@@ -167,99 +259,69 @@ screen_system_view_draw(struct playos_shell *s)
         { "A", "Select", 0, 1 },
         { "B", "Back", 0, 0 },
     };
+    struct system_layout L;
     float w = (float)s->output_width;
     float h = (float)s->output_height;
-    float u;
-    float safe_x, safe_y, main_top, title_px;
-    float grid_top, sys_rows_top, power_head_y, power_rows_top;
-    float gap_x, card_w, pitch, row_draw_h;
-    int sys_count, power_count, total, cursor;
+    float title_px, main_top, scroll;
+    int cursor;
 
     if (w <= 0 || h <= 0)
         return;
-    u = h / 720.0f;
-    safe_x = XMB_SAFE_X * u;
-    safe_y = XMB_SAFE_Y * u;
-    title_px = (float)render_font_size(xmb_font_scale(42.0f, u));
-    sys_count = screen_system_item_count();
-    power_count = screen_power_item_count();
-    total = sys_count + power_count;
+    system_layout_compute(s, &L);
+    if (L.u <= 0.0f)
+        return;
     cursor = s->system_view.cursor;
     if (cursor < 0)
         cursor = 0;
-    if (cursor >= total)
-        cursor = total - 1;
+    if (L.total > 0 && cursor >= L.total)
+        cursor = L.total - 1;
+    scroll = s->system_view.scroll;
+    if (scroll < 0.0f)
+        scroll = 0.0f;
+    {
+        float max = L.content_h - L.viewport_h;
+        if (max < 0.0f)
+            max = 0.0f;
+        if (scroll > max)
+            scroll = max;
+    }
+
+    title_px = (float)render_font_size(xmb_font_scale(42.0f, L.u));
+    main_top = L.safe_y + 62.0f * L.u;
 
     render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
-    xmb_draw_home_backdrop(s, u);
-    xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
+    xmb_draw_home_backdrop(s, L.u);
+    xmb_draw_topbar(s, L.u, shell_topbar_selected_nav(s));
 
-    main_top = safe_y + 62.0f * u;
-    render_draw_text_face(RENDER_FONT_DISPLAY, "System", safe_x,
-                          main_top, xmb_font_scale(42.0f, u),
+    render_draw_text_face(RENDER_FONT_DISPLAY, "System", L.safe_x,
+                          main_top, xmb_font_scale(42.0f, L.u),
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     render_draw_text_face(RENDER_FONT_BODY, "Updates, device and power",
-                          safe_x, main_top + title_px + 6.0f * u,
-                          xmb_font_scale(15.0f, u),
+                          L.safe_x, main_top + title_px + 6.0f * L.u,
+                          xmb_font_scale(15.0f, L.u),
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                           XMB_ON_SURF_VAR_B, 0.95f);
 
-    grid_top = main_top + title_px + 36.0f * u;
-    {
-        int sys_rows = (sys_count + SYS_VIEW_COLS - 1) / SYS_VIEW_COLS;
-        int power_rows = (power_count + SYS_VIEW_COLS - 1) / SYS_VIEW_COLS;
-        int total_rows = sys_rows + power_rows;
-        int total_gaps = (sys_rows > 0 ? sys_rows - 1 : 0)
-                       + (power_rows > 0 ? power_rows - 1 : 0);
-        float head_h = SYS_VIEW_HEAD_H * u;
-        float row_gap = SYS_VIEW_ROW_GAP * u;
-        float row_h = SYS_VIEW_ROW_H * u;
-        float fixed = (head_h + 8.0f * u) * 2.0f + 16.0f * u;
-        float base_rows = (float)total_rows * row_h
-                        + (float)total_gaps * row_gap;
-        float footer_bottom = h - safe_y - 12.0f * u;
-        float avail = footer_bottom - grid_top;
+    render_begin_scissor(0, (int)L.grid_top, (int)w, (int)L.viewport_h);
+    draw_group_heading("System", L.safe_x,
+                       L.grid_top + 0.0f - scroll, L.u);
+    draw_group_heading("Power", L.safe_x,
+                       L.grid_top + L.power_head_y - scroll, L.u);
 
-        if (total_rows > 0 && avail > fixed + base_rows) {
-            float extra = avail - fixed - base_rows;
-            float add_row = extra * 0.6f / (float)total_rows;
-            float add_gap = total_gaps > 0
-                          ? extra * 0.4f / (float)total_gaps
-                          : 0.0f;
-
-            row_h += add_row;
-            row_gap += add_gap;
-        }
-        if (row_h > 70.0f * u)
-            row_h = 70.0f * u;
-        sys_rows_top = grid_top + head_h + 8.0f * u;
-        pitch = row_h + row_gap;
-        row_draw_h = row_h;
-        {
-            float sys_bottom = sys_rows_top
-                             + (float)sys_rows * row_h
-                             + (float)(sys_rows - 1) * row_gap;
-            power_head_y = sys_bottom + 16.0f * u;
-            power_rows_top = power_head_y + head_h + 8.0f * u;
-        }
-        gap_x = 16.0f * u;
-        card_w = (w - 2.0f * safe_x - gap_x) / 2.0f;
-    }
-
-    draw_group_heading("System", safe_x, grid_top, u);
-    draw_group_heading("Power", safe_x, power_head_y, u);
-
-    for (int i = 0; i < total; i++) {
-        int is_power = (i >= sys_count);
-        int local = is_power ? i - sys_count : i;
+    for (int i = 0; i < L.total; i++) {
+        int is_power = (i >= L.sys_count);
+        int local = is_power ? i - L.sys_count : i;
         int row = local / SYS_VIEW_COLS;
         int col = local % SYS_VIEW_COLS;
-        float x = safe_x + (float)col * (card_w + gap_x);
-        float y = (is_power ? power_rows_top : sys_rows_top)
-                + (float)row * pitch;
+        float x = L.safe_x + (float)col * (L.card_w + L.gap_x);
+        float y = L.grid_top
+                + (is_power ? L.power_rows_top : L.sys_rows_top)
+                + (float)row * L.pitch - scroll;
         char value[96] = {0};
         const char *label;
 
+        if (y + L.row_h < L.grid_top || y > L.footer_bottom)
+            continue;
         if (is_power) {
             label = screen_power_item_label(local);
             screen_power_item_value(s, local, value, sizeof(value));
@@ -267,10 +329,11 @@ screen_system_view_draw(struct playos_shell *s)
             label = screen_system_item_label(local);
             screen_system_item_value(s, local, value, sizeof(value));
         }
-        draw_item_card(s, u, x, y, card_w, row_draw_h,
+        draw_item_card(s, L.u, x, y, L.card_w, L.row_h,
                        label, value, i == cursor && !s->topbar_focus);
     }
+    render_end_scissor();
 
-    xmb_draw_hint_row(s, u, hints, 2);
+    xmb_draw_hint_row(s, L.u, hints, 2);
     screen_system_draw_modal(s);
 }
