@@ -73,6 +73,7 @@ enum playos_settings_tab {
     SHELL_TAB_AUDIO,
     SHELL_TAB_POWER,
     SHELL_TAB_INPUT,
+    SHELL_TAB_BLUETOOTH,
     SHELL_TAB_APPEARANCE,
     SHELL_TAB_COUNT
 };
@@ -279,7 +280,7 @@ struct playos_shell {
 
     /* ── Bluetooth (Sprint 99) ── */
     int    hw_cap_bluetooth;
-    int    settings_input_cursor;
+    int    settings_bt_cursor;      /* S115: row cursor in the Bluetooth tab */
     int    settings_bt_pair_open;
     int    settings_bt_pair_cursor;
     int    settings_bt_status_valid;
@@ -288,7 +289,7 @@ struct playos_shell {
     char   settings_bt_confirm_addr[18];
     char   settings_bt_pair_notified[160];
     char   settings_bt_last_notified[160];
-    float  settings_input_scroll;
+    float  settings_bt_scroll;      /* S115: Bluetooth tab content scroll */
     struct bt_status settings_bt;
 
     /* ── Developer Companion (Sprint 114, dev images only) ── */
@@ -310,7 +311,8 @@ struct playos_shell {
     int    hw_battery_limit;           /* 60/80/100 (default 100) */
     char   hw_tdp_preset[16];          /* auto|low|balanced|performance */
     int    hw_panel_overdrive;         /* 0/1 */
-    int    settings_hub_cursor;        /* Settings hub card 0..7 */
+    int    settings_hub_cursor;        /* Settings hub card 0..8 (S115: 9 cards) */
+    float  settings_hub_scroll;        /* S115: hub grid vertical scroll offset */
     int    settings_hub_open;          /* 1 = inside a settings area */
     int    text_scale;                 /* per-user typography percent 100..120 */
 

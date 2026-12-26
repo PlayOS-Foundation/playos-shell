@@ -1316,11 +1316,13 @@ shell_debug_screen_override(struct playos_shell *s)
                strcmp(wanted, "audio") == 0 ||
                strcmp(wanted, "power") == 0 ||
                strcmp(wanted, "input") == 0 ||
+               strcmp(wanted, "bluetooth") == 0 ||
                strcmp(wanted, "appearance") == 0) {
         int tab = SHELL_TAB_DISPLAY;
         if (strcmp(wanted, "audio") == 0)           tab = SHELL_TAB_AUDIO;
         else if (strcmp(wanted, "power") == 0)      tab = SHELL_TAB_POWER;
         else if (strcmp(wanted, "input") == 0)      tab = SHELL_TAB_INPUT;
+        else if (strcmp(wanted, "bluetooth") == 0)  tab = SHELL_TAB_BLUETOOTH;
         else if (strcmp(wanted, "appearance") == 0) tab = SHELL_TAB_APPEARANCE;
         s->settings_pending_tab = tab;
         shell_switch_screen(s, SCREEN_SETTINGS);

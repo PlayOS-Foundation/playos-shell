@@ -62,5 +62,7 @@ int  bt_model_input_row_kind(const struct bt_input_rows *rows, int row);
 int  bt_model_input_row_device(const struct bt_input_rows *rows, int row);
 int  bt_model_pair_row_count(const struct bt_status *st);
 int  bt_model_pair_row_device(const struct bt_status *st, int row);
+void bt_model_summary(const struct bt_status *st, int status_valid, int cap,
+                      char *out, size_t out_sz);
 
 #endif /* PLAYOS_BT_MODEL_H */

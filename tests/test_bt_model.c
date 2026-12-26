@@ -97,11 +97,59 @@ test_rows(void)
     assert(rows.show_pair == 0);
 }
 
+static void
+test_summary(void)
+{
+    struct bt_status st;
+    char out[64];
+
+    assert(bt_model_parse_status(report, &st) == 0);
+    st.discovering = 0; /* report fixture is mid-discovery */
+
+    bt_model_summary(&st, 1, 0, out, sizeof(out));
+    assert(strcmp(out, "Not available") == 0);
+    bt_model_summary(NULL, 0, 1, out, sizeof(out));
+    assert(strcmp(out, "Bluetooth") == 0);
+    bt_model_summary(&st, 1, 1, out, sizeof(out));
+    assert(strcmp(out, "On • 1 paired") == 0);
+
+    st.powered = 0;
+    bt_model_summary(&st, 1, 1, out, sizeof(out));
+    assert(strcmp(out, "Off • 1 paired") == 0);
+
+    st.dev[0].paired = 0;
+    bt_model_summary(&st, 1, 1, out, sizeof(out));
+    assert(strcmp(out, "Off") == 0);
+
+    st.rfkill_blocked = 1;
+    bt_model_summary(&st, 1, 1, out, sizeof(out));
+    assert(strcmp(out, "Blocked") == 0);
+    st.rfkill_blocked = 0;
+
+    st.discovering = 1;
+    bt_model_summary(&st, 1, 1, out, sizeof(out));
+    assert(strcmp(out, "Searching…") == 0);
+    st.discovering = 0;
+    st.pairing = 1;
+    bt_model_summary(&st, 1, 1, out, sizeof(out));
+    assert(strcmp(out, "Pairing…") == 0);
+    st.pairing = 0;
+
+    st.present = 0;
+    bt_model_summary(&st, 1, 1, out, sizeof(out));
+    assert(strcmp(out, "No adapter") == 0);
+    st.present = 1;
+    st.supported = 0;
+    bt_model_summary(&st, 1, 1, out, sizeof(out));
+    assert(strcmp(out, "Unavailable") == 0);
+}
+
 int
 main(void)
 {
     test_parse();
     test_rows();
-    printf("PASS: Bluetooth Settings UI model (parse, rows, pair view)\n");
+    test_summary();
+    printf("PASS: Bluetooth Settings UI model (parse, rows, pair view, summary)\n");
     return 0;
 }

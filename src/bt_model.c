@@ -140,3 +140,50 @@ bt_model_pair_row_device(const struct bt_status *st, int row)
     }
     return -1;
 }
+
+void
+bt_model_summary(const struct bt_status *st, int status_valid, int cap,
+                 char *out, size_t out_sz)
+{
+    int paired = 0;
+
+    if (!out || out_sz == 0)
+        return;
+    out[0] = '\0';
+    if (!cap) {
+        snprintf(out, out_sz, "%s", "Not available");
+        return;
+    }
+    if (!status_valid) {
+        snprintf(out, out_sz, "%s", "Bluetooth");
+        return;
+    }
+    if (!st || !st->supported) {
+        snprintf(out, out_sz, "%s", "Unavailable");
+        return;
+    }
+    if (!st->present) {
+        snprintf(out, out_sz, "%s", "No adapter");
+        return;
+    }
+    if (st->rfkill_blocked) {
+        snprintf(out, out_sz, "%s", "Blocked");
+        return;
+    }
+    if (st->pairing) {
+        snprintf(out, out_sz, "%s", "Pairing…");
+        return;
+    }
+    if (st->discovering) {
+        snprintf(out, out_sz, "%s", "Searching…");
+        return;
+    }
+    for (int i = 0; i < st->ndev && i < BT_MODEL_MAX_DEVICES; i++)
+        if (st->dev[i].paired)
+            paired++;
+    if (paired > 0)
+        snprintf(out, out_sz, "%s • %d paired",
+                 st->powered ? "On" : "Off", paired);
+    else
+        snprintf(out, out_sz, "%s", st->powered ? "On" : "Off");
+}

@@ -17,6 +17,7 @@
 #include "settings.h"
 #include "shell_fonts.h"
 #include "ui_chrome.h"
+#include "settings_hub_model.h"
 
 #include "playos/playos_audio.h"
 #include "playos/playos_display.h"
@@ -40,15 +41,16 @@
 #define TAB_AUDIO      SHELL_TAB_AUDIO
 #define TAB_POWER      SHELL_TAB_POWER
 #define TAB_INPUT      SHELL_TAB_INPUT
+#define TAB_BLUETOOTH  SHELL_TAB_BLUETOOTH
 #define TAB_APPEARANCE SHELL_TAB_APPEARANCE
 #define TAB_COUNT      SHELL_TAB_COUNT
 
-#define SETTINGS_HUB_CARDS 8
+#define SETTINGS_HUB_CARDS 9
 
 static const char *const k_area_titles[SETTINGS_HUB_CARDS] = {
     "Display & Video", "Appearance & Theme", "Audio & Voice",
-    "Controller & Input", "Performance & Power", "Network",
-    "Storage & Saves", "System & Updates"
+    "Controller & Input", "Bluetooth", "Performance & Power",
+    "Network", "Storage & Saves", "System & Updates"
 };
 
 static const char *const k_area_details[SETTINGS_HUB_CARDS] = {
@@ -56,6 +58,7 @@ static const char *const k_area_details[SETTINGS_HUB_CARDS] = {
     "Theme palette, accent colour, status bar, motion, and UI sounds.",
     "Audio output, volume, and mixer diagnostics.",
     "Live controller button and analog stick diagnostics.",
+    "Pair controllers, keyboards and mice; connect or forget paired devices.",
     "Performance profile, TDP preset, battery limit and thermal status.",
     "Wi-Fi networks, downloads, and cloud/remote services.",
     "Internal storage usage and save data overview.",
@@ -70,7 +73,8 @@ settings_area_tab(int idx)
     case 1: return TAB_APPEARANCE;
     case 2: return TAB_AUDIO;
     case 3: return TAB_INPUT;
-    case 4: return TAB_POWER;
+    case 4: return TAB_BLUETOOTH;
+    case 5: return TAB_POWER;
     default: return -1;
     }
 }
@@ -83,7 +87,8 @@ settings_hub_from_tab(int tab)
     case TAB_APPEARANCE: return 1;
     case TAB_AUDIO:      return 2;
     case TAB_INPUT:      return 3;
-    case TAB_POWER:      return 4;
+    case TAB_BLUETOOTH:  return 4;
+    case TAB_POWER:      return 5;
     default:             return 0;
     }
 }
@@ -133,6 +138,15 @@ settings_area_summary(struct playos_shell *s, int idx, char *out,
         break;
     }
     case 4: {
+        int valid = s->settings_bt_status_valid;
+        char summary[64];
+
+        bt_model_summary(&s->settings_bt, valid, s->hw_cap_bluetooth,
+                         summary, sizeof(summary));
+        snprintf(out, out_sz, "%s", summary);
+        break;
+    }
+    case 5: {
         const char *profile = "Balanced";
         if (s->power_info.active_profile == PLAYOS_PERF_POWER_SAVE)
             profile = "Power Save";
@@ -145,7 +159,7 @@ settings_area_summary(struct playos_shell *s, int idx, char *out,
             snprintf(out, out_sz, "%s", profile);
         break;
     }
-    case 5: {
+    case 6: {
         const char *st = net_state(s);
         const char *ssid = net_ssid(s);
         const char *label = "Offline";
@@ -161,7 +175,7 @@ settings_area_summary(struct playos_shell *s, int idx, char *out,
             snprintf(out, out_sz, "%s", label);
         break;
     }
-    case 6: {
+    case 7: {
         struct statvfs st;
         if (statvfs("/data", &st) == 0 && st.f_frsize > 0) {
             unsigned long long gb =
@@ -411,7 +425,8 @@ settings_install_payload_present(struct playos_shell *s)
 bool
 screen_settings_wants_full_rate(const struct playos_shell *s)
 {
-    return s->settings_hub_open && s->settings_tab == TAB_INPUT;
+    return s->settings_hub_open &&
+           (s->settings_tab == TAB_INPUT || s->settings_tab == TAB_BLUETOOTH);
 }
 
 /* ── Sprint 98: hardware policy actions (battery limit / TDP / overdrive) ── */
@@ -501,8 +516,9 @@ settings_change_panel_overdrive(struct playos_shell *s)
 }
 
 /* Sprint 99: Settings → Input Bluetooth rows/pairing (defined below). */
-static void settings_input_reset(struct playos_shell *s);
-static int settings_input_update(struct playos_shell *s);
+static void settings_bt_reset(struct playos_shell *s);
+static int settings_bt_update(struct playos_shell *s);
+static void settings_bt_poll(struct playos_shell *s);
 static void draw_toggle_row(struct playos_shell *s, const char *label,
                             const char *state, bool on, float y,
                             int selected);
@@ -522,8 +538,8 @@ settings_select_tab(struct playos_shell *s, int tab)
         s->settings_display_cursor = 0;
     if (tab == TAB_POWER)
         s->settings_perf_cursor = 0;
-    if (tab == TAB_INPUT)
-        settings_input_reset(s);
+    if (tab == TAB_BLUETOOTH)
+        settings_bt_reset(s);
     shell_ui_tone_play(s, SHELL_TONE_MOVE);
 }
 
@@ -541,8 +557,8 @@ settings_open_area(struct playos_shell *s, int tab)
         s->settings_display_cursor = 0;
     if (tab == TAB_POWER)
         s->settings_perf_cursor = 0;
-    if (tab == TAB_INPUT)
-        settings_input_reset(s);
+    if (tab == TAB_BLUETOOTH)
+        settings_bt_reset(s);
     s->settings_content_scroll = 0.0f;
     s->settings_tab_scroll = 0.0f;
 }
@@ -560,6 +576,7 @@ screen_settings_enter(struct playos_shell *s)
     } else {
         s->settings_hub_open = 0;
         s->settings_hub_cursor = 0;
+        s->settings_hub_scroll = 0.0f;
         s->settings_tab = TAB_DISPLAY;
         s->settings_content_scroll = 0.0f;
         s->settings_tab_scroll = 0.0f;
@@ -576,26 +593,35 @@ screen_settings_update(struct playos_shell *s)
     }
 
     if (!s->settings_hub_open) {
+        /* S115: the hub shows the Bluetooth card summary, so poll status at
+         * 1 Hz while the Settings hub is visible. */
+        if (s->settings_bt_next_poll <= s->elapsed_time) {
+            s->settings_bt_next_poll = s->elapsed_time + 1.0;
+            settings_bt_poll(s);
+        }
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
-            s->settings_hub_cursor = (s->settings_hub_cursor
-                + SETTINGS_HUB_CARDS - 1) % SETTINGS_HUB_CARDS;
+            s->settings_hub_cursor = settings_hub_move_h(
+                s->settings_hub_cursor, -1, SETTINGS_HUB_CARDS);
             shell_ui_tone_play(s, SHELL_TONE_MOVE);
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
-            s->settings_hub_cursor = (s->settings_hub_cursor + 1)
-                % SETTINGS_HUB_CARDS;
+            s->settings_hub_cursor = settings_hub_move_h(
+                s->settings_hub_cursor, 1, SETTINGS_HUB_CARDS);
             shell_ui_tone_play(s, SHELL_TONE_MOVE);
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-            if (s->settings_hub_cursor < 4) {
+            if (settings_hub_card_row(s->settings_hub_cursor) == 0) {
                 shell_topbar_focus_enter(s);
                 return;
             }
-            s->settings_hub_cursor = (s->settings_hub_cursor
-                + SETTINGS_HUB_CARDS - 4) % SETTINGS_HUB_CARDS;
+            s->settings_hub_cursor = settings_hub_move_v(
+                s->settings_hub_cursor, -1, SETTINGS_HUB_CARDS);
             shell_ui_tone_play(s, SHELL_TONE_MOVE);
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
-            s->settings_hub_cursor = (s->settings_hub_cursor + 4)
-                % SETTINGS_HUB_CARDS;
-            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+            int prev = s->settings_hub_cursor;
+
+            s->settings_hub_cursor = settings_hub_move_v(
+                s->settings_hub_cursor, 1, SETTINGS_HUB_CARDS);
+            if (s->settings_hub_cursor != prev)
+                shell_ui_tone_play(s, SHELL_TONE_MOVE);
         }
 
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
@@ -605,9 +631,9 @@ screen_settings_update(struct playos_shell *s)
             shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
             if (tab >= 0) {
                 settings_open_area(s, tab);
-            } else if (idx == 5) {
+            } else if (idx == 6) {
                 shell_switch_screen(s, SCREEN_NETWORK);
-            } else if (idx == 7) {
+            } else if (idx == 8) {
                 shell_switch_screen(s, SCREEN_SYSTEM);
             } else {
                 shell_toast_push(s, "Storage & saves tools are coming soon",
@@ -648,13 +674,13 @@ screen_settings_update(struct playos_shell *s)
         return;
     }
 
-    if (s->settings_tab == TAB_AUDIO &&
+    if ((s->settings_tab == TAB_AUDIO || s->settings_tab == TAB_INPUT) &&
         shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
         shell_topbar_focus_enter(s);
         return;
     }
 
-    if (s->settings_hub_cursor == 4)
+    if (s->settings_hub_cursor == 5)
         settings_area_summary_power(s);
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_L1)) {
@@ -864,8 +890,8 @@ screen_settings_update(struct playos_shell *s)
             }
         }
 
-    } else if (s->settings_tab == TAB_INPUT) {
-        if (settings_input_update(s))
+    } else if (s->settings_tab == TAB_BLUETOOTH) {
+        if (settings_bt_update(s))
             return;
     }
 
@@ -980,15 +1006,30 @@ settings_draw_area_icon(struct playos_shell *s, int idx, float cx, float cy,
         shell_icons_draw_icon(s, SHELL_ICON_GAMES, cx - h, cy - h,
                               size, r, g, b, a);
         break;
-    case 4:
+    case 4: { /* bluetooth rune */
+        float t = size * 0.08f;
+
+        render_draw_line(cx, cy - h * 0.85f, cx, cy + h * 0.85f,
+                         t, r, g, b, a);
+        render_draw_line(cx, cy - h * 0.85f, cx + h * 0.45f,
+                         cy - h * 0.35f, t, r, g, b, a);
+        render_draw_line(cx + h * 0.45f, cy - h * 0.35f, cx, cy,
+                         t, r, g, b, a);
+        render_draw_line(cx, cy, cx + h * 0.45f, cy + h * 0.35f,
+                         t, r, g, b, a);
+        render_draw_line(cx + h * 0.45f, cy + h * 0.35f, cx,
+                         cy + h * 0.85f, t, r, g, b, a);
+        break;
+    }
+    case 5:
         shell_icons_draw_icon(s, SHELL_ICON_POWER, cx - h, cy - h,
                               size, r, g, b, a);
         break;
-    case 5:
+    case 6:
         shell_icons_draw_icon(s, SHELL_ICON_NETWORK, cx - h, cy - h,
                               size, r, g, b, a);
         break;
-    case 6: /* storage drive */
+    case 7: /* storage drive */
         render_draw_rect_rounded_lines(cx - h, cy - h * 0.42f, size,
                                        size * 0.84f, size * 0.16f,
                                        size * 0.08f, r, g, b, a);
@@ -1078,46 +1119,123 @@ settings_draw_hub_card(struct playos_shell *s, float u, float x, float y,
                                           : XMB_ON_SURF_VAR_B, 0.95f);
 }
 
+struct settings_hub_layout {
+    float u, safe_x, safe_y, content_w;
+    float grid_top, grid_h, footer_top;
+    float gap, preview_h, preview_gap;
+    float card_w, card_h, rows, content_h;
+    float preview_y, preview_actual;
+    int   nrows;
+};
+
 static void
-settings_draw_hub(struct playos_shell *s, float u)
+settings_hub_layout_get(struct playos_shell *s, struct settings_hub_layout *L)
 {
     float w = (float)s->output_width;
     float h = (float)s->output_height;
-    float safe_x = XMB_SAFE_X * u;
-    float safe_y = XMB_SAFE_Y * u;
-    float content_w = w - 2.0f * safe_x;
-    float header_y = safe_y + 72.0f * u;
-    float title_scale = xmb_font_scale(34.0f, u);
-    float title_px = (float)render_font_size(title_scale);
-    float grid_top = header_y + title_px + 28.0f * u;
-    float footer_top = h - safe_y - 12.0f * u;
-    float gap = 16.0f * u;
-    float preview_h = 62.0f * u;
-    float preview_gap = 14.0f * u;
-    float card_w = (content_w - gap * 3.0f) / 4.0f;
-    float grid_h = footer_top - preview_h - preview_gap - grid_top;
-    float card_h = (grid_h - gap) * 0.5f;
-    float preview_y = grid_top + card_h * 2.0f + gap + preview_gap;
-    float preview_actual = footer_top - preview_y;
+
+    memset(L, 0, sizeof(*L));
+    if (w <= 0.0f || h <= 0.0f)
+        return;
+    L->u = h / 720.0f;
+    L->safe_x = XMB_SAFE_X * L->u;
+    L->safe_y = XMB_SAFE_Y * L->u;
+    L->content_w = w - 2.0f * L->safe_x;
+    {
+        float header_y = L->safe_y + 72.0f * L->u;
+        float title_scale = xmb_font_scale(34.0f, L->u);
+        float title_px = (float)render_font_size(title_scale);
+
+        L->grid_top = header_y + title_px + 28.0f * L->u;
+    }
+    L->footer_top = h - L->safe_y - 12.0f * L->u;
+    L->gap = 16.0f * L->u;
+    L->preview_h = 62.0f * L->u;
+    L->preview_gap = 14.0f * L->u;
+    L->card_w = (L->content_w - L->gap * 3.0f) / 4.0f;
+    L->grid_h = L->footer_top - L->preview_h - L->preview_gap - L->grid_top;
+    L->card_h = (L->grid_h - L->gap) * 0.5f;
+    if (L->card_h < 96.0f * L->u)
+        L->card_h = 96.0f * L->u;
+    L->nrows = settings_hub_rows(SETTINGS_HUB_CARDS);
+    L->rows = (float)L->nrows;
+    L->content_h = L->rows * L->card_h + (L->rows - 1.0f) * L->gap;
+    L->preview_y = L->grid_top + L->card_h * 2.0f + L->gap
+                 + L->preview_gap;
+    L->preview_actual = L->footer_top - L->preview_y;
+}
+
+static void
+settings_draw_hub_scroll_indicator(struct playos_shell *s,
+                                   const struct settings_hub_layout *L,
+                                   float scroll)
+{
+    float max, frac, x, cy, spacing, r;
+    int active;
+
+    if (L->nrows <= SETTINGS_HUB_VISIBLE_ROWS)
+        return;
+    max = settings_hub_max_scroll(L->grid_h, L->card_h, L->gap,
+                                  6.0f * L->u, SETTINGS_HUB_CARDS);
+    frac = max > 0.0f ? scroll / max : 0.0f;
+    if (frac < 0.0f)
+        frac = 0.0f;
+    if (frac > 1.0f)
+        frac = 1.0f;
+    active = (int)(frac * (float)(L->nrows - 1) + 0.5f);
+    x = (float)s->output_width - L->safe_x * 0.45f;
+    spacing = 14.0f * L->u;
+    cy = L->grid_top + L->grid_h * 0.5f
+       - (float)(L->nrows - 1) * spacing * 0.5f;
+    r = 3.0f * L->u;
+    for (int i = 0; i < L->nrows; i++) {
+        float y = cy + (float)i * spacing;
+
+        if (i == active)
+            render_draw_circle(x, y, r + 1.0f * L->u,
+                               XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
+        else
+            render_draw_circle(x, y, r,
+                               XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
+                               XMB_OUTLINE_VAR_B, 0.85f);
+    }
+}
+
+static void
+settings_draw_hub(struct playos_shell *s, float u)
+{
+    struct settings_hub_layout L;
+    float scroll;
     int focused = s->settings_hub_cursor;
     const char *detail;
 
+    settings_hub_layout_get(s, &L);
+    if (L.u <= 0.0f)
+        return;
     if (focused < 0 || focused >= SETTINGS_HUB_CARDS)
         focused = 0;
-    if (card_h < 96.0f * u)
-        card_h = 96.0f * u;
-    settings_draw_header(s, u, "Settings");
-    for (int i = 0; i < SETTINGS_HUB_CARDS; i++) {
-        float col = (float)(i % 4);
-        float row = (float)(i / 4);
-        float cx = safe_x + col * (card_w + gap);
-        float cy = grid_top + row * (card_h + gap);
 
-        settings_draw_hub_card(s, u, cx, cy, card_w, card_h, i,
+    scroll = settings_hub_scroll_ensure(focused, s->settings_hub_scroll,
+                                        L.grid_h, L.card_h, L.gap,
+                                        6.0f * L.u, SETTINGS_HUB_CARDS);
+    s->settings_hub_scroll = scroll;
+
+    settings_draw_header(s, u, "Settings");
+    render_begin_scissor(0, (int)L.grid_top,
+                         (int)(float)s->output_width, (int)L.grid_h);
+    for (int i = 0; i < SETTINGS_HUB_CARDS; i++) {
+        float col = (float)settings_hub_card_col(i);
+        float row = (float)settings_hub_card_row(i);
+        float cx = L.safe_x + col * (L.card_w + L.gap);
+        float cy = L.grid_top + row * (L.card_h + L.gap) - scroll;
+
+        settings_draw_hub_card(s, u, cx, cy, L.card_w, L.card_h, i,
                                i == focused && !s->topbar_focus);
     }
+    render_end_scissor();
+    settings_draw_hub_scroll_indicator(s, &L, scroll);
 
-    if (preview_actual >= 40.0f * u) {
+    if (L.preview_actual >= 40.0f * u) {
         float pad = 18.0f * u;
         float icon_sz = 18.0f * u;
         float btn_h = 28.0f * u;
@@ -1127,23 +1245,23 @@ settings_draw_hub(struct playos_shell *s, float u)
         float btn_tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, btn,
                                               btn_scale);
         float btn_w = btn_tw + 24.0f * u;
-        float btn_x = safe_x + content_w - pad - btn_w;
-        float btn_y = preview_y + (preview_actual - btn_h) * 0.5f;
+        float btn_x = L.safe_x + L.content_w - pad - btn_w;
+        float btn_y = L.preview_y + (L.preview_actual - btn_h) * 0.5f;
         float title_sc = xmb_font_scale(15.0f, u);
         float detail_sc = xmb_font_scale(12.0f, u);
         float title_p = (float)render_font_size(title_sc);
         float detail_p = (float)render_font_size(detail_sc);
-        float ix = safe_x + pad + icon_sz * 0.5f;
-        float iy = preview_y + preview_actual * 0.5f;
-        float tx = safe_x + pad + icon_sz + 14.0f * u;
+        float ix = L.safe_x + pad + icon_sz * 0.5f;
+        float iy = L.preview_y + L.preview_actual * 0.5f;
+        float tx = L.safe_x + pad + icon_sz + 14.0f * u;
         float title_w = render_text_width_face(RENDER_FONT_DISPLAY_SEMIBOLD,
                                                k_area_titles[focused],
                                                title_sc);
         float dx = tx + title_w + 18.0f * u;
 
         detail = k_area_details[focused];
-        render_draw_rect_rounded(safe_x, preview_y, content_w,
-                                 preview_actual, 16.0f * u,
+        render_draw_rect_rounded(L.safe_x, L.preview_y, L.content_w,
+                                 L.preview_actual, 16.0f * u,
                                  XMB_SURF_LOW_R, XMB_SURF_LOW_G,
                                  XMB_SURF_LOW_B, 0.78f);
         settings_draw_area_icon(s, focused, ix, iy, icon_sz,
@@ -1151,12 +1269,13 @@ settings_draw_hub(struct playos_shell *s, float u)
                                 XMB_PRIMARY_B, 0.98f);
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
                               k_area_titles[focused], tx,
-                              preview_y + (preview_actual - title_p) * 0.5f,
+                              L.preview_y + (L.preview_actual - title_p)
+                                  * 0.5f,
                               title_sc, XMB_ON_SURF_R, XMB_ON_SURF_G,
                               XMB_ON_SURF_B, 1.0f);
         if (dx < btn_x - 20.0f * u)
             render_draw_text_face_clipped(RENDER_FONT_BODY, detail, dx,
-                                          preview_y + (preview_actual
+                                          L.preview_y + (L.preview_actual
                                               - detail_p) * 0.5f,
                                           detail_sc, btn_x - 16.0f * u - dx,
                                           XMB_ON_SURF_VAR_R,
@@ -1369,7 +1488,7 @@ bt_reason_text(const char *reason)
     if (strcmp(reason, "not_ready") == 0)
         return "Bluetooth is not ready";
     if (strcmp(reason, "not_found") == 0)
-        return "controller not found";
+        return "device not found";
     if (strcmp(reason, "busy") == 0)
         return "Bluetooth is busy";
     if (strcmp(reason, "auth_failed") == 0)
@@ -1393,12 +1512,12 @@ bt_label_fit(const char *name, const char *addr, char *out, size_t out_sz)
 }
 
 static void
-settings_input_reset(struct playos_shell *s)
+settings_bt_reset(struct playos_shell *s)
 {
-    s->settings_input_cursor = 0;
+    s->settings_bt_cursor = 0;
     s->settings_bt_pair_open = 0;
     s->settings_bt_pair_cursor = 0;
-    s->settings_input_scroll = 0.0f;
+    s->settings_bt_scroll = 0.0f;
     s->settings_bt_confirm_addr[0] = '\0';
     s->settings_bt_confirm_until = 0.0;
     s->settings_bt_next_poll = 0.0;
@@ -1421,7 +1540,7 @@ settings_bt_notify_pair(struct playos_shell *s, const struct bt_status *st)
             return;
         snprintf(s->settings_bt_pair_notified,
                  sizeof(s->settings_bt_pair_notified), "%s", key);
-        shell_toast_push(s, "Controller paired", 2.5);
+        shell_toast_push(s, "Device paired", 2.5);
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
     } else {
         snprintf(key, sizeof(key), "%s|%s|%s", st->pair_address,
@@ -1451,7 +1570,7 @@ settings_bt_notify_last(struct playos_shell *s, const struct bt_status *st)
     snprintf(s->settings_bt_last_notified, sizeof(s->settings_bt_last_notified),
              "%s", key);
     if (strcmp(st->last_result, "ok") == 0) {
-        snprintf(msg, sizeof(msg), "Controller connected");
+        snprintf(msg, sizeof(msg), "Device connected");
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
     } else {
         snprintf(msg, sizeof(msg), "Connection failed (%s)",
@@ -1483,7 +1602,7 @@ settings_bt_poll(struct playos_shell *s)
 }
 
 static void
-settings_input_scroll_to(struct playos_shell *s, int cursor, int nrows)
+settings_bt_scroll_to(struct playos_shell *s, int cursor, int nrows)
 {
     struct settings_layout l;
     float row_h, vh, top, bottom, scroll, max;
@@ -1498,7 +1617,7 @@ settings_input_scroll_to(struct playos_shell *s, int cursor, int nrows)
             vh = 1.0f;
     }
     if (nrows <= 0) {
-        s->settings_input_scroll = 0.0f;
+        s->settings_bt_scroll = 0.0f;
         return;
     }
     if (cursor < 0)
@@ -1507,7 +1626,7 @@ settings_input_scroll_to(struct playos_shell *s, int cursor, int nrows)
         cursor = nrows - 1;
     top = (float)cursor * row_h;
     bottom = top + row_h;
-    scroll = s->settings_input_scroll;
+    scroll = s->settings_bt_scroll;
     if (top < scroll)
         scroll = top;
     if (bottom > scroll + vh)
@@ -1519,7 +1638,7 @@ settings_input_scroll_to(struct playos_shell *s, int cursor, int nrows)
         max = 0.0f;
     if (scroll > max)
         scroll = max;
-    s->settings_input_scroll = scroll;
+    s->settings_bt_scroll = scroll;
 }
 
 static void
@@ -1571,7 +1690,7 @@ settings_bt_open_pair(struct playos_shell *s)
     if (rc == 0) {
         s->settings_bt_pair_open = 1;
         s->settings_bt_pair_cursor = 0;
-        s->settings_input_scroll = 0.0f;
+        s->settings_bt_scroll = 0.0f;
         s->settings_bt_next_poll = 0.0;
         s->settings_bt_pair_notified[0] = '\0';
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
@@ -1590,7 +1709,7 @@ settings_bt_close_pair(struct playos_shell *s)
 #endif
     s->settings_bt_pair_open = 0;
     s->settings_bt_pair_cursor = 0;
-    s->settings_input_scroll = 0.0f;
+    s->settings_bt_scroll = 0.0f;
     s->settings_bt_next_poll = 0.0;
     shell_ui_tone_play(s, SHELL_TONE_BACK);
 }
@@ -1649,7 +1768,7 @@ settings_bt_forget(struct playos_shell *s, const struct bt_device_info *d)
         snprintf(s->settings_bt_confirm_addr,
                  sizeof(s->settings_bt_confirm_addr), "%s", d->address);
         s->settings_bt_confirm_until = s->elapsed_time + 3.0;
-        shell_toast_push(s, "Press X again to forget controller", 2.2);
+        shell_toast_push(s, "Press X again to forget device", 2.2);
         shell_ui_tone_play(s, SHELL_TONE_MOVE);
         return;
     }
@@ -1659,7 +1778,7 @@ settings_bt_forget(struct playos_shell *s, const struct bt_device_info *d)
         int rc = playos_trusted_bt_forget(-1, d->address, reason,
                                           sizeof(reason));
         if (rc == 0) {
-            shell_toast_push(s, "Controller forgotten", 2.2);
+            shell_toast_push(s, "Device forgotten", 2.2);
             shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
             s->settings_bt_next_poll = 0.0;
         } else {
@@ -1673,7 +1792,7 @@ settings_bt_forget(struct playos_shell *s, const struct bt_device_info *d)
 }
 
 static int
-settings_input_update(struct playos_shell *s)
+settings_bt_update(struct playos_shell *s)
 {
     struct bt_input_rows rows;
     int total, kind, pair_n;
@@ -1713,31 +1832,31 @@ settings_input_update(struct playos_shell *s)
             settings_bt_close_pair(s);
             return 1;
         }
-        settings_input_scroll_to(s, *cursor, pair_n);
+        settings_bt_scroll_to(s, *cursor, pair_n);
         return 1;
     }
 
     bt_model_input_rows(&s->settings_bt, s->hw_cap_bluetooth, &rows);
     total = bt_model_input_row_count(&rows);
     if (total <= 0)
-        s->settings_input_cursor = 0;
-    else if (s->settings_input_cursor >= total)
-        s->settings_input_cursor = total - 1;
+        s->settings_bt_cursor = 0;
+    else if (s->settings_bt_cursor >= total)
+        s->settings_bt_cursor = total - 1;
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-        if (total <= 0 || s->settings_input_cursor == 0) {
+        if (total <= 0 || s->settings_bt_cursor == 0) {
             shell_topbar_focus_enter(s);
             return 1;
         }
-        s->settings_input_cursor--;
+        s->settings_bt_cursor--;
         shell_ui_tone_play(s, SHELL_TONE_MOVE);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
-        if (s->settings_input_cursor < total - 1) {
-            s->settings_input_cursor++;
+        if (s->settings_bt_cursor < total - 1) {
+            s->settings_bt_cursor++;
             shell_ui_tone_play(s, SHELL_TONE_MOVE);
         }
     }
-    settings_input_scroll_to(s, s->settings_input_cursor, total);
+    settings_bt_scroll_to(s, s->settings_bt_cursor, total);
 
     if (total > 0) {
         bool left = shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT);
@@ -1745,7 +1864,7 @@ settings_input_update(struct playos_shell *s)
         bool south = shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH);
         bool west = shell_input_button_pressed(s, PLAYOS_BUTTON_WEST);
 
-        kind = bt_model_input_row_kind(&rows, s->settings_input_cursor);
+        kind = bt_model_input_row_kind(&rows, s->settings_bt_cursor);
         if (kind == BT_ROW_TOGGLE && (left || right || south)) {
             int target = south ? !s->settings_bt.powered
                                : (right ? 1 : 0);
@@ -1755,7 +1874,7 @@ settings_input_update(struct playos_shell *s)
             settings_bt_open_pair(s);
         } else if (kind == BT_ROW_DEVICE) {
             int di = bt_model_input_row_device(&rows,
-                                               s->settings_input_cursor);
+                                               s->settings_bt_cursor);
 
             if (di >= 0) {
                 const struct bt_device_info *d = &s->settings_bt.dev[di];
@@ -1771,7 +1890,7 @@ settings_input_update(struct playos_shell *s)
 }
 
 static void
-draw_input_tab(struct playos_shell *s)
+draw_bluetooth_tab(struct playos_shell *s)
 {
     struct settings_layout l;
     struct bt_input_rows rows;
@@ -1787,7 +1906,7 @@ draw_input_tab(struct playos_shell *s)
     render_begin_scissor(0, (int)(l.panel_y + 8.0f * u),
                          (int)(float)s->output_width,
                          (int)(l.panel_h - 16.0f * u));
-    y = l.y - s->settings_input_scroll;
+    y = l.y - s->settings_bt_scroll;
 
     if (s->settings_bt_pair_open) {
         int pair_n = bt_model_pair_row_count(&s->settings_bt);
@@ -1797,7 +1916,7 @@ draw_input_tab(struct playos_shell *s)
             snprintf(buf, sizeof(buf), "Pairing %.17s...",
                      s->settings_bt.pair_address);
         } else if (s->settings_bt.discovering) {
-            snprintf(buf, sizeof(buf), "Searching for controllers...");
+            snprintf(buf, sizeof(buf), "Searching for devices...");
         } else {
             snprintf(buf, sizeof(buf), "Search finished");
         }
@@ -1807,7 +1926,7 @@ draw_input_tab(struct playos_shell *s)
         y += row_h;
         if (pair_n <= 0) {
             render_draw_text_face(RENDER_FONT_BODY,
-                                  "Put your controller in pairing mode",
+                                  "Put your device in pairing mode",
                                   l.x, y, l.meta,
                                   XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                                   XMB_ON_SURF_VAR_B, 0.95f);
@@ -1827,7 +1946,7 @@ draw_input_tab(struct playos_shell *s)
             y += row_h;
         }
     } else if (rows.show) {
-        int cur = s->settings_input_cursor;
+        int cur = s->settings_bt_cursor;
         const char *state = s->settings_bt.rfkill_blocked
             ? "Blocked" : (s->settings_bt.powered ? "On" : "Off");
 
@@ -1836,7 +1955,7 @@ draw_input_tab(struct playos_shell *s)
                         !s->settings_bt.rfkill_blocked, y, cur == 0);
         y += row_h;
         if (rows.show_pair) {
-            draw_toggle_row(s, "Pair controller", "Search", 1, y, cur == 1);
+            draw_toggle_row(s, "Pair device", "Search", 1, y, cur == 1);
             y += row_h;
         }
         for (int r = 0; r < rows.ndev; r++) {
@@ -1852,8 +1971,34 @@ draw_input_tab(struct playos_shell *s)
             y += row_h;
         }
         y += 8.0f * u;
-    }
+    } else {
+        const char *msg = "Bluetooth is starting...";
 
+        if (!s->hw_cap_bluetooth)
+            msg = "Bluetooth is not available on this device";
+        else if (s->settings_bt_status_valid &&
+                 (!s->settings_bt.supported || !s->settings_bt.present))
+            msg = "No Bluetooth adapter found";
+        render_draw_text_face(RENDER_FONT_BODY, msg, l.x, y, l.body,
+                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                              XMB_ON_SURF_VAR_B, 0.95f);
+        y += row_h;
+    }
+    render_end_scissor();
+}
+
+/* S115: Controller & Input is the read-only live diagnostic again; Bluetooth
+ * moved to its own Settings tab. */
+static void
+draw_input_tab(struct playos_shell *s)
+{
+    struct settings_layout l;
+    float y;
+    char buf[128];
+
+    l.u = (float)s->output_height / 720.0f;
+    settings_layout_get(s, &l);
+    y = l.y;
     snprintf(buf, sizeof(buf), "0x%08x", (unsigned)s->controller.buttons);
     draw_info(s, "Buttons", buf, l.x, &y, l.body);
     snprintf(buf, sizeof(buf), "%+.2f  %+.2f",
@@ -1869,7 +2014,12 @@ draw_input_tab(struct playos_shell *s)
                           l.x, y + l.meta_px * 0.9f, l.meta,
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                           XMB_ON_SURF_VAR_B, 0.90f);
-    render_end_scissor();
+    y += l.body_px * 0.9f + l.meta_px * 2.4f;
+    render_draw_text_face(RENDER_FONT_BODY,
+                          "Bluetooth devices are managed in Settings -> Bluetooth.",
+                          l.x, y, l.meta,
+                          XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                          XMB_ON_SURF_VAR_B, 0.90f);
 }
 
 static void
@@ -2269,6 +2419,7 @@ screen_settings_draw(struct playos_shell *s)
     case TAB_AUDIO:      draw_audio_tab(s); break;
     case TAB_POWER:      draw_power_tab(s); break;
     case TAB_INPUT:      draw_input_tab(s); break;
+    case TAB_BLUETOOTH:  draw_bluetooth_tab(s); break;
     case TAB_APPEARANCE: draw_appearance_tab(s); break;
     default: break;
     }
@@ -2289,7 +2440,7 @@ screen_settings_draw(struct playos_shell *s)
         hints[n++] = (struct xmb_hint_item){ "L/R", "Change", 1, 0 };
         hints[n++] = (struct xmb_hint_item){ "B", "Back", 0, 1 };
         break;
-    case TAB_INPUT:
+    case TAB_BLUETOOTH:
         if (s->settings_bt_pair_open) {
             hints[n++] = (struct xmb_hint_item){ "D-PAD", "Select", 1, 0 };
             hints[n++] = (struct xmb_hint_item){ "A", "Pair", 0, 1 };
