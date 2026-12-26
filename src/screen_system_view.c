@@ -153,24 +153,68 @@ screen_system_view_update(struct playos_shell *s)
         cursor = total - 1;
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
-        if (cursor % SYS_VIEW_COLS > 0)
+        int is_power = cursor >= sys_count;
+        int base = is_power ? sys_count : 0;
+        int local = cursor - base;
+        if (local % SYS_VIEW_COLS > 0) {
             cursor--;
-        shell_ui_tone_play(s, SHELL_TONE_MOVE);
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        }
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
-        if (cursor + 1 < total && cursor % SYS_VIEW_COLS == 0)
+        int is_power = cursor >= sys_count;
+        int count = is_power ? power_count : sys_count;
+        int base = is_power ? sys_count : 0;
+        int local = cursor - base;
+        if (local % SYS_VIEW_COLS == 0 && local + 1 < count) {
             cursor++;
-        shell_ui_tone_play(s, SHELL_TONE_MOVE);
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        }
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-        if (cursor < SYS_VIEW_COLS) {
+        int is_power = cursor >= sys_count;
+        int count = is_power ? power_count : sys_count;
+        int base = is_power ? sys_count : 0;
+        int local = cursor - base;
+        int row = local / SYS_VIEW_COLS;
+        int col = local % SYS_VIEW_COLS;
+        int rows = (count + SYS_VIEW_COLS - 1) / SYS_VIEW_COLS;
+
+        if (row > 0) {
+            local -= SYS_VIEW_COLS;
+            if (local >= count)
+                local = count - 1;
+            cursor = base + local;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        } else if (is_power && sys_count > 0) {
+            int t = ((sys_count - 1) / SYS_VIEW_COLS) * SYS_VIEW_COLS + col;
+            if (t >= sys_count)
+                t = sys_count - 1;
+            cursor = t;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        } else {
             shell_topbar_focus_enter(s);
             return;
         }
-        cursor -= SYS_VIEW_COLS;
-        shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        (void)rows;
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
-        if (cursor + SYS_VIEW_COLS < total)
-            cursor += SYS_VIEW_COLS;
-        shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        int is_power = cursor >= sys_count;
+        int count = is_power ? power_count : sys_count;
+        int base = is_power ? sys_count : 0;
+        int local = cursor - base;
+        int row = local / SYS_VIEW_COLS;
+        int col = local % SYS_VIEW_COLS;
+        int rows = (count + SYS_VIEW_COLS - 1) / SYS_VIEW_COLS;
+
+        if (row + 1 < rows) {
+            local += SYS_VIEW_COLS;
+            if (local >= count)
+                local = count - 1;
+            cursor = base + local;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        } else if (!is_power && power_count > 0) {
+            int t = col < power_count ? col : power_count - 1;
+            cursor = sys_count + t;
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        }
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
         if (cursor < sys_count)
