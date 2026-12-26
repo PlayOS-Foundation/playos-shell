@@ -1176,7 +1176,7 @@ settings_draw_hub_scroll_indicator(struct playos_shell *s,
     if (L->nrows <= SETTINGS_HUB_VISIBLE_ROWS)
         return;
     max = settings_hub_max_scroll(L->grid_h, L->card_h, L->gap,
-                                  6.0f * L->u, SETTINGS_HUB_CARDS);
+                                  SETTINGS_HUB_CARDS);
     frac = max > 0.0f ? scroll / max : 0.0f;
     if (frac < 0.0f)
         frac = 0.0f;
@@ -1217,12 +1217,25 @@ settings_draw_hub(struct playos_shell *s, float u)
 
     scroll = settings_hub_scroll_ensure(focused, s->settings_hub_scroll,
                                         L.grid_h, L.card_h, L.gap,
-                                        6.0f * L.u, SETTINGS_HUB_CARDS);
+                                        SETTINGS_HUB_CARDS);
     s->settings_hub_scroll = scroll;
 
     settings_draw_header(s, u, "Settings");
-    render_begin_scissor(0, (int)L.grid_top,
-                         (int)(float)s->output_width, (int)L.grid_h);
+    /* Pad the scissor vertically by a small amount so the top/bottom card
+     * borders and focus glow are not clipped; the 24u row gap and 21u
+     * preview gap keep neighbouring rows out of the padded strip. */
+    {
+        float pad = 10.0f * u;
+        float clip_y = L.grid_top - pad;
+        float clip_h = L.grid_h + 2.0f * pad;
+
+        if (clip_y < 0.0f) {
+            clip_h += clip_y;
+            clip_y = 0.0f;
+        }
+        render_begin_scissor(0, (int)clip_y,
+                             (int)(float)s->output_width, (int)clip_h);
+    }
     for (int i = 0; i < SETTINGS_HUB_CARDS; i++) {
         float col = (float)settings_hub_card_col(i);
         float row = (float)settings_hub_card_row(i);

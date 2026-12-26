@@ -23,9 +23,11 @@ int   settings_hub_move_h(int cursor, int dir, int count);
 int   settings_hub_move_v(int cursor, int dir, int count);
 
 float settings_hub_max_scroll(float viewport_h, float card_h, float gap,
-                              float margin, int count);
+                              int count);
+/* Scroll is snapped to whole rows so the visible rows are never cut: the
+ * cursor is kept inside the two-row viewport and the top row index is
+ * clamped to [0, rows - visible_rows]. */
 float settings_hub_scroll_ensure(int cursor, float scroll, float viewport_h,
-                                 float card_h, float gap, float margin,
-                                 int count);
+                                 float card_h, float gap, int count);
 
 #endif /* PLAYOS_SETTINGS_HUB_MODEL_H */

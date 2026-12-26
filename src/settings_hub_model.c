@@ -60,8 +60,7 @@ settings_hub_move_v(int cursor, int dir, int count)
 }
 
 float
-settings_hub_max_scroll(float viewport_h, float card_h, float gap,
-                        float margin, int count)
+settings_hub_max_scroll(float viewport_h, float card_h, float gap, int count)
 {
     int rows = settings_hub_rows(count);
     float content_h;
@@ -70,7 +69,7 @@ settings_hub_max_scroll(float viewport_h, float card_h, float gap,
     if (rows <= 0 || viewport_h <= 0.0f)
         return 0.0f;
     content_h = (float)rows * card_h + (float)(rows - 1) * gap;
-    max = content_h - viewport_h + margin;
+    max = content_h - viewport_h;
     if (max < 0.0f)
         max = 0.0f;
     return max;
@@ -78,28 +77,52 @@ settings_hub_max_scroll(float viewport_h, float card_h, float gap,
 
 float
 settings_hub_scroll_ensure(int cursor, float scroll, float viewport_h,
-                           float card_h, float gap, float margin, int count)
+                           float card_h, float gap, int count)
 {
-    int row;
-    float top, bottom, max;
+    int rows = settings_hub_rows(count);
+    int row, visible = 1, max_top, top_row;
+    float pitch = card_h + gap;
+    float max;
 
-    if (count <= 0 || viewport_h <= 0.0f)
+    if (rows <= 0 || viewport_h <= 0.0f)
         return 0.0f;
     if (cursor < 0)
         cursor = 0;
     if (cursor >= count)
         cursor = count - 1;
     row = settings_hub_card_row(cursor);
-    top = (float)row * (card_h + gap);
-    bottom = top + card_h;
-    if (top - margin < scroll)
-        scroll = top - margin;
-    if (bottom + margin > scroll + viewport_h)
-        scroll = bottom + margin - viewport_h;
-    if (scroll < 0.0f)
-        scroll = 0.0f;
-    max = settings_hub_max_scroll(viewport_h, card_h, gap, margin, count);
+    if (pitch > 0.0f) {
+        int v = (int)((viewport_h + gap) / pitch);
+
+        if (v > 1)
+            visible = v;
+    }
+    if (visible > rows)
+        visible = rows;
+    max_top = rows - visible;
+    if (max_top < 0)
+        max_top = 0;
+    top_row = 0;
+    if (pitch > 0.0f) {
+        float r = scroll / pitch;
+
+        top_row = (int)(r + 0.5f);
+        if (top_row < 0)
+            top_row = 0;
+        if (top_row > max_top)
+            top_row = max_top;
+    }
+    if (row < top_row)
+        top_row = row;
+    if (row >= top_row + visible)
+        top_row = row - visible + 1;
+    if (top_row < 0)
+        top_row = 0;
+    if (top_row > max_top)
+        top_row = max_top;
+    scroll = (float)top_row * pitch;
+    max = settings_hub_max_scroll(viewport_h, card_h, gap, count);
     if (scroll > max)
         scroll = max;
-    return scroll;
+    return scroll < 0.0f ? 0.0f : scroll;
 }
