@@ -1052,7 +1052,7 @@ settings_draw_hub_card(struct playos_shell *s, float u, float x, float y,
 {
     float pad = 18.0f * u;
     float radius = 16.0f * u;
-    float icon_sz = 26.0f * u;
+    float icon_sz = 48.0f * u;
     float title_scale = xmb_font_scale(16.0f, u);
     float sub_scale = xmb_font_scale(11.5f, u);
     float title_px = (float)render_font_size(title_scale);
@@ -1082,8 +1082,9 @@ settings_draw_hub_card(struct playos_shell *s, float u, float x, float y,
                                        XMB_OUTLINE_VAR_B, 0.80f);
     }
 
-    settings_draw_area_icon(s, idx, x + pad + icon_sz * 0.5f,
-                            y + pad + icon_sz * 0.5f, icon_sz,
+    /* S115 polish: the category glyph is larger and centred in the upper
+     * part of the card, clear of the title/summary block at the bottom. */
+    settings_draw_area_icon(s, idx, x + cw * 0.5f, y + ch * 0.38f, icon_sz,
                             focused ? XMB_FOCUS_R : XMB_PRIMARY_R,
                             focused ? XMB_FOCUS_G : XMB_PRIMARY_G,
                             focused ? XMB_FOCUS_B : XMB_PRIMARY_B, 0.98f);
