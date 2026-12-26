@@ -20,6 +20,8 @@ Stitch screen implementation; the memory-map recipe
 | Settings | `SCREEN_SETTINGS` / `settings`, tab aliases `display`/`audio`/`power`/`input`/`appearance` | `screen_settings.c` | `settings` | n/a | implemented (Stitch hub + 5 detail areas, S78) |
 | System & Power | `SCREEN_SYSTEM` / `system` | `screen_system_view.c` + `screen_system.c` | `system` | `shell_system_view_state_reset` | implemented, no dedicated Stitch design |
 | Account (PlayOSUniverse) | `SCREEN_ACCOUNT` / `account` (alias `identity`) | `screen_account.c` | `account` | `shell_account_state_reset` | implemented (Sprint 101 OpenXMB redesign; inline A/Y/X/B labels; no dedicated Stitch design) |
+| Trophies | `SCREEN_TROPHIES` / `trophies` (alias `achievements`) | `screen_trophies.c` | `trophies` | `shell_trophy_state_reset` | implemented (Sprint 113 OpenXMB; local-first, worker refresh, offline/unlinked CTA; no dedicated Stitch design) |
+| Leaderboards | `SCREEN_LEADERBOARD` / `leaderboard` (alias `leaderboards`) | `screen_leaderboard.c` | `leaderboard` | `shell_leaderboard_state_reset` | implemented (Sprint 113 OpenXMB; manifest boards, top-N/me, local best; no dedicated Stitch design) |
 | Account Registration | `SCREEN_ACCOUNT_REGISTER` / `account-register` | `screen_account_register.c` | `account_register` | `shell_account_register_state_reset` | implemented (Sprint 101 on-device wizard; no dedicated Stitch design) |
 | About | `SCREEN_ABOUT` / `about` | `screen_about.c` | `about` | `shell_about_state_reset` | implemented, no dedicated Stitch design |
 | Date & Time | `SCREEN_TIME` / `time` | `screen_time.c` | `time` | `shell_time_state_reset` | implemented, no dedicated Stitch design |

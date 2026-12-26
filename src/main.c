@@ -82,6 +82,8 @@ shell_perf_scene(enum playos_screen screen)
     case SCREEN_MEDIA:       return "media";
     case SCREEN_ACCOUNT:     return "account";
     case SCREEN_ACCOUNT_REGISTER: return "account_register";
+    case SCREEN_TROPHIES:    return "trophies";
+    case SCREEN_LEADERBOARD: return "leaderboard";
     default:                 return NULL;
     }
 }
@@ -1056,6 +1058,8 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_MEDIA:       screen_media_enter(s); break;
     case SCREEN_ACCOUNT:     screen_account_enter(s); break;
     case SCREEN_ACCOUNT_REGISTER: screen_account_register_enter(s); break;
+    case SCREEN_TROPHIES:    screen_trophies_enter(s); break;
+    case SCREEN_LEADERBOARD: screen_leaderboard_enter(s); break;
     }
 }
 
@@ -1207,6 +1211,16 @@ shell_debug_screen_override(struct playos_shell *s)
     if (strcmp(wanted, "account-register") == 0 ||
         strcmp(wanted, "account_register") == 0) {
         shell_switch_screen(s, SCREEN_ACCOUNT_REGISTER);
+        return;
+    }
+    if (strcmp(wanted, "trophies") == 0 ||
+        strcmp(wanted, "achievements") == 0) {
+        shell_switch_screen(s, SCREEN_TROPHIES);
+        return;
+    }
+    if (strcmp(wanted, "leaderboard") == 0 ||
+        strcmp(wanted, "leaderboards") == 0) {
+        shell_switch_screen(s, SCREEN_LEADERBOARD);
         return;
     }
     if (strcmp(wanted, "settings") == 0) {
@@ -1850,6 +1864,8 @@ main(int argc, char *argv[])
             case SCREEN_MEDIA:       screen_media_update(s); break;
             case SCREEN_ACCOUNT:     screen_account_update(s); break;
             case SCREEN_ACCOUNT_REGISTER: screen_account_register_update(s); break;
+            case SCREEN_TROPHIES:    screen_trophies_update(s); break;
+            case SCREEN_LEADERBOARD: screen_leaderboard_update(s); break;
             }
         }
 
@@ -1874,6 +1890,10 @@ main(int argc, char *argv[])
                 s->installer_confirm ||
                 s->installer_hold_start > 0.0 ||
                 screen_splash_busy(s) ||
+                (s->current_screen == SCREEN_TROPHIES &&
+                 screen_trophies_busy(s)) ||
+                (s->current_screen == SCREEN_LEADERBOARD &&
+                 screen_leaderboard_busy(s)) ||
                 (s->current_screen == SCREEN_HOME &&
                  screen_home_busy(s)) ||
                 (s->current_screen == SCREEN_MEDIA &&
@@ -1928,6 +1948,8 @@ main(int argc, char *argv[])
                 case SCREEN_MEDIA:       screen_media_draw(s); break;
                 case SCREEN_ACCOUNT:     screen_account_draw(s); break;
                 case SCREEN_ACCOUNT_REGISTER: screen_account_register_draw(s); break;
+                case SCREEN_TROPHIES:    screen_trophies_draw(s); break;
+                case SCREEN_LEADERBOARD: screen_leaderboard_draw(s); break;
                 }
                 if (s->splash.active)
                     screen_splash_draw(s);
@@ -1952,7 +1974,11 @@ main(int argc, char *argv[])
                     (s->current_screen == SCREEN_ACCOUNT &&
                      screen_account_hud_owns(s)) ||
                     (s->current_screen == SCREEN_ACCOUNT_REGISTER &&
-                     screen_account_register_hud_owns(s));
+                     screen_account_register_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_TROPHIES &&
+                     screen_trophies_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_LEADERBOARD &&
+                     screen_leaderboard_hud_owns(s));
                 if (s->status_bar_mode != SHELL_STATUS_BAR_OFF &&
                     s->current_screen != SCREEN_USERS && !hud_owned)
                     shell_status_bar_draw(s);
@@ -2048,6 +2074,7 @@ main(int argc, char *argv[])
     /* ── Cleanup ── */
     PLAYOS_LOG_I("shell", "shutting down");
 
+    shell_cloud_worker_shutdown(s);
     settings_flush_now(s);
     if (shell_downloads_dirty(&s->downloads))
         (void)shell_downloads_save(&s->downloads, SHELL_DOWNLOADS_STORE_PATH);

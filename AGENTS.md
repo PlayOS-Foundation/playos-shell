@@ -1,6 +1,6 @@
 # AGENTS.md — playos-shell
 
-> **Implementation status:** Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). The OpenXMB UI family is live: `screen_home.c` owns Home (PS5 carousel/hero/quick cards), `SCREEN_LIBRARY` (`screen_library_view.c`) owns the Game Library using `library_model.c`, `library_placeholder.c` and `cover_registry.c`, `SCREEN_NETWORK` (`screen_network_view.c`) owns Wi-Fi over the `screen_network.c` model, and `SCREEN_SYSTEM` (`screen_system_view.c`) owns the System (10) + Power (3) grid over `screen_system.c`, and `SCREEN_STORE` (`screen_store.c`) is the OpenXMB Store placeholder opened from Home (no backend), and `SCREEN_PROFILE` (`screen_profile.c`) is the OpenXMB User Profile screen opened by selecting/tapping the top-right user pill in the XMB top bar, and `SCREEN_ACCOUNT` (`screen_account.c`) is the Sprint 25 PlayOSUniverse account panel (System → Account), and `SCREEN_MEDIA` (`screen_media.c`) is the OpenXMB Media launcher (Stitch Media: app tile strip, hero, quick subcards; Captures opens `SCREEN_GALLERY`). Sprint 71 retired the classic Media Bar presentation; `shell_theme.c/.h` owns the blue/dark/high-contrast/oled/midnight palettes and accent slots, and `shell_background.c/.h` owns the shared classic backdrop. `SCREEN_SETTINGS` is the Stitch 8-card Settings hub opening five detail areas (Display, Appearance, Audio, Input, Power), rendered in the OpenXMB Kit (S78/S79) and including the per-user Text size row; `screen_system.c` owns update/install/screenshot/about/time actions, row labels/values and `screen_power_activate()`; the internet update flow (check → download → stage → apply) is a pure reducer in `update_flow.c` with host tests (S23.4); `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input covers all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure). Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
+> **Implementation status:** Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). The OpenXMB UI family is live: `screen_home.c` owns Home (PS5 carousel/hero/quick cards), `SCREEN_LIBRARY` (`screen_library_view.c`) owns the Game Library using `library_model.c`, `library_placeholder.c` and `cover_registry.c`, `SCREEN_NETWORK` (`screen_network_view.c`) owns Wi-Fi over the `screen_network.c` model, and `SCREEN_SYSTEM` (`screen_system_view.c`) owns the System (10) + Power (3) grid over `screen_system.c`, and `SCREEN_STORE` (`screen_store.c`) is the OpenXMB Store placeholder opened from Home (no backend), and `SCREEN_PROFILE` (`screen_profile.c`) is the OpenXMB User Profile screen opened by selecting/tapping the top-right user pill in the XMB top bar, and `SCREEN_ACCOUNT` (`screen_account.c`) is the Sprint 25 PlayOSUniverse account panel (System → Account), `SCREEN_TROPHIES` (`screen_trophies.c`) is the S113 OpenXMB Trophies screen (System → Trophies, Game Detail → Trophies; per-game definitions, hidden/locked masking, progress/points, offline/unlinked states and link CTA to Account), `SCREEN_LEADERBOARD` (`screen_leaderboard.c`) is the S113 per-game Leaderboards screen (Game Detail → Leaderboards; manifest board selector, top-N/personal rank, local best, refresh), and `SCREEN_MEDIA` (`screen_media.c`) is the OpenXMB Media launcher (Stitch Media: app tile strip, hero, quick subcards; Captures opens `SCREEN_GALLERY`). Sprint 71 retired the classic Media Bar presentation; `shell_theme.c/.h` owns the blue/dark/high-contrast/oled/midnight palettes and accent slots, and `shell_background.c/.h` owns the shared classic backdrop. `SCREEN_SETTINGS` is the Stitch 8-card Settings hub opening five detail areas (Display, Appearance, Audio, Input, Power), rendered in the OpenXMB Kit (S78/S79) and including the per-user Text size row; `screen_system.c` owns update/install/screenshot/about/time actions, row labels/values and `screen_power_activate()`; the internet update flow (check → download → stage → apply) is a pure reducer in `update_flow.c` with host tests (S23.4); `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input covers all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure). Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
 
 This repository implements the **PlayOS shell** — a controller-first, fullscreen Raylib 6.0 application that runs permanently as a Wayland client (EGL/GLES2 driven by the vendored Raylib PlayOS backend). It is the UI the user sees at boot and between games: the home screen, game library, settings, and system overlay trigger.
 
@@ -17,13 +17,15 @@ Before touching any file here, read:
 ```
 HOME (OpenXMB top-nav: Games / Media / Network / Settings)
   ├── Store tile ──────────────── STORE (OpenXMB placeholder; no backend)
-  ├── Games tile / recent game ── GAME_DETAIL (launch panel)
+  ├── Games tile / recent game ── GAME_DETAIL (launch + Trophies/Leaderboards rows when defined)
+  │     ├── Trophies row ───────── TROPHIES (game preselected; B back to Game Detail)
+  │     └── Leaderboards row ───── LEADERBOARD (game preselected; B back to Game Detail)
   ├── Library tile ────────────── LIBRARY (OpenXMB Game Library: All/Installed/Demos)
   ├── Media pill ──────────────── GALLERY (screenshots & albums)
   ├── Network pill ────────────── NETWORK (OpenXMB: connection card, AP/action list, OSK)
   ├── Settings pill ───────────── SETTINGS (8-card Stitch hub → 5 detail areas)
   └── Y Options (any focus) ───── SYSTEM (OpenXMB: 10 System + 3 Power rows, modals)
-        ├── About / Screenshots / Date & Time / Switch User / Log Out
+        ├── About / Screenshots / Date & Time / Trophies / Account / Switch User / Log Out
         └── Power: Sleep / Restart / Power Off (confirms; destructive actions human-only)
 SPLASH     ── boot overlay before the picker (1.8 s hold + 0.55 s cross-fade; A skips;
               debug-screen/recovery runs bypass it)
@@ -58,6 +60,13 @@ src/
 ├── screen_system.c     ← System/Power actions, row labels/values and modals (S29/S71)
 ├── screen_system_view.c/.h ← OpenXMB System & Power screen (SCREEN_SYSTEM)
 ├── screen_account.c    ← PlayOSUniverse account panel (SCREEN_ACCOUNT, S25)
+├── screen_trophies.c   ← OpenXMB Trophies (SCREEN_TROPHIES, S113)
+├── screen_leaderboard.c← per-game Leaderboards (SCREEN_LEADERBOARD, S113)
+├── cloud_models.c/.h   ← pure cloud UI models (trophies/leaderboards, S113)
+├── cloud_data.c/.h     ← read-only manifest + saves/.playos/cloud loader (S113)
+├── cloud_worker.c/.h   ← single background cloud refresh worker + generation guard (S113)
+├── cloud_seen.c/.h     ← durable last-seen trophy unlocks (S113)
+├── cloud_ui.c          ← shared cloud worker ownership (S113)
 ├── screen_time.c       ← Date & Time scene (S47): clock status, sync, offset, manual set
 ├── screen_network.c    ← Wi-Fi model/actions/OSK (s->network; net_* API)
 ├── screen_network_view.c/.h ← OpenXMB Network screen (SCREEN_NETWORK)

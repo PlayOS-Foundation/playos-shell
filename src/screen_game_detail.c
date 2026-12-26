@@ -14,6 +14,7 @@
 #include "ui_chrome.h"
 #include "layout_math.h"
 #include "playos/playos_logging.h"
+#include "cloud_data.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -59,6 +60,20 @@ screen_game_detail_enter(struct playos_shell *s)
     }
 
     shell_playtime_get(id, &s->game_played_seconds, &s->game_last_epoch);
+
+    s->gd_cloud_cursor = 0;
+    s->gd_cloud_has_trophies = 0;
+    s->gd_cloud_has_boards = 0;
+    memset(&s->gd_cloud_summary, 0, sizeof(s->gd_cloud_summary));
+    {
+        struct cloud_game_data data;
+        const char *pid = s->profile_id[0] ? s->profile_id : "default";
+        if (cloud_data_load_game(pid, id, &data) == 0) {
+            s->gd_cloud_summary = data.summary;
+            s->gd_cloud_has_trophies = data.summary.total > 0;
+            s->gd_cloud_has_boards = data.summary.boards > 0;
+        }
+    }
 }
 
 /* ── Update ────────────────────────────────────────────────────────────── */
@@ -72,8 +87,19 @@ screen_game_detail_update(struct playos_shell *s)
     if (s->is_suspended)
         return;
 
-    /* A: Launch */
-    if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+    int cloud_rows = (s->gd_cloud_has_trophies ? 1 : 0) +
+                     (s->gd_cloud_has_boards ? 1 : 0);
+    int total_rows = 1 + cloud_rows;
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+        s->gd_cloud_cursor = (s->gd_cloud_cursor + total_rows - 1) % total_rows;
+        shell_ui_tone_play(s, SHELL_TONE_MOVE);
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
+        s->gd_cloud_cursor = (s->gd_cloud_cursor + 1) % total_rows;
+        shell_ui_tone_play(s, SHELL_TONE_MOVE);
+    }
+
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH) &&
+        s->gd_cloud_cursor == 0) {
         const char *game_id = s->game_ids[s->selected_game_index];
 #ifdef PLAYOS_TRUSTED_IPC
         PLAYOS_LOG_I("shell", "game_detail: launching '%s' via IPC", game_id);
@@ -102,6 +128,20 @@ screen_game_detail_update(struct playos_shell *s)
                      "(IPC not available)", game_id);
 #endif
         /* Stay on this screen */
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        int row = s->gd_cloud_cursor;
+        if (row == 1 && s->gd_cloud_has_trophies) {
+            shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+            shell_switch_screen(s, SCREEN_TROPHIES);
+            return;
+        }
+        if (s->gd_cloud_has_trophies)
+            row--;
+        if (row == 1 && s->gd_cloud_has_boards) {
+            shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+            shell_switch_screen(s, SCREEN_LEADERBOARD);
+            return;
+        }
     }
 
     /* Y: toggle favourite (S35). */
@@ -281,8 +321,10 @@ screen_game_detail_draw(struct playos_shell *s)
     }
 
     /* ── Description panel ────────────────────────────────────────────── */
+    int cloud_rows = (s->gd_cloud_has_trophies ? 1 : 0) +
+                     (s->gd_cloud_has_boards ? 1 : 0);
     float desc_y = hero_y + hero_h + fh * 0.022f;
-    float desc_h = fh * 0.285f;
+    float desc_h = fh * (cloud_rows ? 0.21f : 0.285f);
     ui_glass_panel(safe.x, desc_y, safe.w, desc_h, radius, false, 0.85f);
 
     if (!desc[0])
@@ -301,8 +343,63 @@ screen_game_detail_draw(struct playos_shell *s)
                       t->dim_r, t->dim_g, t->dim_b, 0.95f);
     render_end_scissor();
 
+    /* ── Cloud actions panel (S113): only when the manifest defines them ── */
+    float cloud_y = desc_y + desc_h + fh * 0.018f;
+    float cloud_h = 0.0f;
+    if (cloud_rows > 0) {
+        cloud_h = fh * 0.135f;
+        ui_glass_panel(safe.x, cloud_y, safe.w, cloud_h, radius, false, 0.82f);
+        float pad = cloud_h * 0.14f;
+        float row_h = (cloud_h - pad * 1.2f) / (float)cloud_rows;
+        for (int r = 0; r < cloud_rows; r++) {
+            int is_trophy = s->gd_cloud_has_trophies && r == 0;
+            int focused = (s->gd_cloud_cursor == r + 1);
+            float ry = cloud_y + pad * 0.6f + (float)r * row_h;
+            float scale = ui_font_scale(fh, UI_FONT_BODY_FRAC);
+            float px = (float)render_font_size(scale);
+            char value[128];
+            if (is_trophy) {
+                snprintf(value, sizeof(value), "%d/%d unlocked - %d pts",
+                         s->gd_cloud_summary.unlocked,
+                         s->gd_cloud_summary.total,
+                         s->gd_cloud_summary.points);
+            } else if (s->gd_cloud_summary.has_best) {
+                char best[64];
+                cloud_format_score(s->gd_cloud_summary.best, NULL,
+                                   best, sizeof(best));
+                snprintf(value, sizeof(value), "%d boards - best %s",
+                         s->gd_cloud_summary.boards, best);
+            } else {
+                snprintf(value, sizeof(value), "%d boards",
+                         s->gd_cloud_summary.boards);
+            }
+            if (focused) {
+                render_draw_rect_rounded(safe.x + pad * 0.5f,
+                                         ry - pad * 0.35f,
+                                         safe.w - pad, row_h + pad * 0.2f,
+                                         radius * 0.6f,
+                                         ar, ag, ab, 0.18f);
+                render_draw_rect_rounded_lines(safe.x + pad * 0.5f,
+                                               ry - pad * 0.35f,
+                                               safe.w - pad, row_h + pad * 0.2f,
+                                               radius * 0.6f, 1.5f,
+                                               ar, ag, ab, 0.95f);
+            }
+            render_draw_text(is_trophy ? "Trophies" : "Leaderboards",
+                             safe.x + pad, ry, scale,
+                             t->text_r, t->text_g, t->text_b, 1.0f);
+            float vw = render_text_width(value, scale);
+            render_draw_text(value, safe.x + safe.w - pad - vw, ry,
+                             scale * 0.86f,
+                             focused ? ar : t->dim_r,
+                             focused ? ag : t->dim_g,
+                             focused ? ab : t->dim_b, 0.98f);
+            (void)px;
+        }
+    }
+
     /* ── Stats panel ──────────────────────────────────────────────────── */
-    float stats_y = desc_y + desc_h + fh * 0.018f;
+    float stats_y = cloud_y + (cloud_rows > 0 ? cloud_h + fh * 0.018f : 0.0f);
     float stats_h = safe.y + safe.h - stats_y;
     if (stats_h < fh * 0.08f)
         stats_h = fh * 0.08f;
@@ -340,7 +437,8 @@ screen_game_detail_draw(struct playos_shell *s)
     /* ── Bottom hint bar ──────────────────────────────────────────────── */
     struct ui_hint hints[3];
     int hn = 0;
-    hints[hn++] = (struct ui_hint){ "A", "Launch" };
+    hints[hn++] = (struct ui_hint){ "A",
+        cloud_rows > 0 ? "Select" : "Launch" };
     hints[hn++] = (struct ui_hint){ "Y",
         library_is_favorite(s, idx) ? "Unfavorite" : "Favorite" };
     hints[hn++] = (struct ui_hint){ "B", "Back to Games" };

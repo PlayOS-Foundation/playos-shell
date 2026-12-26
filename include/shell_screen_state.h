@@ -19,6 +19,7 @@
 #include "gallery_scan.h"
 #include "gamepad_db.h"
 #include "playos/playos_input.h"
+#include "cloud_models.h"
 
 #define SHELL_GALLERY_MAX         512
 #define SHELL_GALLERY_PER_PAGE    6
@@ -272,6 +273,51 @@ struct shell_profile_state {
     bool   initialized;
 };
 
+struct shell_trophy_state {
+    int    scope_game;          /* -1 = all installed games, else game index */
+    int    cursor;
+    int    scroll;
+    int    count;
+    struct cloud_ach_item items[CLOUD_MAX_ACHIEVEMENTS];
+    int    unlocked_count;
+    int    points_total;
+    int    points_earned;
+    int    linked;
+    int    offline;
+    int    refreshing;
+    int    error;
+    int    generation;
+    char   status[96];
+    char   message[128];
+    /* global overview (scope_game == -1) */
+    int    summary_count;
+    char   summary_names[64][128];
+    struct cloud_game_summary summaries[64];
+    /* unlock markers (S113) */
+    int    new_count;
+    char   new_ids[64][65];
+};
+
+struct shell_leaderboard_state {
+    int    game_index;
+    int    board_index;
+    int    cursor;
+    int    scroll;
+    int    nboards;
+    struct cloud_board_def boards[CLOUD_MAX_BOARDS];
+    int    nlocal;
+    struct cloud_local_board local[CLOUD_MAX_BOARDS];
+    int    linked;
+    int    offline;
+    int    refreshing;
+    int    error;
+    int    generation;
+    int    have_view;
+    struct cloud_leader_view view;
+    char   status[96];
+    char   message[128];
+};
+
 struct shell_input_state {
     struct playos_db_remap db_remap;
     int db_from;
@@ -291,5 +337,7 @@ void shell_time_state_reset(struct shell_time_state *st);
 void shell_media_state_reset(struct shell_media_state *st);
 void shell_profile_state_reset(struct shell_profile_state *st);
 void shell_input_state_reset(struct shell_input_state *st);
+void shell_trophy_state_reset(struct shell_trophy_state *st);
+void shell_leaderboard_state_reset(struct shell_leaderboard_state *st);
 
 #endif /* PLAYOS_SHELL_SCREEN_STATE_H */

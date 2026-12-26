@@ -11,6 +11,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 # ── Find dependencies ──────────────────────────────────────────────────
 find_package(PkgConfig REQUIRED)
+find_package(Threads REQUIRED)
 
 pkg_check_modules(WAYLAND_CLIENT wayland-client REQUIRED)
 pkg_check_modules(WAYLAND_EGL    wayland-egl REQUIRED)
@@ -214,6 +215,13 @@ set(SHELL_SOURCES
     src/screen_about.c
     src/screen_account.c
     src/screen_account_register.c
+    src/cloud_models.c
+    src/cloud_data.c
+    src/cloud_worker.c
+    src/cloud_seen.c
+    src/cloud_ui.c
+    src/screen_trophies.c
+    src/screen_leaderboard.c
     src/screen_time.c
     src/timezone.c
     src/screen_network.c
@@ -280,6 +288,7 @@ target_link_libraries(playos-shell PRIVATE
     ${EGL_LIBRARIES}
     ${GLES2_LIBRARIES}
     ${PLAYOS_LIB}
+    Threads::Threads
     m
 )
 target_link_libraries(playos-shell PRIVATE ${RAYLIB_LIB} plutosvg)
@@ -521,6 +530,45 @@ if(BUILD_TESTS)
              COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-screen-wiring.sh
                           ${CMAKE_CURRENT_SOURCE_DIR})
 
+    add_executable(test_cloud_models
+        tests/test_cloud_models.c
+        src/cloud_models.c
+        src/cloud_worker.c
+        src/json_util.c)
+    target_include_directories(test_cloud_models PRIVATE src ${PLAYOS_INCLUDE_DIR})
+    target_compile_options(test_cloud_models PRIVATE -Wall -Wextra)
+    target_link_libraries(test_cloud_models PRIVATE Threads::Threads m)
+    add_test(NAME cloud_models COMMAND test_cloud_models)
+
+    add_executable(test_cloud_data
+        tests/test_cloud_data.c
+        src/cloud_data.c
+        src/cloud_models.c
+        src/cloud_seen.c
+        src/json_util.c)
+    target_include_directories(test_cloud_data PRIVATE
+        src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
+        ${PLAYOS_RUNTIME_DIR}/include)
+    target_compile_definitions(test_cloud_data PRIVATE
+        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
+    target_compile_options(test_cloud_data PRIVATE -Wall -Wextra)
+    target_link_libraries(test_cloud_data PRIVATE
+        ${PLAYOS_LIB} ${PLAYOS_STORE_LIB})
+    if(NOT PLAYOS_STORE_LIB)
+        target_sources(test_cloud_data PRIVATE ${PLAYOS_RUNTIME_DIR}/src/store.c)
+    endif()
+    add_test(NAME cloud_data COMMAND test_cloud_data)
+
+    add_executable(test_cloud_worker
+        tests/test_cloud_worker.c
+        src/cloud_worker.c)
+    target_include_directories(test_cloud_worker PRIVATE src)
+    target_compile_definitions(test_cloud_worker PRIVATE
+        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
+    target_compile_options(test_cloud_worker PRIVATE -Wall -Wextra)
+    target_link_libraries(test_cloud_worker PRIVATE Threads::Threads)
+    add_test(NAME cloud_worker COMMAND test_cloud_worker)
+
     add_executable(test_perf_stats
         tests/test_perf_stats.c
         src/perf_stats.c)
@@ -534,7 +582,7 @@ if(BUILD_TESTS)
     # every assert() into a no-op and made the whole suite vacuous (S49).
     foreach(t test_library_view test_theme test_timezone test_settings test_gallery
               test_update_flow test_shader_compat test_layout_math test_xmb_layout
-              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_svg test_perf_stats)
+              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_svg test_perf_stats test_cloud_models test_cloud_data test_cloud_worker)
         target_compile_options(${t} PRIVATE -UNDEBUG)
     endforeach()
 endif()

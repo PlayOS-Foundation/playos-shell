@@ -113,3 +113,20 @@ shell_input_state_reset(struct shell_input_state *st)
     if (st)
         memset(st, 0, sizeof(*st));
 }
+
+void
+shell_trophy_state_reset(struct shell_trophy_state *st)
+{
+    if (!st)
+        return;
+    memset(st, 0, sizeof(*st));
+    st->scope_game = -1;
+}
+
+void
+shell_leaderboard_state_reset(struct shell_leaderboard_state *st)
+{
+    if (!st)
+        return;
+    memset(st, 0, sizeof(*st));
+}

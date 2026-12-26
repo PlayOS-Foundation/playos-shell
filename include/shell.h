@@ -28,6 +28,7 @@
 #include "playos/playos_power.h"
 #include "playos/playos_display.h"
 
+struct cloud_worker;
 /* Forward declaration: bound by the Raylib PlayOS backend (rcore_playos.c)
  * and consumed by main.c for the trusted-shell registration handshake. */
 struct playos_manager_v1;
@@ -52,6 +53,8 @@ enum playos_screen {
     SCREEN_MEDIA,         /* OpenXMB Media launcher (Stitch Media) */
     SCREEN_ACCOUNT,       /* S25/S101: PlayOSUniverse account (OpenXMB screen) */
     SCREEN_ACCOUNT_REGISTER, /* S101: on-device PlayOSUniverse registration wizard */
+    SCREEN_TROPHIES,      /* S113: PlayOSUniverse trophies/achievements */
+    SCREEN_LEADERBOARD,   /* S113: per-game leaderboards */
 };
 
 /* S33: persisted status-bar styles. */
@@ -105,6 +108,16 @@ struct playos_shell {
     struct shell_media_state        media;
     struct shell_account_state      account_ui;
     struct shell_account_register_state account_reg_ui;
+    struct shell_trophy_state       trophies;
+    struct shell_leaderboard_state  leaderboard;
+    struct cloud_worker            *cloud_worker;
+    int    cloud_generation;      /* monotonic request generation (S113) */
+    int    gd_cloud_cursor;       /* Game Detail focus: 0 launch, 1 trophies, 2 boards */
+    int    gd_cloud_has_trophies;
+    int    gd_cloud_has_boards;
+    struct cloud_game_summary gd_cloud_summary;
+    int    trophies_scope_request;
+    int    trophies_scope_valid;
     bool               running;
     bool               configured;
 
@@ -456,6 +469,20 @@ bool screen_account_hud_owns(const struct playos_shell *s);
 void screen_account_register_enter(struct playos_shell *s);
 void screen_account_register_update(struct playos_shell *s);
 void screen_account_register_draw(struct playos_shell *s);
+
+/* S113: PlayOSUniverse trophies and leaderboards screens. */
+void screen_trophies_enter(struct playos_shell *s);
+void screen_trophies_update(struct playos_shell *s);
+void screen_trophies_draw(struct playos_shell *s);
+bool screen_trophies_hud_owns(const struct playos_shell *s);
+bool screen_trophies_busy(const struct playos_shell *s);
+void screen_leaderboard_enter(struct playos_shell *s);
+void screen_leaderboard_update(struct playos_shell *s);
+void screen_leaderboard_draw(struct playos_shell *s);
+bool screen_leaderboard_hud_owns(const struct playos_shell *s);
+bool screen_leaderboard_busy(const struct playos_shell *s);
+struct cloud_worker *shell_cloud_worker(struct playos_shell *s);
+void shell_cloud_worker_shutdown(struct playos_shell *s);
 bool screen_account_register_hud_owns(const struct playos_shell *s);
 
 /* S38: screenshot gallery (rail-less panel). */
