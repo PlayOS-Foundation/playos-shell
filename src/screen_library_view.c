@@ -414,7 +414,7 @@ library_draw_content(struct playos_shell *s, float u)
     float pad_y = 8.0f * u;
     float info_h = pad_y * 2.0f + card_title_px + 2.0f * u + card_sub_px;
     float cover_h = card_h - info_h;
-    int vis[16];
+    int vis[LIBRARY_MAX_ENTRIES];
     int n;
     int counts[3];
     int page, pages, first, show;
@@ -423,7 +423,7 @@ library_draw_content(struct playos_shell *s, float u)
     counts[0] = library_model_count(provider, LIBRARY_FILTER_ALL);
     counts[1] = library_model_count(provider, LIBRARY_FILTER_INSTALLED);
     counts[2] = library_model_count(provider, LIBRARY_FILTER_DEMOS);
-    n = library_model_visible(provider, s->library_view.filter, vis, 16);
+    n = library_model_visible(provider, s->library_view.filter, vis, LIBRARY_MAX_ENTRIES);
     if (s->library_view.cursor >= n)
         s->library_view.cursor = n > 0 ? n - 1 : 0;
     if (s->library_view.cursor < 0)
@@ -552,7 +552,7 @@ void
 screen_library_view_update(struct playos_shell *s)
 {
     struct library_provider provider;
-    int vis[16];
+    int vis[LIBRARY_MAX_ENTRIES];
     int n;
     library_live_provider_init(&provider, s);
     n = library_model_visible(&provider, s->library_view.filter, vis, 16);
@@ -651,10 +651,10 @@ screen_library_view_draw_preview(struct playos_shell *s, float u,
 {
     struct library_provider live;
     const struct library_provider *provider = &live;
-    int vis[16];
+    int vis[LIBRARY_MAX_ENTRIES];
     int n;
     library_live_provider_init(&live, s);
-    n = library_model_visible(provider, LIBRARY_FILTER_ALL, vis, 16);
+    n = library_model_visible(provider, LIBRARY_FILTER_ALL, vis, LIBRARY_MAX_ENTRIES);
     const int cols = 4;
     const int rows = 2;
     float gap = 20.0f * u;
