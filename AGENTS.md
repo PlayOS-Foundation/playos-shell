@@ -1,6 +1,6 @@
 # AGENTS.md — playos-shell
 
-> **Implementation status:** Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). The OpenXMB UI family is live: `screen_home.c` owns Home (PS5 carousel/hero/quick cards), `SCREEN_LIBRARY` (`screen_library_view.c`) owns the Game Library using `library_model.c`, `library_placeholder.c` and `cover_registry.c`, `SCREEN_NETWORK` (`screen_network_view.c`) owns Wi-Fi over the `screen_network.c` model, and `SCREEN_SYSTEM` (`screen_system_view.c`) owns the System (10) + Power (3) grid over `screen_system.c`, and `SCREEN_STORE` (`screen_store.c`) is the OpenXMB Store placeholder opened from Home (no backend), and `SCREEN_PROFILE` (`screen_profile.c`) is the OpenXMB User Profile screen opened by selecting/tapping the top-right user pill in the XMB top bar, and `SCREEN_ACCOUNT` (`screen_account.c`) is the Sprint 25 PlayOSUniverse account panel (System → Account), `SCREEN_TROPHIES` (`screen_trophies.c`) is the S113 OpenXMB Trophies screen (System → Trophies, Game Detail → Trophies; per-game definitions, hidden/locked masking, progress/points, offline/unlinked states and link CTA to Account), `SCREEN_LEADERBOARD` (`screen_leaderboard.c`) is the S113 per-game Leaderboards screen (Game Detail → Leaderboards; manifest board selector, top-N/personal rank, local best, refresh), and `SCREEN_MEDIA` (`screen_media.c`) is the OpenXMB Media launcher (Stitch Media: app tile strip, hero, quick subcards; Captures opens `SCREEN_GALLERY`). Sprint 71 retired the classic Media Bar presentation; `shell_theme.c/.h` owns the blue/dark/high-contrast/oled/midnight palettes and accent slots, and `shell_background.c/.h` owns the shared classic backdrop. `SCREEN_SETTINGS` is the Stitch 8-card Settings hub opening five detail areas (Display, Appearance, Audio, Input, Power), rendered in the OpenXMB Kit (S78/S79) and including the per-user Text size row; `screen_system.c` owns update/install/screenshot/about/time actions, row labels/values and `screen_power_activate()`; the internet update flow (check → download → stage → apply) is a pure reducer in `update_flow.c` with host tests (S23.4); `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input covers all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure). Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
+> **Implementation status:** Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). The OpenXMB UI family is live: `screen_home.c` owns Home (PS5 carousel/hero/quick cards), `SCREEN_LIBRARY` (`screen_library_view.c`) owns the Game Library using `library_model.c`, the real `library_live.c` provider over the `/data/games` scan and `cover_registry.c`, `SCREEN_NETWORK` (`screen_network_view.c`) owns Wi-Fi over the `screen_network.c` model, and `SCREEN_SYSTEM` (`screen_system_view.c`) owns the System (10) + Power (3) grid over `screen_system.c`, `SCREEN_STORE` (`screen_store.c`, S119) is the OpenXMB Store catalog opened from Home over the S24 `playos_store_*` API, with `SCREEN_STORE_DETAIL` (`screen_store_detail.c`), `SCREEN_STORE_SOURCES` (`screen_store_sources.c`) and `SCREEN_STORE_DOWNLOADS` (`screen_store_downloads.c`) sharing one queue/runtime (`store_model`, `store_backend`, `store_runtime`, `store_ui`), and the shared Downloads queue (`downloads.c`, `downloads_ui.c`) persisting `/data/config/downloads.json`, and `SCREEN_PROFILE` (`screen_profile.c`) is the OpenXMB User Profile screen opened by selecting/tapping the top-right user pill in the XMB top bar, and `SCREEN_ACCOUNT` (`screen_account.c`) is the Sprint 25 PlayOSUniverse account panel (System → Account), `SCREEN_TROPHIES` (`screen_trophies.c`) is the S113 OpenXMB Trophies screen (System → Trophies, Game Detail → Trophies; per-game definitions, hidden/locked masking, progress/points, offline/unlinked states and link CTA to Account), `SCREEN_LEADERBOARD` (`screen_leaderboard.c`) is the S113 per-game Leaderboards screen (Game Detail → Leaderboards; manifest board selector, top-N/personal rank, local best, refresh), and `SCREEN_MEDIA` (`screen_media.c`) is the OpenXMB Media launcher (Stitch Media: app tile strip, hero, quick subcards; Captures opens `SCREEN_GALLERY`). Sprint 71 retired the classic Media Bar presentation; `shell_theme.c/.h` owns the blue/dark/high-contrast/oled/midnight palettes and accent slots, and `shell_background.c/.h` owns the shared classic backdrop. `SCREEN_SETTINGS` is the Stitch 8-card Settings hub opening five detail areas (Display, Appearance, Audio, Input, Power), rendered in the OpenXMB Kit (S78/S79) and including the per-user Text size row; `screen_system.c` owns update/install/screenshot/about/time actions, row labels/values and `screen_power_activate()`; the internet update flow (check → download → stage → apply) is a pure reducer in `update_flow.c` with host tests (S23.4); `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input covers all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure). Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
 
 This repository implements the **PlayOS shell** — a controller-first, fullscreen Raylib 6.0 application that runs permanently as a Wayland client (EGL/GLES2 driven by the vendored Raylib PlayOS backend). It is the UI the user sees at boot and between games: the home screen, game library, settings, and system overlay trigger.
 
@@ -16,7 +16,10 @@ Before touching any file here, read:
 
 ```
 HOME (OpenXMB top-nav: Games / Media / Network / Settings)
-  ├── Store tile ──────────────── STORE (OpenXMB placeholder; no backend)
+  ├── Store tile ──────────────── STORE (catalog; A detail, X downloads, Y sources, B Home)
+  │     ├── A on item ──────────── STORE_DETAIL (install/update/play/uninstall)
+  │     ├── X ──────────────────── STORE_DOWNLOADS (shared queue; actions, clear completed)
+  │     └── Y ──────────────────── STORE_SOURCES (select/add/remove stores; OSK)
   ├── Games tile / recent game ── GAME_DETAIL (launch + Trophies/Leaderboards rows when defined)
   │     ├── Trophies row ───────── TROPHIES (game preselected; B back to Game Detail)
   │     └── Leaderboards row ───── LEADERBOARD (game preselected; B back to Game Detail)
@@ -51,7 +54,13 @@ src/
 ├── screen_home.c       ← OpenXMB Home (SCREEN_HOME)
 ├── screen_library_view.c/.h ← OpenXMB Game Library (SCREEN_LIBRARY)
 ├── library_model.c/.h  ← pure Game Library filtering/grid model + provider API
-├── library_placeholder.c/.h ← placeholder Game Library provider (12 entries)
+├── library_live.c/.h  ← real installed-game Library provider over /data/games (S119)
+├── store_model.c/.h   ← pure Store status/action/error/validation model (S119)
+├── store_backend.c/.h ← Store API seam: real playos_store_* + dev-only mock (S119)
+├── store_runtime.c    ← Store requests, worker events, queue pump, Library refresh (S119)
+├── store_ui.c/.h      ← shared Store draw helpers (S119)
+├── downloads.c/.h     ← shared persisted downloads queue, QUEUED state + fields (S119)
+├── downloads_ui.c/.h  ← shared Downloads action model/apply (S119)
 ├── cover_registry.c/.h ← Game Library cover texture cache
 ├── home_model.c/.h     ← pure Home recent-row/tile model
 ├── screen_library.c    ← installed-game manifest/icon loader
@@ -73,7 +82,10 @@ src/
 ├── shell_screen_state.c/.h ← owned plain-C screen/controller state + reset hooks (S70)
 ├── json_util.c/.h      ← shared tolerant JSON field/object/array reader (S70)
 ├── screen_splash.c     ← PS5-style boot splash overlay (logo SVG + waves + fade)
-├── screen_store.c      ← OpenXMB Store placeholder (S78)
+├── screen_store.c      ← OpenXMB Store catalog (SCREEN_STORE, S119)
+├── screen_store_detail.c ← Store item detail/actions (S119)
+├── screen_store_sources.c ← Store sources list/add/remove (S119)
+├── screen_store_downloads.c ← Store Downloads queue (S119)
 ├── screen_profile.c    ← OpenXMB User Profile screen (top-bar user pill)
 ├── screen_media.c      ← OpenXMB Media launcher (Stitch Media; S78 family)
 ├── screen_recovery.c   ← rail-less recovery scene
@@ -164,27 +176,36 @@ CMakeLists.txt
   `CMakeLists.txt` installs `*.svg`, `LICENSE*`, `README` and vendored license files.
 - OpenXMB input: Home D-pad left/right = tiles, up = top nav (Games/Media/Network/Settings),
   down = quick cards, A select (Store tile opens `SCREEN_STORE`), X/SELECT search, Y Options
-  opens System, B user picker. Store: B/EAST returns Home; A shows a local placeholder toast.
+  opens System, B user picker. Store (S119): source pill focus Left/Right or L1/R1 switch
+  source, D-pad list, A opens Store Detail, X opens Store Downloads, Y opens Store Sources,
+  B Home. Store Detail: A primary action (Download & Install / Update / Play / View
+  Downloads / Retry), X Uninstall confirm, B back to Store. Store Sources: D-pad list,
+  A select+refresh, X add (four OSK fields), Y remove confirm, B Store. Store Downloads:
+  D-pad list, A/Right action menu, X clear completed, B returns to origin.
   Settings: 4×2 hub grid (D-pad, A opens an area, Network/System cards jump to
   those screens, Storage placeholder toast, B Home); inside an area L1/R1 cycles
   areas, D-pad/L/R change values, B returns to the hub.
-  Library: L1/R1 filter tabs, D-pad grid, A select, B Home. Network: L1/R1 switch tabs
+  Library: L1/R1 filter tabs, D-pad grid, A opens Game Detail, B Home (real provider from
+  /data/games; Demos is empty because entries are installed/local). Network: L1/R1 switch tabs
   (Overview / Wi-Fi / Downloads / Cloud & Remote); Overview D-pad left/right picks the four
   service cards, A opens Wi-Fi or a coming-soon toast; Wi-Fi D-pad list, A connect, Y scan,
-  X disconnect, B Home; Downloads/Cloud are honest placeholder tabs. System/Power: 2-column
-  grid (D-pad), A activate, B Home;
+  X disconnect, B Home; Downloads uses the shared queue; Cloud is an honest placeholder tab.
+  System/Power: 2-column grid (D-pad), A activate, B Home;
   modals own input while active. Login uses the Spotlight Strip (S78): circular avatar
   carousel with Guest → existing users → Add User, selected user centred and scaled with
   double glow rings, neighbours faded, and the persisted `last_active_at` pill under the
   centred profile.
-- Host tests (19 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
-  gallery update_flow shader_compat layout_math xmb_layout library_model home_model
-  json_util shell_state hud_model icons sdf_math svg screen_wiring perf_stats`. Run
-  `tools/check-screen-wiring.sh` before adding/changing screens; it enforces enum →
-  enter/update/draw/prototype/scene/debug/state-reset wiring. Debug names include existing
-  names plus aliases `login`, `game-library`, `media`, `store`, `time`, `settings`; unknown
-  names log and leave the initial screen unchanged. Stitch labels are aligned via
-  `docs/stitch-screen-contract.md`.
+- Host tests (28 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
+  gallery update_flow transition downloads store_model shader_compat layout_math
+  xmb_layout library_model json_util shell_state home_model hud_model icons sdf_math svg
+  screen_wiring dev_model bt_model settings_hub cloud_models cloud_data cloud_worker
+  perf_stats`. Run `tools/check-screen-wiring.sh` before adding/changing screens; it
+  enforces enum → enter/update/draw/prototype/scene/debug/state-reset wiring. Debug names
+  include existing names plus aliases `login`, `game-library`, `media`, `time`, `settings`,
+  `store`, `store-detail`, `store-sources`, `store-downloads`; unknown names log and leave
+  the initial screen unchanged. Stitch labels are aligned via
+  `docs/stitch-screen-contract.md`. Store dev mock is selected only when
+  `PLAYOS_STORE_MOCK=1` and `/etc/playos/devd.enable` exist; production uses the real API.
 - Boot splash: `screen_splash.c` draws the overlay on top of the `SCREEN_USERS` picker; the
   picker is already entered so the fade reveals it. While `s->splash.active`, main routes
   update to `screen_splash_update()` (A starts fade), marks the loop busy, and draws the
@@ -276,7 +297,9 @@ immediately; no `usleep` polling loop remains.
 **PERF telemetry (S62/S73):** on dev images (`/etc/playos/devd.enable`) the shell emits
 `PERF {json}` lines from rendered frame intervals. Each emitted window is single-scene:
 `scene` is derived from `current_screen` (`users`, `home`, `library`, `settings`, `gallery`,
-`game_detail`, `network`, `system`, `recovery`, `installer`, `about`, `time`); a screen change
+`game_detail`, `store`, `store_detail`, `store_sources`, `store_downloads`,
+`network`, `system`, `recovery`, `installer`, `about`, `time`, `account`,
+`account_register`, `trophies`, `leaderboard`, `developer`); a screen change
 discards partial intervals and restarts the ≥5 s window (`perf_window_reset`). Production
 images emit nothing; keep the human `fps (...)` line unchanged.
 
@@ -312,7 +335,8 @@ WAYLAND_DISPLAY=wayland-1 ./build/playos-shell
 # Dev: start on a named screen for screenshots (no controller input needed)
 PLAYOS_DEBUG_SCREEN=system ./build/playos-shell
 # Debug screen names: home, library, users, settings, display, audio, power, input,
-# appearance, network, system, about, gallery, detail, recovery, installer. On a dev unit
+# appearance, network, system, about, gallery, detail, recovery, installer, store,
+# store-detail, store-sources, store-downloads, account, trophies, leaderboard. On a dev unit
 # the same names can be written to /data/config/shell-debug-screen; absent in production.
 ```
 
@@ -324,7 +348,9 @@ PLAYOS_DEBUG_SCREEN=system ./build/playos-shell
 - Do not reintroduce LVGL into the shell. The LVGL shell path was retired in Sprint 28;
   `playos-lvgl` is only for the overlay OSK (ADR-0014).
 - Do not add a web browser, terminal emulator, or any non-gaming UI surface.
-- Do not add mouse/touchscreen handling for production — controller only.
+- Do not add mouse/keyboard navigation for production — controller-first. Touch taps
+  mirror controller targets on the topbar/Library and the S119 Store screens via the shared
+  `shell_input_touch_tap()` one-frame latch; OSK owns input while open.
 
 ## Trusted IPC (Sprint 5, extended S23.4)
 

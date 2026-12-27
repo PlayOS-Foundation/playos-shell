@@ -130,3 +130,33 @@ shell_leaderboard_state_reset(struct shell_leaderboard_state *st)
         return;
     memset(st, 0, sizeof(*st));
 }
+
+void
+shell_store_state_reset(struct shell_store_state *st)
+{
+    if (!st)
+        return;
+    memset(st, 0, sizeof(*st));
+    st->active_source = -1;
+}
+
+void
+shell_store_detail_state_reset(struct shell_store_detail_state *st)
+{
+    if (st)
+        memset(st, 0, sizeof(*st));
+}
+
+void
+shell_store_sources_state_reset(struct shell_store_sources_state *st)
+{
+    if (st)
+        memset(st, 0, sizeof(*st));
+}
+
+void
+shell_store_downloads_state_reset(struct shell_store_downloads_state *st)
+{
+    if (st)
+        memset(st, 0, sizeof(*st));
+}

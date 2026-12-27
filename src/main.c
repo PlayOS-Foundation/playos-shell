@@ -78,6 +78,9 @@ shell_perf_scene(enum playos_screen screen)
     case SCREEN_ABOUT:       return "about";
     case SCREEN_TIME:        return "time";
     case SCREEN_STORE:       return "store";
+    case SCREEN_STORE_DETAIL: return "store_detail";
+    case SCREEN_STORE_SOURCES: return "store_sources";
+    case SCREEN_STORE_DOWNLOADS: return "store_downloads";
     case SCREEN_PROFILE:     return "profile";
     case SCREEN_MEDIA:       return "media";
     case SCREEN_ACCOUNT:     return "account";
@@ -1058,6 +1061,19 @@ shell_topbar_update(struct playos_shell *s)
     }
 }
 
+int
+shell_input_touch_tap(struct playos_shell *s, float x, float y, float w,
+                      float h)
+{
+    if (!s || !s->touch_tap_pending)
+        return 0;
+    if (s->touch_tap_x < x || s->touch_tap_x > x + w ||
+        s->touch_tap_y < y || s->touch_tap_y > y + h)
+        return 0;
+    s->touch_tap_pending = false;
+    return 1;
+}
+
 void
 shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
 {
@@ -1083,6 +1099,9 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_NETWORK:     screen_network_view_enter(s); break;
     case SCREEN_SYSTEM:      screen_system_view_enter(s); break;
     case SCREEN_STORE:       screen_store_enter(s); break;
+    case SCREEN_STORE_DETAIL: screen_store_detail_enter(s); break;
+    case SCREEN_STORE_SOURCES: screen_store_sources_enter(s); break;
+    case SCREEN_STORE_DOWNLOADS: screen_store_downloads_enter(s); break;
     case SCREEN_PROFILE:     screen_profile_enter(s); break;
     case SCREEN_MEDIA:       screen_media_enter(s); break;
     case SCREEN_ACCOUNT:     screen_account_enter(s); break;
@@ -1226,6 +1245,28 @@ shell_debug_screen_override(struct playos_shell *s)
         shell_switch_screen(s, SCREEN_STORE);
         return;
     }
+    if (strcmp(wanted, "store-detail") == 0 ||
+        strcmp(wanted, "store_detail") == 0) {
+        shell_switch_screen(s, SCREEN_STORE);
+        shell_store_enter(s);
+        if (s->store.item_count > 0) {
+            shell_store_open_detail(s, s->store.items[0].app_id);
+        } else {
+            shell_switch_screen(s, SCREEN_STORE_DETAIL);
+        }
+        return;
+    }
+    if (strcmp(wanted, "store-sources") == 0 ||
+        strcmp(wanted, "store_sources") == 0) {
+        shell_switch_screen(s, SCREEN_STORE_SOURCES);
+        return;
+    }
+    if (strcmp(wanted, "store-downloads") == 0 ||
+        strcmp(wanted, "store_downloads") == 0) {
+        s->store_downloads.origin = SCREEN_STORE;
+        shell_switch_screen(s, SCREEN_STORE_DOWNLOADS);
+        return;
+    }
     if (strcmp(wanted, "profile") == 0) {
         shell_switch_screen(s, SCREEN_PROFILE);
         return;
@@ -1348,6 +1389,7 @@ main(int argc, char *argv[])
     shell_update_flow_init(&s->update_flow);
     shell_downloads_init(&s->downloads);
     (void)shell_downloads_load(&s->downloads, SHELL_DOWNLOADS_STORE_PATH);
+    shell_store_init(s);
     g_shell = s;
 
     clock_gettime(CLOCK_MONOTONIC, &s->start_time);
@@ -1530,6 +1572,7 @@ main(int argc, char *argv[])
                 s->last_input_activity = s->elapsed_time;
             } else if (s->touch_down) {
                 bool tap = (s->elapsed_time - s->touch_down_at) <= 0.9;
+                bool handled = false;
                 s->touch_down = false;
                 if (tap && s->topbar_user_valid &&
                     s->current_screen != SCREEN_PROFILE &&
@@ -1539,6 +1582,7 @@ main(int argc, char *argv[])
                     s->touch_down_y <= s->topbar_user_y + s->topbar_user_h) {
                     PLAYOS_LOG_I("shell", "topbar user tap -> profile");
                     shell_switch_screen(s, SCREEN_PROFILE);
+                    handled = true;
                 } else if (tap && s->current_screen == SCREEN_LIBRARY &&
                            s->library_search_valid &&
                            s->touch_down_x >= s->library_search_x &&
@@ -1548,10 +1592,17 @@ main(int argc, char *argv[])
                     s->library_view.sidebar_open =
                         !s->library_view.sidebar_open;
                     shell_ui_tone_play(s, SHELL_TONE_MOVE);
+                    handled = true;
+                }
+                if (tap && !handled) {
+                    s->touch_tap_pending = true;
+                    s->touch_tap_x = s->touch_down_x;
+                    s->touch_tap_y = s->touch_down_y;
                 }
             }
         } else {
             s->touch_down = false;
+            s->touch_tap_pending = false;
         }
 
         /* Reserved-button gestures (Sprint 14).
@@ -1870,6 +1921,10 @@ main(int argc, char *argv[])
         }
 #endif
 
+        /* S119: drain Store worker events and advance the queued operations
+         * even while the shell is suspended (Library refresh is deferred). */
+        shell_store_tick(s);
+
         /* Update the current screen — but never while a game owns the screen.
          *
          * The shell stays suspended (not drawing) while a game is foreground,
@@ -1898,6 +1953,9 @@ main(int argc, char *argv[])
             case SCREEN_NETWORK:     screen_network_view_update(s); break;
             case SCREEN_SYSTEM:      screen_system_view_update(s); break;
             case SCREEN_STORE:       screen_store_update(s); break;
+            case SCREEN_STORE_DETAIL: screen_store_detail_update(s); break;
+            case SCREEN_STORE_SOURCES: screen_store_sources_update(s); break;
+            case SCREEN_STORE_DOWNLOADS: screen_store_downloads_update(s); break;
             case SCREEN_PROFILE:     screen_profile_update(s); break;
             case SCREEN_MEDIA:       screen_media_update(s); break;
             case SCREEN_ACCOUNT:     screen_account_update(s); break;
@@ -1921,6 +1979,7 @@ main(int argc, char *argv[])
                 s->elapsed_time < s->toast_until ||
                 s->elapsed_time < s->screenshot_flash_until ||
                 shell_update_busy(&s->update_flow) ||
+                shell_store_busy(s) ||
                 s->touch_down ||
                 s->power_confirm ||
                 s->update_restart_confirm ||
@@ -1983,6 +2042,9 @@ main(int argc, char *argv[])
                 case SCREEN_NETWORK:     screen_network_view_draw(s); break;
                 case SCREEN_SYSTEM:      screen_system_view_draw(s); break;
                 case SCREEN_STORE:       screen_store_draw(s); break;
+                case SCREEN_STORE_DETAIL: screen_store_detail_draw(s); break;
+                case SCREEN_STORE_SOURCES: screen_store_sources_draw(s); break;
+                case SCREEN_STORE_DOWNLOADS: screen_store_downloads_draw(s); break;
                 case SCREEN_PROFILE:     screen_profile_draw(s); break;
                 case SCREEN_MEDIA:       screen_media_draw(s); break;
                 case SCREEN_ACCOUNT:     screen_account_draw(s); break;
@@ -2007,6 +2069,12 @@ main(int argc, char *argv[])
                      screen_settings_hud_owns(s)) ||
                     (s->current_screen == SCREEN_STORE &&
                      screen_store_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_STORE_DETAIL &&
+                     screen_store_detail_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_STORE_SOURCES &&
+                     screen_store_sources_hud_owns(s)) ||
+                    (s->current_screen == SCREEN_STORE_DOWNLOADS &&
+                     screen_store_downloads_hud_owns(s)) ||
                     (s->current_screen == SCREEN_PROFILE &&
                      screen_profile_hud_owns(s)) ||
                     (s->current_screen == SCREEN_MEDIA &&
@@ -2043,6 +2111,9 @@ main(int argc, char *argv[])
                 rendered_frame = 1;
             }
         }
+
+        /* S119: a touch tap latch is valid for one frame only. */
+        s->touch_tap_pending = false;
 
         /* ── Timing ── */
         struct timespec frame_end;

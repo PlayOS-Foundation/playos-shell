@@ -195,7 +195,7 @@ set(SHELL_SOURCES
     src/json_util.c
     src/shell_screen_state.c
     src/library_model.c
-    src/library_placeholder.c
+    src/library_live.c
     src/cover_registry.c
     src/screen_library_view.c
     src/shell_background.c
@@ -212,6 +212,11 @@ set(SHELL_SOURCES
     src/screen_system_view.c
     src/update_flow.c
     src/downloads.c
+    src/downloads_ui.c
+    src/store_model.c
+    src/store_backend.c
+    src/store_runtime.c
+    src/store_ui.c
     src/screen_about.c
     src/dev_model.c
     src/bt_model.c
@@ -235,6 +240,9 @@ set(SHELL_SOURCES
     src/screen_users.c
     src/screen_splash.c
     src/screen_store.c
+    src/screen_store_detail.c
+    src/screen_store_sources.c
+    src/screen_store_downloads.c
     src/screen_profile.c
     src/screen_media.c
     src/shell_fonts.c
@@ -440,6 +448,23 @@ if(BUILD_TESTS)
     endif()
     add_test(NAME downloads COMMAND test_downloads)
 
+    add_executable(test_store_model
+        tests/test_store_model.c
+        src/store_model.c
+        src/downloads.c
+        src/json_util.c)
+    target_include_directories(test_store_model PRIVATE
+        src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR})
+    target_compile_definitions(test_store_model PRIVATE
+        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
+    target_compile_options(test_store_model PRIVATE -Wall -Wextra)
+    if(PLAYOS_STORE_LIB)
+        target_link_libraries(test_store_model PRIVATE ${PLAYOS_STORE_LIB})
+    else()
+        target_sources(test_store_model PRIVATE ${PLAYOS_RUNTIME_DIR}/src/store.c)
+    endif()
+    add_test(NAME store_model COMMAND test_store_model)
+
     # Sprint 54: pure shader-source translator, no GL/raylib link dependency
     add_executable(test_shader_compat tests/test_shader_compat.c)
     target_include_directories(test_shader_compat PRIVATE
@@ -465,8 +490,7 @@ if(BUILD_TESTS)
 
     add_executable(test_library_model
         tests/test_library_model.c
-        src/library_model.c
-        src/library_placeholder.c)
+        src/library_model.c)
     target_include_directories(test_library_model PRIVATE src)
     target_compile_options(test_library_model PRIVATE -Wall -Wextra)
     add_test(NAME library_model COMMAND test_library_model)

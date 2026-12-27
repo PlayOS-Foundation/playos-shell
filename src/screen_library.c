@@ -9,6 +9,7 @@
  */
 
 #include "shell.h"
+#include "library_live.h"
 #include "playos/playos.h"
 #include "playos/playos_storage.h"
 #include "playos/playos_logging.h"
@@ -351,6 +352,7 @@ screen_library_load(struct playos_shell *s, bool force)
     s->library.filter[0] = '\0';
     s->library_filter_on = 0;
     library_view_rebuild(s);
+    library_live_rebuild(s);
 
     PLAYOS_LOG_I("shell", "library: found %d games in %s",
                  s->game_count, games_path);

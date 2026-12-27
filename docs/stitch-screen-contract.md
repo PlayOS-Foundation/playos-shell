@@ -12,10 +12,13 @@ Stitch screen implementation; the memory-map recipe
 | Boot Splash | overlay (normal boot; debug overrides skip) | `screen_splash.c` | n/a (overlay) | `shell_splash_state_reset` | implemented |
 | Login | `SCREEN_USERS` / `users` (alias `login`) | `screen_users.c` | `users` | `shell_users_state_reset` | implemented (Spotlight Strip) |
 | Home | `SCREEN_HOME` / `home` | `screen_home.c` | `home` | `shell_home_state_reset` | implemented |
-| Game Library | `SCREEN_LIBRARY` / `library` (alias `game-library`) | `screen_library_view.c` | `library` | `shell_library_view_state_reset` | implemented (placeholder provider) |
+| Game Library | `SCREEN_LIBRARY` / `library` (alias `game-library`) | `screen_library_view.c` + `library_live.c` | `library` | `shell_library_view_state_reset` | implemented (real `/data/games` provider, S119) |
 | Game Detail | `SCREEN_GAME_DETAIL` / `detail` (`game_detail`) | `screen_game_detail.c` | `game_detail` | n/a | implemented, no dedicated Stitch design |
 | Media | `SCREEN_GALLERY` / `gallery` (alias `media`) | `screen_gallery.c` | `gallery` | `shell_gallery_state_reset` | partial: screenshot gallery/albums, not full Media |
-| Store | `SCREEN_STORE` / `store` | `screen_store.c` | `store` | n/a | placeholder implemented (no backend) |
+| Store | `SCREEN_STORE` / `store` | `screen_store.c` | `store` | `shell_store_state_reset` | implemented (S119 catalog over S24 API; dev mock seam) |
+| Store Detail | `SCREEN_STORE_DETAIL` / `store-detail` | `screen_store_detail.c` | `store_detail` | `shell_store_detail_state_reset` | implemented (S119; no dedicated Stitch design) |
+| Store Sources | `SCREEN_STORE_SOURCES` / `store-sources` | `screen_store_sources.c` | `store_sources` | `shell_store_sources_state_reset` | implemented (S119 list/add OSK/remove; no dedicated Stitch design) |
+| Store Downloads | `SCREEN_STORE_DOWNLOADS` / `store-downloads` | `screen_store_downloads.c` | `store_downloads` | `shell_store_downloads_state_reset` | implemented (S119 shared queue + actions; no dedicated Stitch design) |
 | Network | `SCREEN_NETWORK` / `network` | `screen_network_view.c` | `network` | `shell_network_state_reset` | implemented (card-driven: selecting the Wi-Fi & Ethernet, Downloads or Cloud Saves card opens that detail view; B returns to the cards; Wi-Fi live) |
 | Settings | `SCREEN_SETTINGS` / `settings`, tab aliases `display`/`audio`/`power`/`input`/`appearance` | `screen_settings.c` | `settings` | n/a | implemented (Stitch hub + 5 detail areas, S78) |
 | System & Power | `SCREEN_SYSTEM` / `system` | `screen_system_view.c` + `screen_system.c` | `system` | `shell_system_view_state_reset` | implemented, no dedicated Stitch design |
@@ -29,7 +32,7 @@ Stitch screen implementation; the memory-map recipe
 | Installer | `SCREEN_INSTALLER` / `installer` | `screen_installer.c` | `installer` | n/a | implemented, no dedicated Stitch design |
 | Cloud & Remote | folded into `SCREEN_NETWORK` Cloud & Remote tab | `screen_network_view.c` | `network` | `shell_network_state_reset` | placeholder tab (no backend) |
 | Wi-Fi (standalone) | folded into `SCREEN_NETWORK` Wi-Fi tab | `screen_network_view.c` | `network` | `shell_network_state_reset` | mapped/merged (two-column parity) |
-| Downloads | folded into `SCREEN_NETWORK` Downloads tab | `screen_network_view.c` | `network` | `shell_network_state_reset` | placeholder tab (no queue backend) |
+| Downloads | `SCREEN_STORE_DOWNLOADS` / `store-downloads`; also `SCREEN_NETWORK` Downloads tab | `screen_store_downloads.c` + `screen_network_view.c` | `store_downloads` / `network` | `shell_store_downloads_state_reset` | implemented (S119 shared persisted queue; actions shared via `downloads_ui.c`) |
 | Login — Concentric Halo / Perspective Arc | — | — | — | — | alternate concepts, not implemented |
 
 Unknown debug-screen names log `unknown debug screen override` and leave the initial screen
@@ -145,12 +148,15 @@ screen_NAME_draw(struct playos_shell *s)
 ## Gap register (after Sprint 78)
 
 - **Implemented with Stitch design**: Boot Splash, Login, Home, Game Library, Settings,
-  Store (placeholder), Network (Overview, Wi-Fi, and structured Downloads / Cloud & Remote
+  Store (catalog), Network (Overview, Wi-Fi, and structured Downloads / Cloud & Remote
   placeholder tabs).
+- **Store family (S119, no dedicated Stitch design)**: Store, Store Detail, Store Sources
+  and Store Downloads follow the OpenXMB Store language; dev mock is gated on
+  `PLAYOS_STORE_MOCK=1` + `/etc/playos/devd.enable`.
 - **Mapped/merged**: Media → `SCREEN_GALLERY` (screenshot gallery/albums; full Media design
   is future work); Wi-Fi, Downloads, Cloud & Remote → `SCREEN_NETWORK` tabs.
 - **Future only (no dead screens added)**: full Media library and the two remaining alternate
-  Login concepts; Downloads/Cloud backends are pending. Add navigation and backends together
+  Login concepts; Cloud & Remote backend is pending. Add navigation and backends together
   in a later sprint rather than creating non-navigable placeholders.
 - **Shell-only utility screens** (no Stitch design): Game Detail, System & Power, About,
   Date & Time, Recovery, Installer; they remain in the classic panel family with shared

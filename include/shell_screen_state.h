@@ -20,6 +20,8 @@
 #include "gamepad_db.h"
 #include "playos/playos_input.h"
 #include "cloud_models.h"
+#include "library_model.h"
+#include "playos/playos_store.h"
 
 #define SHELL_GALLERY_MAX         512
 #define SHELL_GALLERY_PER_PAGE    6
@@ -55,6 +57,8 @@ struct shell_library_view_state {
     int cursor;
     int pending_filter;
     int sidebar_open;
+    struct library_entry live_entries[LIBRARY_MAX_ENTRIES];
+    char live_sizes[LIBRARY_MAX_ENTRIES][20];
 };
 
 struct shell_system_view_state {
@@ -340,5 +344,83 @@ void shell_profile_state_reset(struct shell_profile_state *st);
 void shell_input_state_reset(struct shell_input_state *st);
 void shell_trophy_state_reset(struct shell_trophy_state *st);
 void shell_leaderboard_state_reset(struct shell_leaderboard_state *st);
+
+
+/* ── PlayOS Store (Sprint 119) ───────────────────────────────────────── */
+
+#define SHELL_STORE_MAX_SOURCES 16
+#define SHELL_STORE_MAX_ITEMS   64
+
+enum shell_store_op {
+    SHELL_STORE_OP_NONE = 0,
+    SHELL_STORE_OP_REFRESH,
+    SHELL_STORE_OP_INSTALL,
+    SHELL_STORE_OP_UPDATE,
+    SHELL_STORE_OP_UNINSTALL
+};
+
+struct shell_store_state {
+    PlayOSStoreSource sources[SHELL_STORE_MAX_SOURCES];
+    int    source_count;
+    int    active_source;
+    PlayOSStoreItem items[SHELL_STORE_MAX_ITEMS];
+    int    item_count;
+    int    cursor;
+    int    top;
+    int    focus;               /* 0 source pill, 1 catalog list */
+    int    catalog_loaded;
+    int    loading;             /* refresh in progress */
+    char   error_code[64];
+    char   error_msg[128];
+    double last_refresh_at;
+    int    op;                  /* enum shell_store_op */
+    int    op_active;
+    char   op_store[64];
+    char   op_app[128];
+    double op_started_at;
+    int    kick_pending;
+    int    library_dirty;
+    int    mock_mode;
+};
+
+struct shell_store_detail_state {
+    char   app_id[128];
+    char   store_id[64];
+    int    origin;              /* screen to return to */
+    int    confirm_uninstall;
+    char   message[128];
+    int    message_error;
+    double message_at;
+};
+
+struct shell_store_sources_state {
+    int    cursor;
+    int    top;
+    int    modal;               /* 0 none, 1 confirm remove */
+    char   modal_id[64];
+    int    add_active;
+    int    add_field;           /* 0 ID, 1 Name, 2 URL, 3 key */
+    int    osk_req;
+    char   add_id[64];
+    char   add_name[128];
+    char   add_url[512];
+    char   add_key[128];
+    char   message[128];
+    int    message_error;
+    double message_at;
+};
+
+struct shell_store_downloads_state {
+    int    cursor;
+    int    top;
+    int    actions;             /* action menu open */
+    int    action;
+    int    origin;              /* screen to return to */
+};
+
+void shell_store_state_reset(struct shell_store_state *st);
+void shell_store_detail_state_reset(struct shell_store_detail_state *st);
+void shell_store_sources_state_reset(struct shell_store_sources_state *st);
+void shell_store_downloads_state_reset(struct shell_store_downloads_state *st);
 
 #endif /* PLAYOS_SHELL_SCREEN_STATE_H */

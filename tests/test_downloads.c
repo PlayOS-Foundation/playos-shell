@@ -244,6 +244,77 @@ main(void)
         }
     }
 
+    /* Sprint 119: QUEUED game items, fields and v1-compatible persistence. */
+    {
+        struct shell_downloads qq, qr;
+        struct shell_download_item *qi;
+        const struct shell_download_item *ro;
+        char dir[] = "/tmp/playos-dlq-XXXXXX";
+        char path[320];
+
+        CHECK(mkdtemp(dir) != NULL, "dlq mkdtemp");
+        snprintf(path, sizeof(path), "%s/downloads.json", dir);
+        shell_downloads_init(&qq);
+        qi = shell_downloads_queue(&qq, "com.example.game", "game",
+                                   "Game", "1.0.0", 5000, "official",
+                                   "install", "1.0.0", 50.0);
+        CHECK(qi != NULL && qi->state == SHELL_DOWNLOAD_QUEUED,
+              "queue creates QUEUED item");
+        CHECK(strcmp(qi->source, "official") == 0 &&
+              strcmp(qi->action, "install") == 0 &&
+              strcmp(qi->version, "1.0.0") == 0 &&
+              strcmp(qi->step, "queued") == 0,
+              "queue stores source/action/version/step");
+        CHECK(shell_downloads_save(&qq, path) == 0, "save queued queue");
+        {
+            char raw[4096];
+            FILE *f = fopen(path, "r");
+            size_t rn = f ? fread(raw, 1, sizeof(raw) - 1, f) : 0;
+            if (f) fclose(f);
+            raw[rn] = '\0';
+            CHECK(strstr(raw, "\"source\":\"official\"") != NULL &&
+                  strstr(raw, "\"action\":\"install\"") != NULL &&
+                  strstr(raw, "\"version\":\"1.0.0\"") != NULL,
+                  "queued fields persisted");
+        }
+        shell_downloads_init(&qr);
+        CHECK(shell_downloads_load(&qr, path) == 0, "load queued queue");
+        ro = shell_downloads_at(&qr, 0);
+        CHECK(ro && ro->state == SHELL_DOWNLOAD_QUEUED &&
+              strcmp(ro->source, "official") == 0 &&
+              strcmp(ro->action, "install") == 0 &&
+              strcmp(ro->version, "1.0.0") == 0,
+              "queued item round-trips");
+        CHECK(shell_downloads_activate(&qr, "com.example.game", 60.0),
+              "activate queued");
+        ro = shell_downloads_at(&qr, 0);
+        CHECK(ro && ro->state == SHELL_DOWNLOAD_ACTIVE &&
+              strcmp(ro->step, "download") == 0, "active after activate");
+        CHECK(shell_downloads_stop(&qr, "com.example.game", 61.0),
+              "stop active");
+        CHECK(shell_downloads_requeue(&qr, "com.example.game", 62.0),
+              "stop then requeue path");
+        ro = shell_downloads_at(&qr, 0);
+        CHECK(ro && ro->state == SHELL_DOWNLOAD_QUEUED &&
+              strcmp(ro->step, "queued") == 0, "requeued item state");
+        /* Fill with non-evictable items; queue must refuse instead of evicting. */
+        shell_downloads_init(&qq);
+        for (int i = 0; i < SHELL_DOWNLOAD_MAX; i++) {
+            char id[32];
+            snprintf(id, sizeof(id), "game.%d", i);
+            CHECK(shell_downloads_queue(&qq, id, "game", "G", "v", 10,
+                                        "official", "install", "1", 1.0) != NULL,
+                  "fill queue");
+        }
+        shell_downloads_activate(&qq, "game.0", 2.0);
+        CHECK(shell_downloads_queue(&qq, "game.extra", "game", "X", "v",
+                                    10, "official", "install", "1",
+                                    3.0) == NULL,
+              "full non-evictable queue refuses");
+        unlink(path);
+        rmdir(dir);
+    }
+
     if (failures) {
         fprintf(stderr, "test_downloads: %d failure(s)\n", failures);
         return 1;

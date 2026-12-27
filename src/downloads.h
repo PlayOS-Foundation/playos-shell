@@ -20,7 +20,8 @@ enum shell_download_state {
     SHELL_DOWNLOAD_PAUSED,
     SHELL_DOWNLOAD_COMPLETED,
     SHELL_DOWNLOAD_FAILED,
-    SHELL_DOWNLOAD_STOPPED
+    SHELL_DOWNLOAD_STOPPED,
+    SHELL_DOWNLOAD_QUEUED = 6   /* persisted as PAUSED + step "queued" */
 };
 
 struct shell_download_item {
@@ -28,6 +29,9 @@ struct shell_download_item {
     char kind[16];          /* "update", "game", ... */
     char title[96];
     char subtitle[128];
+    char source[64];        /* store id for game items */
+    char action[16];        /* "install" | "update" for game items */
+    char version[32];       /* target version for game items */
     enum shell_download_state state;
     int percent;
     long long size_bytes;
@@ -65,6 +69,10 @@ struct shell_download_item *shell_downloads_begin(struct shell_downloads *q,
                                                   const char *subtitle,
                                                   long long size_bytes,
                                                   double now);
+struct shell_download_item *shell_downloads_queue(
+    struct shell_downloads *q, const char *id, const char *kind,
+    const char *title, const char *subtitle, long long size_bytes,
+    const char *source, const char *action, const char *version, double now);
 void shell_downloads_progress(struct shell_downloads *q, const char *id,
                               int percent, long long done_bytes,
                               const char *step, double now);
@@ -85,6 +93,10 @@ bool shell_downloads_resume(struct shell_downloads *q, const char *id,
                             double now);
 bool shell_downloads_stop(struct shell_downloads *q, const char *id,
                           double now);
+bool shell_downloads_activate(struct shell_downloads *q, const char *id,
+                              double now);
+bool shell_downloads_requeue(struct shell_downloads *q, const char *id,
+                             double now);
 bool shell_downloads_remove(struct shell_downloads *q, const char *id);
 int  shell_downloads_clear_completed(struct shell_downloads *q);
 

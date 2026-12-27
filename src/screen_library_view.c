@@ -2,8 +2,8 @@
  * screen_library_view.c — OpenXMB Game Library screen (Sprint 69)
  *
  * Moved out of screen_home.c; uses library_model for filtering/selection,
- * library_placeholder for the Stitch placeholder entries and cover_registry
- * for cover textures.
+ * library_live over the real /data/games scan and cover_registry for cover
+ * textures.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -12,7 +12,7 @@
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 #include "library_model.h"
-#include "library_placeholder.h"
+#include "library_live.h"
 #include "cover_registry.h"
 #include "shell_icons.h"
 #include "icon_registry.h"
@@ -45,6 +45,7 @@ screen_library_view_set_filter(struct playos_shell *s, int filter)
 void
 screen_library_view_enter(struct playos_shell *s)
 {
+    screen_library_load(s, false);
     s->library_view.filter = s->library_view.pending_filter;
     s->library_view.pending_filter = LIBRARY_FILTER_ALL;
     s->library_view.cursor = 0;
@@ -58,14 +59,29 @@ screen_library_view_hud_owns(const struct playos_shell *s)
     return true;
 }
 
+static int
+library_live_index(const struct playos_shell *s, const char *id)
+{
+    if (!s || !id)
+        return -1;
+    for (int i = 0; i < s->game_count; i++)
+        if (strcmp(s->game_ids[i], id) == 0)
+            return i;
+    return -1;
+}
+
 static void
-library_draw_cover(const struct library_entry *e,
+library_draw_cover(struct playos_shell *s, const struct library_entry *e,
                    float x, float y, float w, float h, float alpha)
 {
     Texture2D tex = cover_registry_get(e->cover);
+    int gi = (e->cover == NULL) ? library_live_index(s, e->id) : -1;
     Color tint = { 255, 255, 255,
                    (unsigned char)(library_clampf(alpha, 0.0f, 1.0f) * 255.0f) };
 
+    if (gi >= 0 && screen_library_draw_icon(s, gi, x, y,
+                                             w < h ? w : h, alpha))
+        return;
     if (tex.id != 0 && tex.width > 0 && tex.height > 0) {
         float sa = (float)tex.width / (float)tex.height;
         float da = w / h;
@@ -363,9 +379,10 @@ library_draw_search_rail(struct playos_shell *s, float u, float x, float y,
 }
 
 static void
-library_draw_content(struct playos_shell *s, float u,
-                            const struct library_provider *provider)
+library_draw_content(struct playos_shell *s, float u)
 {
+    struct library_provider provider_local;
+    const struct library_provider *provider = &provider_local;
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     float safe_x = XMB_SAFE_X * u;
@@ -402,6 +419,7 @@ library_draw_content(struct playos_shell *s, float u,
     int counts[3];
     int page, pages, first, show;
 
+    library_live_provider_init(&provider_local, s);
     counts[0] = library_model_count(provider, LIBRARY_FILTER_ALL);
     counts[1] = library_model_count(provider, LIBRARY_FILTER_INSTALLED);
     counts[2] = library_model_count(provider, LIBRARY_FILTER_DEMOS);
@@ -478,7 +496,7 @@ library_draw_content(struct playos_shell *s, float u,
         }
         render_draw_rect_rounded(x, y, card_w, card_h, rad,
                                  fr, fg, fb, fa * op);
-        library_draw_cover(e, x + 10.0f * u, y + 10.0f * u,
+        library_draw_cover(s, e, x + 10.0f * u, y + 10.0f * u,
                            card_w - 20.0f * u, cover_h - 10.0f * u, op);
         render_draw_rect_rounded_lines(x, y, card_w, card_h, rad,
                                        (focused ? 2.0f : 1.0f) * u,
@@ -533,9 +551,11 @@ library_draw_content(struct playos_shell *s, float u,
 void
 screen_library_view_update(struct playos_shell *s)
 {
-    const struct library_provider *provider = library_placeholder_provider();
+    struct library_provider provider;
     int vis[16];
-    int n = library_model_visible(provider, s->library_view.filter, vis, 16);
+    int n;
+    library_live_provider_init(&provider, s);
+    n = library_model_visible(&provider, s->library_view.filter, vis, 16);
     int cursor = s->library_view.cursor;
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_L1)) {
@@ -587,15 +607,15 @@ screen_library_view_update(struct playos_shell *s)
             cursor = library_model_move(cursor, LIBRARY_MOVE_DOWN, n, cols);
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
             const struct library_entry *e =
-                provider->get(provider->ctx, vis[cursor]);
-            if (e && e->installed)
-                shell_toast_push(s,
-                                 "Placeholder game — launch not wired yet",
-                                 3.0);
-            else
-                shell_toast_push(s,
-                                 "Placeholder — Store download coming soon",
-                                 3.0);
+                provider.get(provider.ctx, vis[cursor]);
+            int gi = e ? library_live_index(s, e->id) : -1;
+            if (gi >= 0) {
+                s->selected_game_index = gi;
+                shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+                shell_switch_screen(s, SCREEN_GAME_DETAIL);
+            } else {
+                shell_toast_push(s, "Game not found", 2.2);
+            }
             return;
         }
     }
@@ -606,7 +626,6 @@ screen_library_view_update(struct playos_shell *s)
 void
 screen_library_view_draw(struct playos_shell *s)
 {
-    const struct library_provider *provider = library_placeholder_provider();
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     float u;
@@ -618,7 +637,7 @@ screen_library_view_draw(struct playos_shell *s)
     render_begin_frame(XMB_BG_DEEP_R, XMB_BG_DEEP_G, XMB_BG_DEEP_B, 1.0f);
     xmb_draw_home_backdrop(s, u);
     xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
-    library_draw_content(s, u, provider);
+    library_draw_content(s, u);
 }
 
 /* Home preview of the real Game Library grid (all games), using the same
@@ -630,9 +649,12 @@ screen_library_view_draw_preview(struct playos_shell *s, float u,
                                  float x, float y, float w, float h,
                                  float alpha)
 {
-    const struct library_provider *provider = library_placeholder_provider();
+    struct library_provider live;
+    const struct library_provider *provider = &live;
     int vis[16];
-    int n = library_model_visible(provider, LIBRARY_FILTER_ALL, vis, 16);
+    int n;
+    library_live_provider_init(&live, s);
+    n = library_model_visible(provider, LIBRARY_FILTER_ALL, vis, 16);
     const int cols = 4;
     const int rows = 2;
     float gap = 20.0f * u;
@@ -688,7 +710,7 @@ screen_library_view_draw_preview(struct playos_shell *s, float u,
             continue;
         render_draw_rect_rounded(cx, cy, card_w, card_h, rad,
                                  fr, fg, fb, fa);
-        library_draw_cover(e, cx + 10.0f * u, cy + 10.0f * u,
+        library_draw_cover(s, e, cx + 10.0f * u, cy + 10.0f * u,
                            card_w - 20.0f * u, cover_h - 10.0f * u, op);
         render_draw_rect_rounded_lines(cx, cy, card_w, card_h, rad,
                                        1.0f * u, XMB_OUTLINE_VAR_R,

@@ -49,7 +49,10 @@ enum playos_screen {
     SCREEN_LIBRARY,       /* S69: OpenXMB Game Library */
     SCREEN_NETWORK,       /* S71: OpenXMB Network */
     SCREEN_SYSTEM,        /* S71: OpenXMB System & Power */
-    SCREEN_STORE,         /* S78: OpenXMB Store placeholder */
+    SCREEN_STORE,         /* S119: OpenXMB PlayOS Store catalog */
+    SCREEN_STORE_DETAIL,  /* S119: Store item detail/actions */
+    SCREEN_STORE_SOURCES, /* S119: Store sources management */
+    SCREEN_STORE_DOWNLOADS, /* S119: Store download queue */
     SCREEN_PROFILE,       /* OpenXMB User Profile (Stitch) */
     SCREEN_MEDIA,         /* OpenXMB Media launcher (Stitch Media) */
     SCREEN_ACCOUNT,       /* S25/S101: PlayOSUniverse account (OpenXMB screen) */
@@ -113,6 +116,10 @@ struct playos_shell {
     struct shell_account_register_state account_reg_ui;
     struct shell_trophy_state       trophies;
     struct shell_leaderboard_state  leaderboard;
+    struct shell_store_state        store;
+    struct shell_store_detail_state store_detail;
+    struct shell_store_sources_state store_sources;
+    struct shell_store_downloads_state store_downloads;
     struct cloud_worker            *cloud_worker;
     int    cloud_generation;      /* monotonic request generation (S113) */
     int    gd_cloud_cursor;       /* Game Detail focus: 0 launch, 1 trophies, 2 boards */
@@ -142,6 +149,8 @@ struct playos_shell {
     bool touch_down;           /* raylib touch state edge tracking */
     float touch_down_x, touch_down_y;
     double touch_down_at;
+    bool  touch_tap_pending;    /* S119 one-frame tap latch for screens */
+    float touch_tap_x, touch_tap_y;
     float topbar_user_x, topbar_user_y, topbar_user_w, topbar_user_h;
     bool topbar_user_valid;
     float library_search_x, library_search_y, library_search_w, library_search_h;
@@ -472,11 +481,60 @@ void screen_settings_update(struct playos_shell *s);
 void screen_settings_draw(struct playos_shell *s);
 bool screen_settings_hud_owns(const struct playos_shell *s);
 
-/* S78: OpenXMB Store placeholder opened from Home. */
+/* S119: PlayOS Store screens. */
 void screen_store_enter(struct playos_shell *s);
 void screen_store_update(struct playos_shell *s);
 void screen_store_draw(struct playos_shell *s);
 bool screen_store_hud_owns(const struct playos_shell *s);
+bool screen_store_busy(const struct playos_shell *s);
+
+void screen_store_detail_enter(struct playos_shell *s);
+void screen_store_detail_update(struct playos_shell *s);
+void screen_store_detail_draw(struct playos_shell *s);
+bool screen_store_detail_hud_owns(const struct playos_shell *s);
+bool screen_store_detail_busy(const struct playos_shell *s);
+
+void screen_store_sources_enter(struct playos_shell *s);
+void screen_store_sources_update(struct playos_shell *s);
+void screen_store_sources_draw(struct playos_shell *s);
+bool screen_store_sources_hud_owns(const struct playos_shell *s);
+bool screen_store_sources_busy(const struct playos_shell *s);
+
+void screen_store_downloads_enter(struct playos_shell *s);
+void screen_store_downloads_update(struct playos_shell *s);
+void screen_store_downloads_draw(struct playos_shell *s);
+bool screen_store_downloads_hud_owns(const struct playos_shell *s);
+bool screen_store_downloads_busy(const struct playos_shell *s);
+
+/* S119: Store runtime (store_runtime.c). */
+void shell_store_init(struct playos_shell *s);
+void shell_store_tick(struct playos_shell *s);
+int  shell_store_busy(const struct playos_shell *s);
+void shell_store_enter(struct playos_shell *s);
+void shell_store_load_sources(struct playos_shell *s);
+void shell_store_load_items(struct playos_shell *s);
+const PlayOSStoreSource *shell_store_active_source(
+    const struct playos_shell *s);
+void shell_store_select_source(struct playos_shell *s, int index, int refresh);
+void shell_store_refresh_active(struct playos_shell *s);
+void shell_store_retry(struct playos_shell *s);
+void shell_store_kick_queue(struct playos_shell *s);
+int  shell_store_start_action(struct playos_shell *s,
+                              const PlayOSStoreItem *it, const char *action);
+int  shell_store_start_uninstall(struct playos_shell *s, const char *app_id);
+void shell_store_detail_primary(struct playos_shell *s);
+void shell_store_open_detail(struct playos_shell *s, const char *app_id);
+void shell_store_open_downloads(struct playos_shell *s,
+                                enum playos_screen origin);
+int  shell_store_add_source_api(struct playos_shell *s,
+                                const PlayOSStoreSource *src);
+int  shell_store_remove_source_api(struct playos_shell *s,
+                                   const char *store_id);
+
+/* S119: one-frame touch tap consumer (main.c); returns 1 and consumes the
+ * latch when the tap point lies inside the rectangle. */
+int shell_input_touch_tap(struct playos_shell *s,
+                          float x, float y, float w, float h);
 
 /* OpenXMB User Profile screen (Stitch). */
 void screen_profile_enter(struct playos_shell *s);

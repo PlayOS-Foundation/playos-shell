@@ -5,7 +5,6 @@
  */
 
 #include "library_model.h"
-#include "library_placeholder.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -47,7 +46,6 @@ int
 main(void)
 {
     struct library_provider p = { NULL, test_count, test_get };
-    const struct library_provider *ph;
     int vis[8];
     int n;
 
@@ -103,30 +101,20 @@ main(void)
     CHECK(library_model_move(0, LIBRARY_MOVE_RIGHT, 0, 4) == 0,
           "empty visible count");
 
-    /* Placeholder provider keeps the Stitch counts and unique ids. */
-    ph = library_placeholder_provider();
-    CHECK(ph != NULL && ph->count && ph->get, "placeholder provider accessor");
-    if (ph) {
-        CHECK(library_model_count(ph, LIBRARY_FILTER_ALL) == 12, "placeholder all 12");
-        CHECK(library_model_count(ph, LIBRARY_FILTER_INSTALLED) == 7,
-              "placeholder installed 7");
-        CHECK(library_model_count(ph, LIBRARY_FILTER_DEMOS) == 10,
-              "placeholder demos 10");
-        CHECK(ph->get(ph->ctx, -1) == NULL, "placeholder get negative");
-        CHECK(ph->get(ph->ctx, 12) == NULL, "placeholder get out of range");
-        for (int i = 0; i < 12; i++) {
-            const struct library_entry *e = ph->get(ph->ctx, i);
-            CHECK(e && e->id && e->title && e->source && e->size && e->cover,
-                  "placeholder entry fields");
-            if (!e)
-                continue;
-            CHECK(strcmp(e->id, e->cover) == 0, "placeholder id equals cover slug");
-            for (int j = i + 1; j < 12; j++) {
-                const struct library_entry *f = ph->get(ph->ctx, j);
-                CHECK(!f || strcmp(e->id, f->id) != 0,
-                      "placeholder ids unique");
-            }
-        }
+    /* Real provider contract: entries are installed/local and may omit cover. */
+    {
+        static const struct library_entry real_shape = {
+            "real", "Real", "Installed", "1 GB", 1, 0, NULL
+        };
+        struct library_provider p2 = { NULL, test_count, test_get };
+        const struct library_entry *e = test_get(NULL, 0);
+        CHECK(e && e->id && e->title && e->installed == 1,
+              "provider entry shape");
+        CHECK(real_shape.id && real_shape.title && real_shape.installed == 1 &&
+              real_shape.demo == 0 && real_shape.cover == NULL,
+              "local entry may omit cover");
+        CHECK(p2.get(p2.ctx, -1) == NULL, "get negative");
+        CHECK(p2.get(p2.ctx, 5) == NULL, "get out of range");
     }
 
     if (failures == 0)

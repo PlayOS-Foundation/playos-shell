@@ -148,6 +148,30 @@ main(void)
     CHECK(input.db_from == 0 && input.db_remap.abs_left_x == 0,
           "input reset zero");
 
+    /* Sprint 119: Store states reset hooks. */
+    {
+        struct shell_store_state st_store;
+        struct shell_store_detail_state st_det;
+        struct shell_store_sources_state st_src;
+        struct shell_store_downloads_state st_dl;
+        memset(&st_store, 0x5a, sizeof(st_store));
+        shell_store_state_reset(&st_store);
+        CHECK(st_store.source_count == 0 && st_store.active_source == -1 &&
+              st_store.item_count == 0 && st_store.op == 0,
+              "store state reset sentinels");
+        memset(&st_det, 0x5a, sizeof(st_det));
+        shell_store_detail_state_reset(&st_det);
+        CHECK(st_det.app_id[0] == '\0' && st_det.confirm_uninstall == 0,
+              "store detail reset");
+        memset(&st_src, 0x5a, sizeof(st_src));
+        shell_store_sources_state_reset(&st_src);
+        CHECK(st_src.cursor == 0 && st_src.add_active == 0 &&
+              st_src.modal == 0, "store sources reset");
+        memset(&st_dl, 0x5a, sizeof(st_dl));
+        shell_store_downloads_state_reset(&st_dl);
+        CHECK(st_dl.cursor == 0 && st_dl.actions == 0, "store downloads reset");
+    }
+
     /* NULL pointers are safe no-ops. */
     shell_home_state_reset(NULL);
     shell_library_view_state_reset(NULL);

@@ -52,7 +52,8 @@ downloads_alloc(struct shell_downloads *q)
     for (int i = 0; i < q->count; i++) {
         struct shell_download_item *it = &q->items[i];
         if (it->state == SHELL_DOWNLOAD_ACTIVE ||
-            it->state == SHELL_DOWNLOAD_PAUSED)
+            it->state == SHELL_DOWNLOAD_PAUSED ||
+            it->state == SHELL_DOWNLOAD_QUEUED)
             continue;
         if (!oldest || it->updated_at < oldest->updated_at)
             oldest = it;
@@ -103,6 +104,53 @@ shell_downloads_begin(struct shell_downloads *q, const char *id,
     it->size_bytes = size_bytes > 0 ? size_bytes : 0;
     it->done_bytes = 0;
     copy_str(it->step, sizeof(it->step), "download");
+    it->started_at = now;
+    it->updated_at = now;
+    it->order = ++q->next_order;
+    q->dirty = true;
+    return it;
+}
+
+struct shell_download_item *
+shell_downloads_queue(struct shell_downloads *q, const char *id,
+                      const char *kind, const char *title,
+                      const char *subtitle, long long size_bytes,
+                      const char *source, const char *action,
+                      const char *version, double now)
+{
+    struct shell_download_item *it;
+
+    if (!q || !id || !id[0])
+        return NULL;
+    it = downloads_find(q, id);
+    if (!it) {
+        if (q->count >= SHELL_DOWNLOAD_MAX) {
+            /* Preflight: only allocate when eviction is possible. */
+            int live = 0;
+            for (int i = 0; i < q->count; i++) {
+                enum shell_download_state st = q->items[i].state;
+                if (st == SHELL_DOWNLOAD_ACTIVE ||
+                    st == SHELL_DOWNLOAD_PAUSED ||
+                    st == SHELL_DOWNLOAD_QUEUED)
+                    live++;
+            }
+            if (live >= SHELL_DOWNLOAD_MAX)
+                return NULL;
+        }
+        it = downloads_alloc(q);
+    }
+    if (!it)
+        return NULL;
+    downloads_fill(it, id, kind, title, subtitle);
+    copy_str(it->source, sizeof(it->source), source);
+    copy_str(it->action, sizeof(it->action), action);
+    copy_str(it->version, sizeof(it->version), version);
+    it->state = SHELL_DOWNLOAD_QUEUED;
+    it->percent = 0;
+    it->size_bytes = size_bytes > 0 ? size_bytes : 0;
+    it->done_bytes = 0;
+    copy_str(it->step, sizeof(it->step), "queued");
+    it->error[0] = '\0';
     it->started_at = now;
     it->updated_at = now;
     it->order = ++q->next_order;
@@ -228,6 +276,50 @@ shell_downloads_stop(struct shell_downloads *q, const char *id, double now)
     it->state = SHELL_DOWNLOAD_STOPPED;
     copy_str(it->step, sizeof(it->step), "stopped");
     it->updated_at = now;
+    q->dirty = true;
+    return true;
+}
+
+bool
+shell_downloads_activate(struct shell_downloads *q, const char *id, double now)
+{
+    struct shell_download_item *it = downloads_find(q, id);
+
+    if (!it)
+        return false;
+    if (it->state != SHELL_DOWNLOAD_QUEUED &&
+        it->state != SHELL_DOWNLOAD_PAUSED &&
+        it->state != SHELL_DOWNLOAD_FAILED &&
+        it->state != SHELL_DOWNLOAD_STOPPED)
+        return false;
+    it->state = SHELL_DOWNLOAD_ACTIVE;
+    it->percent = 0;
+    it->done_bytes = 0;
+    it->error[0] = '\0';
+    copy_str(it->step, sizeof(it->step), "download");
+    it->updated_at = now;
+    q->dirty = true;
+    return true;
+}
+
+bool
+shell_downloads_requeue(struct shell_downloads *q, const char *id, double now)
+{
+    struct shell_download_item *it = downloads_find(q, id);
+
+    if (!it)
+        return false;
+    if (it->state != SHELL_DOWNLOAD_PAUSED &&
+        it->state != SHELL_DOWNLOAD_FAILED &&
+        it->state != SHELL_DOWNLOAD_STOPPED)
+        return false;
+    it->state = SHELL_DOWNLOAD_QUEUED;
+    it->percent = 0;
+    it->done_bytes = 0;
+    it->error[0] = '\0';
+    copy_str(it->step, sizeof(it->step), "queued");
+    it->updated_at = now;
+    it->order = ++q->next_order;
     q->dirty = true;
     return true;
 }
@@ -437,22 +529,30 @@ dl_append_item(char *buf, size_t bufsz, size_t *pos,
                const struct shell_download_item *it, int first)
 {
     char e_id[160], e_kind[64], e_title[256], e_subtitle[320];
-    char e_step[96], e_error[320], chunk[2048];
+    char e_step[96], e_error[320], e_source[160], e_action[64], e_version[96];
+    char chunk[2048];
+    int saved_state = (it->state == SHELL_DOWNLOAD_QUEUED)
+                    ? (int)SHELL_DOWNLOAD_PAUSED : (int)it->state;
 
     if (dl_escape(it->id, e_id, sizeof(e_id)) != 0 ||
         dl_escape(it->kind, e_kind, sizeof(e_kind)) != 0 ||
         dl_escape(it->title, e_title, sizeof(e_title)) != 0 ||
         dl_escape(it->subtitle, e_subtitle, sizeof(e_subtitle)) != 0 ||
         dl_escape(it->step, e_step, sizeof(e_step)) != 0 ||
-        dl_escape(it->error, e_error, sizeof(e_error)) != 0)
+        dl_escape(it->error, e_error, sizeof(e_error)) != 0 ||
+        dl_escape(it->source, e_source, sizeof(e_source)) != 0 ||
+        dl_escape(it->action, e_action, sizeof(e_action)) != 0 ||
+        dl_escape(it->version, e_version, sizeof(e_version)) != 0)
         return -1;
     snprintf(chunk, sizeof(chunk),
              "%s{\"id\":\"%s\",\"kind\":\"%s\",\"title\":\"%s\","
-             "\"subtitle\":\"%s\",\"state\":%d,\"percent\":%d,"
+             "\"subtitle\":\"%s\",\"source\":\"%s\",\"action\":\"%s\","
+             "\"version\":\"%s\",\"state\":%d,\"percent\":%d,"
              "\"size\":%lld,\"done\":%lld,\"step\":\"%s\",\"error\":\"%s\","
              "\"started\":%lld,\"updated\":%lld,\"order\":%llu}",
              first ? "" : ",", e_id, e_kind, e_title, e_subtitle,
-             (int)it->state, it->percent, it->size_bytes, it->done_bytes,
+             e_source, e_action, e_version,
+             saved_state, it->percent, it->size_bytes, it->done_bytes,
              e_step, e_error,
              (long long)(it->started_at * 1000.0),
              (long long)(it->updated_at * 1000.0),
@@ -539,8 +639,13 @@ dl_parse_store(struct shell_downloads *q, const char *json)
                                    sizeof(it.subtitle));
         (void)json_util_get_string(obj, "step", it.step, sizeof(it.step));
         (void)json_util_get_string(obj, "error", it.error, sizeof(it.error));
+        (void)json_util_get_string(obj, "source", it.source, sizeof(it.source));
+        (void)json_util_get_string(obj, "action", it.action, sizeof(it.action));
+        (void)json_util_get_string(obj, "version", it.version, sizeof(it.version));
         if (!json_util_get_int(obj, "state", &state) ||
-            state < SHELL_DOWNLOAD_ACTIVE || state > SHELL_DOWNLOAD_STOPPED)
+            state < SHELL_DOWNLOAD_ACTIVE ||
+            (state > SHELL_DOWNLOAD_STOPPED &&
+             state != SHELL_DOWNLOAD_QUEUED))
             continue;
         it.state = (enum shell_download_state)state;
         (void)json_util_get_int(obj, "percent", &percent);
@@ -559,7 +664,10 @@ dl_parse_store(struct shell_downloads *q, const char *json)
         it.order = (unsigned long)(order > 0 ? order : 0);
         if (it.order > out.next_order)
             out.next_order = it.order;
-        if (it.state == SHELL_DOWNLOAD_ACTIVE) {
+        if (it.state == SHELL_DOWNLOAD_PAUSED &&
+            strcmp(it.step, "queued") == 0) {
+            it.state = SHELL_DOWNLOAD_QUEUED;
+        } else if (it.state == SHELL_DOWNLOAD_ACTIVE) {
             it.state = SHELL_DOWNLOAD_PAUSED;
             copy_str(it.step, sizeof(it.step), "interrupted");
         }

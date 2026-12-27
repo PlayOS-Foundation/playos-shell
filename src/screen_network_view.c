@@ -12,6 +12,7 @@
  */
 
 #include "shell.h"
+#include "downloads_ui.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 #include "shell_icons.h"
@@ -1264,24 +1265,10 @@ static int
 network_download_actions(const struct shell_download_item *it,
                          int ids[4], const char *labels[4])
 {
-    int n = 0;
-
-    if (!it)
-        return 0;
-    if (it->state == SHELL_DOWNLOAD_ACTIVE) {
-        labels[n] = "Pause";
-        ids[n++] = NET_DL_ACT_PAUSE;
-    } else if (it->state == SHELL_DOWNLOAD_PAUSED) {
-        labels[n] = "Resume";
-        ids[n++] = NET_DL_ACT_RESUME;
-    }
-    if (it->state == SHELL_DOWNLOAD_ACTIVE ||
-        it->state == SHELL_DOWNLOAD_PAUSED) {
-        labels[n] = "Stop";
-        ids[n++] = NET_DL_ACT_STOP;
-    }
-    labels[n] = "Remove";
-    ids[n++] = NET_DL_ACT_REMOVE;
+    enum shell_dl_action acts[4];
+    int n = shell_dl_action_list(it, acts, labels, 4);
+    for (int i = 0; i < n && i < 4; i++)
+        ids[i] = (int)acts[i];
     return n;
 }
 
@@ -1571,74 +1558,10 @@ network_downloads_apply_action(struct playos_shell *s,
                                int act)
 {
     struct shell_network_state *n = &s->network;
-    char id[64];
-    bool is_update;
 
     if (!it)
         return;
-    snprintf(id, sizeof(id), "%s", it->id);
-    is_update = (strcmp(id, "update") == 0);
-
-    switch (act) {
-    case NET_DL_ACT_PAUSE: {
-        bool ok = true;
-#ifdef PLAYOS_TRUSTED_IPC
-        if (is_update && playos_trusted_pause_download(-1) != 0)
-            ok = false;
-#endif
-        if (ok && shell_downloads_pause(&s->downloads, id, s->elapsed_time)) {
-            if (is_update)
-                shell_update_pause(&s->update_flow);
-            shell_set_toast(s, "Download paused");
-        } else {
-            shell_set_toast(s, "Could not pause download");
-        }
-        break;
-    }
-    case NET_DL_ACT_RESUME: {
-        bool ok = true;
-#ifdef PLAYOS_TRUSTED_IPC
-        if (is_update && playos_trusted_start_download(-1, NULL) != 0)
-            ok = false;
-#endif
-        if (ok && shell_downloads_resume(&s->downloads, id, s->elapsed_time)) {
-            if (is_update)
-                shell_update_resume(&s->update_flow);
-            shell_set_toast(s, "Download resumed");
-        } else {
-            shell_set_toast(s, "Could not resume download");
-        }
-        break;
-    }
-    case NET_DL_ACT_STOP: {
-#ifdef PLAYOS_TRUSTED_IPC
-        if (is_update)
-            (void)playos_trusted_stop_download(-1);
-#endif
-        if (shell_downloads_stop(&s->downloads, id, s->elapsed_time)) {
-            if (is_update)
-                shell_update_abort(&s->update_flow);
-            shell_set_toast(s, "Download stopped");
-        }
-        break;
-    }
-    case NET_DL_ACT_REMOVE: {
-        bool was_live = (it->state == SHELL_DOWNLOAD_ACTIVE ||
-                         it->state == SHELL_DOWNLOAD_PAUSED);
-#ifdef PLAYOS_TRUSTED_IPC
-        if (is_update && was_live)
-            (void)playos_trusted_stop_download(-1);
-#endif
-        if (is_update && was_live)
-            shell_update_abort(&s->update_flow);
-        shell_downloads_remove(&s->downloads, id);
-        shell_set_toast(s, "Download removed");
-        break;
-    }
-    default:
-        break;
-    }
-
+    shell_dl_apply_action(s, it, (enum shell_dl_action)act);
     n->dl_actions = 0;
     n->dl_action = 0;
     network_downloads_clamp(s);
