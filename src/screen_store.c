@@ -21,8 +21,8 @@
 
 #define STORE_ROW_H 92.0f
 #define STORE_ROW_GAP 10.0f
-#define STORE_LIST_TOP 182.0f
-#define STORE_PILL_Y 94.0f
+#define STORE_LIST_TOP 206.0f
+#define STORE_PILL_Y 146.0f
 #define STORE_PILL_H 52.0f
 
 static int
