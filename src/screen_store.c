@@ -389,14 +389,12 @@ screen_store_draw(struct playos_shell *s)
                           safe_x, safe_y + 76.0f * u,
                           xmb_font_scale(34.0f, u),
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
-    if (src) {
-        snprintf(line, sizeof(line), "%s  •  %s", src->name, src->store_id);
-        render_draw_text_face(RENDER_FONT_BODY, line,
-                              safe_x, safe_y + 76.0f * u + 46.0f * u,
-                              xmb_font_scale(14.0f, u),
-                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
-                              XMB_ON_SURF_VAR_B, 0.95f);
-    }
+    render_draw_text_face(RENDER_FONT_BODY,
+                          "Browse and install games from your stores",
+                          safe_x, safe_y + 76.0f * u + 46.0f * u,
+                          xmb_font_scale(14.0f, u),
+                          XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                          XMB_ON_SURF_VAR_B, 0.95f);
     if (st->loading || st->op_active) {
         const char *msg = st->op == SHELL_STORE_OP_REFRESH ||
                           st->op == SHELL_STORE_OP_NONE ? "Refreshing..." : "";

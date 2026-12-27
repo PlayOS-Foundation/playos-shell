@@ -24,7 +24,7 @@
 
 #define SRC_ROW_H 92.0f
 #define SRC_ROW_GAP 10.0f
-#define SRC_LIST_TOP 142.0f
+#define SRC_LIST_TOP 154.0f
 
 static const char *const k_field_names[4] = {
     "Store ID", "Store name", "Catalog URL", "Public key"

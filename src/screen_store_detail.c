@@ -329,11 +329,12 @@ screen_store_detail_draw(struct playos_shell *s)
         detail_action_rect(s, &bx, &by, &bw, &bh);
         detail_draw_button(bx, by, bw, bh, u, "A", label, 1,
                            XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B);
-        detail_uninstall_rect(s, &bx, &by, &bw, &bh);
-        detail_draw_button(bx, by, bw, bh, u, "X", "Uninstall",
-                           item && item->installed > 0 &&
-                           !s->store.op_active,
-                           1.0f, 0.45f, 0.45f);
+        if (item && item->installed > 0) {
+            detail_uninstall_rect(s, &bx, &by, &bw, &bh);
+            detail_draw_button(bx, by, bw, bh, u, "X", "Uninstall",
+                               !s->store.op_active,
+                               1.0f, 0.45f, 0.45f);
+        }
     }
     if (d->message[0]) {
         render_draw_text_face_clipped(RENDER_FONT_BODY, d->message,
@@ -346,7 +347,9 @@ screen_store_detail_draw(struct playos_shell *s)
                                       0.95f);
     }
     store_ui_hints(s, u, h - safe_y - 26.0f * u,
-                   "A Select / Install   B Back   X Uninstall");
+                   item && item->installed > 0
+                       ? "A Select   B Back   X Uninstall"
+                       : "A Select / Install   B Back");
 
     if (d->confirm_uninstall) {
         float mx = w * 0.24f, my = h * 0.30f;

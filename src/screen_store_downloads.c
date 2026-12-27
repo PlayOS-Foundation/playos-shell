@@ -20,7 +20,7 @@
 
 #define SDL_ROW_H 96.0f
 #define SDL_ROW_GAP 10.0f
-#define SDL_LIST_TOP 138.0f
+#define SDL_LIST_TOP 152.0f
 
 static int
 dl_visible_rows(const struct playos_shell *s)
