@@ -525,6 +525,10 @@ store_finish_event(struct playos_shell *s, const PlayOSStoreEvent *ev)
         s->store.library_dirty = 1;
         shell_store_load_items(s);
         store_clear_error(s);
+        if (strcmp(s->store_detail.app_id, app) == 0) {
+            s->store_detail.message[0] = '\0';
+            s->store_detail.message_error = 0;
+        }
         shell_toast_push(s, "Game uninstalled", 2.5);
         PLAYOS_LOG_I("store", "uninstalled app=%s", app);
     }
@@ -556,6 +560,13 @@ store_error_event(struct playos_shell *s, const PlayOSStoreEvent *ev)
         store_error_toast(s, code);
     } else if (s->store.op == SHELL_STORE_OP_UNINSTALL) {
         store_error_toast(s, code);
+        if (strcmp(s->store_detail.app_id, app) == 0) {
+            store_copy(s->store_detail.message,
+                       sizeof(s->store_detail.message),
+                       store_model_error_text(code));
+            s->store_detail.message_error = 1;
+            s->store_detail.message_at = s->elapsed_time;
+        }
     } else {
         store_error_toast(s, code);
     }
