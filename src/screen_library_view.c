@@ -450,6 +450,21 @@ library_draw_content(struct playos_shell *s, float u)
     show = n - first;
     if (show > page_size)
         show = page_size;
+    if (n <= 0) {
+        const char *msg = s->library_view.filter == LIBRARY_FILTER_DEMOS
+                              ? "No demos installed"
+                              : "No games installed";
+        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, msg,
+                              grid_x + 24.0f * u, grid_top + 40.0f * u,
+                              xmb_font_scale(24.0f, u),
+                              XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
+        render_draw_text_face(RENDER_FONT_BODY,
+                              "Open PlayOS Store from Home to download games.",
+                              grid_x + 24.0f * u, grid_top + 86.0f * u,
+                              xmb_font_scale(14.0f, u),
+                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                              XMB_ON_SURF_VAR_B, 0.95f);
+    }
     for (int slot = 0; slot < show; slot++) {
         int k = first + slot;
         int ei = vis[k];
