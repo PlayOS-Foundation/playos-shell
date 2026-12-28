@@ -113,6 +113,7 @@ void
 screen_store_enter(struct playos_shell *s)
 {
     struct shell_store_state *st = &s->store;
+    screen_library_load(s, false);
     shell_store_enter(s);
     store_clamp_scroll(s);
     if (st->item_count > 0)

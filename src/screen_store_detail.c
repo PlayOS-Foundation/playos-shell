@@ -49,6 +49,7 @@ screen_store_detail_enter(struct playos_shell *s)
     d->confirm_uninstall = 0;
     d->message[0] = '\0';
     d->message_error = 0;
+    screen_library_load(s, false);
     if (s->store.item_count == 0)
         shell_store_load_items(s);
 }
