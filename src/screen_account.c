@@ -12,11 +12,14 @@
 #include "shell.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
+#include "account_qr.h"
+#include "qr_codegen.h"
 
 #include "playos/playos_account.h"
 #include "playos/playos_input.h"
 
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -218,10 +221,18 @@ static int account_actions(struct playos_shell *s,
     return n;
 }
 
+static void account_clear_code(struct shell_account_state *a)
+{
+    a->code[0] = '\0';
+    a->url[0] = '\0';
+    a->qr_valid = 0;
+    a->qr_size = 0;
+}
+
 static void account_start_code(struct playos_shell *s)
 {
     struct shell_account_state *a = &s->account_ui;
-    char code[16] = {0}, url[256] = {0};
+    char code[16] = {0}, url[256] = {0}, qr_url[384] = {0};
     int rc;
 
     if (a->phase == SHELL_ACCOUNT_PHASE_ERROR) {
@@ -236,6 +247,12 @@ static void account_start_code(struct playos_shell *s)
     if (rc == 0) {
         snprintf(a->code, sizeof(a->code), "%s", code);
         snprintf(a->url, sizeof(a->url), "%s", url);
+        a->qr_valid = 0;
+        a->qr_size = 0;
+        if (account_qr_complete_url(qr_url, sizeof(qr_url), url, code) == 0 &&
+            account_qr_encode(qr_url, a->qr_buf, sizeof(a->qr_buf),
+                              &a->qr_size) == 0)
+            a->qr_valid = 1;
         a->phase = SHELL_ACCOUNT_PHASE_CODE;
         a->deadline = s->elapsed_time + 600.0;
         a->next_poll = s->elapsed_time + 1.0;
@@ -336,8 +353,7 @@ screen_account_update(struct playos_shell *s)
                     account_refresh(s);
                 } else {
                     a->phase = SHELL_ACCOUNT_PHASE_UNLINKED;
-                    a->code[0] = '\0';
-                    a->url[0] = '\0';
+                    account_clear_code(a);
                     account_message(s, "Link expired or was cancelled", 1);
                 }
             }
@@ -346,16 +362,14 @@ screen_account_update(struct playos_shell *s)
             a->phase == SHELL_ACCOUNT_PHASE_CODE) {
             (void)playos_account_cancel();
             a->phase = SHELL_ACCOUNT_PHASE_UNLINKED;
-            a->code[0] = '\0';
-            a->url[0] = '\0';
+            account_clear_code(a);
             account_message(s, "Link code expired", 1);
         }
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             shell_ui_tone_play(s, SHELL_TONE_BACK);
             (void)playos_account_cancel();
             a->phase = SHELL_ACCOUNT_PHASE_UNLINKED;
-            a->code[0] = '\0';
-            a->url[0] = '\0';
+            account_clear_code(a);
         }
         return;
     }
@@ -608,6 +622,33 @@ account_draw_identity(struct playos_shell *s, float x, float y, float w,
 }
 
 static void
+account_draw_qr(float x, float y, float side, const unsigned char *qr,
+                int size, float u)
+{
+    const int quiet = 4;
+    float total = (float)(size + quiet * 2);
+    float module = floorf(side / total);
+    float draw, qx, qy;
+
+    if (module < 2.0f)
+        module = 2.0f;
+    draw = module * total;
+    qx = floorf(x + (side - draw) * 0.5f);
+    qy = floorf(y);
+    render_draw_rect_rounded(qx, qy, draw, draw, 10.0f * u,
+                             0.97f, 0.98f, 0.99f, 1.0f);
+    for (int yy = 0; yy < size; yy++) {
+        for (int xx = 0; xx < size; xx++) {
+            if (!qrcodegen_getModule(qr, xx, yy))
+                continue;
+            render_draw_rect(qx + (float)(quiet + xx) * module,
+                             qy + (float)(quiet + yy) * module,
+                             module, module, 0.02f, 0.02f, 0.03f, 1.0f);
+        }
+    }
+}
+
+static void
 account_draw_code(struct playos_shell *s, float x, float y, float w, float h,
                   float u)
 {
@@ -617,7 +658,9 @@ account_draw_code(struct playos_shell *s, float x, float y, float w, float h,
     float title_s = xmb_font_scale(20.0f, u);
     float title_px = (float)render_font_size(title_s);
     float yc = y + pad;
+    float footer_y = y + h - pad - 24.0f * u;
     char cd[64];
+    int qr_layout = 0;
 
     account_panel(x, y, w, h, radius, 1, u);
     render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, "Link with a code",
@@ -626,50 +669,93 @@ account_draw_code(struct playos_shell *s, float x, float y, float w, float h,
     yc += title_px + 6.0f * u;
     {
         float ds = xmb_font_scale(13.0f, u);
-        render_draw_text_face(RENDER_FONT_BODY,
-                              "Open the address below on your phone or PC, enter this code and approve.",
-                              x + pad, yc, ds, XMB_ON_SURF_VAR_R,
-                              XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.95f);
-        yc += (float)render_font_size(ds) + 20.0f * u;
+        render_draw_text_face_clipped(RENDER_FONT_BODY,
+            "Scan the QR code with your phone camera and approve in your browser.",
+            x + pad, yc, ds, w - pad * 2.0f,
+            XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.95f);
+        yc += (float)render_font_size(ds) + 18.0f * u;
     }
-    {
-        float cs = xmb_font_scale(64.0f, u);
+
+    if (a->qr_valid && a->qr_size > 0) {
+        float avail = footer_y - yc - 8.0f * u;
+        float side = avail < w * 0.42f ? avail : w * 0.42f;
+        if (side > 300.0f * u)
+            side = 300.0f * u;
+        if (side >= 120.0f * u) {
+            float rx = x + pad + side + 30.0f * u;
+            float rw = x + w - pad - rx;
+            float ry = yc + 4.0f * u;
+            float ls = xmb_font_scale(12.0f, u);
+            float cs = xmb_font_scale(40.0f, u);
+            float us = xmb_font_scale(13.5f, u);
+            float fs = xmb_font_scale(13.0f, u);
+            float ms = xmb_font_scale(11.5f, u);
+
+            account_draw_qr(x + pad, yc, side, a->qr_buf, a->qr_size, u);
+            render_draw_text_face(RENDER_FONT_BODY_MEDIUM,
+                                  "Or enter this code at the link",
+                                  rx, ry, ls, XMB_ON_SURF_VAR_R,
+                                  XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.92f);
+            ry += (float)render_font_size(ls) + 8.0f * u;
+            render_draw_text_face(RENDER_FONT_MONO, a->code, rx, ry, cs,
+                                  XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
+            ry += (float)render_font_size(cs) + 14.0f * u;
+            render_draw_text_face_clipped(RENDER_FONT_MONO, a->url, rx, ry,
+                                          us, rw, XMB_PRIMARY_R,
+                                          XMB_PRIMARY_G, XMB_PRIMARY_B, 0.95f);
+            ry += (float)render_font_size(us) + 12.0f * u;
+            {
+                int left = (int)(a->deadline - s->elapsed_time);
+                if (left < 0) left = 0;
+                snprintf(cd, sizeof(cd), "Expires in %d:%02d",
+                         left / 60, left % 60);
+                render_draw_text_face(RENDER_FONT_BODY_MEDIUM, cd, rx, ry, fs,
+                                      XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                                      XMB_ON_SURF_VAR_B, 0.95f);
+                ry += (float)render_font_size(fs) + 8.0f * u;
+            }
+            render_draw_text_face(RENDER_FONT_BODY,
+                "No typing needed - scanning opens the link with the code filled in.",
+                rx, ry, ms, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                XMB_ON_SURF_VAR_B, 0.85f);
+            qr_layout = 1;
+        }
+    }
+
+    if (!qr_layout) {
+        float cs = xmb_font_scale(56.0f, u);
         float cpx = (float)render_font_size(cs);
         float cw = render_text_width_face(RENDER_FONT_MONO, a->code, cs);
-        float cx = x + (w - cw) * 0.5f;
+        float cx = x + pad + (w - pad * 2.0f - cw) * 0.5f;
         xmb_draw_glow(x + w * 0.5f, yc + cpx * 0.5f, w * 0.28f,
                       XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G, XMB_GLOW_CYAN_B, 0.22f);
         render_draw_text_face(RENDER_FONT_MONO, a->code, cx, yc, cs,
                               XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
-        yc += cpx + 18.0f * u;
+        yc += cpx + 16.0f * u;
+        {
+            float us = xmb_font_scale(15.0f, u);
+            render_draw_text_face_clipped(RENDER_FONT_MONO, a->url, x + pad, yc,
+                                          us, w - pad * 2.0f,
+                                          XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                          XMB_PRIMARY_B, 0.95f);
+            yc += (float)render_font_size(us) + 12.0f * u;
+        }
+        {
+            int left = (int)(a->deadline - s->elapsed_time);
+            float fs = xmb_font_scale(13.0f, u);
+            if (left < 0) left = 0;
+            snprintf(cd, sizeof(cd), "Expires in %d:%02d", left / 60, left % 60);
+            render_draw_text_face(RENDER_FONT_BODY_MEDIUM, cd, x + pad, yc, fs,
+                                  XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                                  XMB_ON_SURF_VAR_B, 0.95f);
+            yc += (float)render_font_size(fs) + 8.0f * u;
+            render_draw_text_face(RENDER_FONT_BODY,
+                "This screen updates by itself once you approve.",
+                x + pad, yc, xmb_font_scale(11.5f, u), XMB_ON_SURF_VAR_R,
+                XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.85f);
+        }
     }
-    {
-        float us = xmb_font_scale(15.0f, u);
-        render_draw_text_face_clipped(RENDER_FONT_MONO, a->url, x + pad, yc,
-                                      us, w - pad * 2.0f,
-                                      XMB_PRIMARY_R, XMB_PRIMARY_G,
-                                      XMB_PRIMARY_B, 0.95f);
-        yc += (float)render_font_size(us) + 12.0f * u;
-    }
-    {
-        int left = (int)(a->deadline - s->elapsed_time);
-        float fs = xmb_font_scale(13.0f, u);
-        float mscale = xmb_font_scale(11.5f, u);
-        if (left < 0) left = 0;
-        snprintf(cd, sizeof(cd), "Expires in %d:%02d", left / 60, left % 60);
-        render_draw_text_face(RENDER_FONT_BODY_MEDIUM, cd, x + pad, yc, fs,
-                              XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
-                              XMB_ON_SURF_VAR_B, 0.95f);
-        yc += (float)render_font_size(fs) + 8.0f * u;
-        render_draw_text_face(RENDER_FONT_BODY,
-                              "This screen updates by itself once you approve.",
-                              x + pad, yc, mscale, XMB_ON_SURF_VAR_R,
-                              XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.85f);
-    }
-    {
-        float ic_y = y + h - pad - 24.0f * u;
-        account_inline_key(x + pad, ic_y, "B", "Cancel", u, NULL);
-    }
+    account_inline_key(x + pad, footer_y, "B", "Cancel", u, NULL);
 }
 
 static void

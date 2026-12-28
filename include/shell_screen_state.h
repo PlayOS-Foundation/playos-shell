@@ -197,6 +197,9 @@ struct shell_account_state {
     int    error_code;
     char   code[16];
     char   url[256];
+    int    qr_valid;
+    int    qr_size;
+    unsigned char qr_buf[4000];
     char   account_name[96];
     char   email[128];
     char   password[128];
