@@ -217,6 +217,8 @@ set(SHELL_SOURCES
     src/store_backend.c
     src/store_runtime.c
     src/store_ui.c
+    src/store_icon_model.c
+    src/store_icon_cache.c
     src/screen_about.c
     src/dev_model.c
     src/bt_model.c
@@ -464,6 +466,13 @@ if(BUILD_TESTS)
         target_sources(test_store_model PRIVATE ${PLAYOS_RUNTIME_DIR}/src/store.c)
     endif()
     add_test(NAME store_model COMMAND test_store_model)
+
+    add_executable(test_store_icons
+        tests/test_store_icons.c
+        src/store_icon_model.c)
+    target_include_directories(test_store_icons PRIVATE src)
+    target_compile_options(test_store_icons PRIVATE -Wall -Wextra)
+    add_test(NAME store_icons COMMAND test_store_icons)
 
     # Sprint 54: pure shader-source translator, no GL/raylib link dependency
     add_executable(test_shader_compat tests/test_shader_compat.c)

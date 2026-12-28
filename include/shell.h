@@ -471,6 +471,7 @@ int  library_is_favorite(const struct playos_shell *s, int game_index);
 void library_favorite_toggle(struct playos_shell *s, int game_index);
 bool screen_library_draw_icon(struct playos_shell *s, int index,
                               float x, float y, float size, float alpha);
+int  screen_library_find_index(const struct playos_shell *s, const char *app_id);
 
 void screen_game_detail_enter(struct playos_shell *s);
 void screen_game_detail_update(struct playos_shell *s);

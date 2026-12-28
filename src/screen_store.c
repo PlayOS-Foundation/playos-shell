@@ -308,17 +308,15 @@ store_draw_item_row(struct playos_shell *s, float u, int slot, int idx)
     store_ui_panel(x, y, w, h, 18.0f * u, u, focused);
 
     /* Icon tile. */
-    render_draw_rect_rounded(x + pad, y + (h - icon) * 0.5f, icon, icon,
-                             14.0f * u, XMB_SURF_LOW_R, XMB_SURF_LOW_G,
-                             XMB_SURF_LOW_B, 0.9f);
-    if (!shell_icons_draw_lucide("package", x + pad + icon * 0.22f,
-                                 y + (h - icon) * 0.5f + icon * 0.22f,
-                                 icon * 0.56f, XMB_PRIMARY_R, XMB_PRIMARY_G,
-                                 XMB_PRIMARY_B, 0.95f))
-        shell_icons_draw_lucide("store", x + pad + icon * 0.22f,
-                                y + (h - icon) * 0.5f + icon * 0.22f,
-                                icon * 0.56f, XMB_PRIMARY_R, XMB_PRIMARY_G,
-                                XMB_PRIMARY_B, 0.95f);
+    {
+        const PlayOSStoreSource *src = shell_store_active_source(s);
+        const char *sid = src ? src->store_id : "";
+        render_draw_rect_rounded(x + pad, y + (h - icon) * 0.5f, icon, icon,
+                                 14.0f * u, XMB_SURF_LOW_R, XMB_SURF_LOW_G,
+                                 XMB_SURF_LOW_B, 0.9f);
+        store_ui_draw_icon(s, sid, it->app_id, it->version,
+                           x + pad, y + (h - icon) * 0.5f, icon, 1.0f);
+    }
 
     render_draw_text_face_clipped(RENDER_FONT_DISPLAY_SEMIBOLD, view.name,
                                   x + pad + icon + 16.0f * u,

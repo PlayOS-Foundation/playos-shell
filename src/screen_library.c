@@ -360,6 +360,20 @@ screen_library_load(struct playos_shell *s, bool force)
 
 /* ── Game icon access (Sprint 28) ─────────────────────────────────────── */
 
+int
+screen_library_find_index(const struct playos_shell *s, const char *app_id)
+{
+    int i;
+
+    if (!s || !app_id || !app_id[0])
+        return -1;
+    for (i = 0; i < s->game_count; i++) {
+        if (strcmp(s->game_ids[i], app_id) == 0)
+            return i;
+    }
+    return -1;
+}
+
 bool
 screen_library_draw_icon(struct playos_shell *s, int index,
                          float x, float y, float size, float alpha)

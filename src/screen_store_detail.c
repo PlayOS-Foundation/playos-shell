@@ -236,14 +236,9 @@ screen_store_detail_draw(struct playos_shell *s)
         render_draw_rect_rounded(safe_x + pad, card_y + pad, icon, icon,
                                  18.0f * u, XMB_SURF_LOW_R, XMB_SURF_LOW_G,
                                  XMB_SURF_LOW_B, 0.92f);
-        if (!shell_icons_draw_lucide("package", safe_x + pad + icon * 0.22f,
-                                     card_y + pad + icon * 0.22f,
-                                     icon * 0.56f, XMB_PRIMARY_R,
-                                     XMB_PRIMARY_G, XMB_PRIMARY_B, 0.95f))
-            shell_icons_draw_lucide("store", safe_x + pad + icon * 0.22f,
-                                    card_y + pad + icon * 0.22f,
-                                    icon * 0.56f, XMB_PRIMARY_R,
-                                    XMB_PRIMARY_G, XMB_PRIMARY_B, 0.95f);
+        store_ui_draw_icon(s, d->store_id, d->app_id,
+                           item ? item->version : "",
+                           safe_x + pad, card_y + pad, icon, 1.0f);
         tx = safe_x + pad + icon + 22.0f * u;
         render_draw_text_face_clipped(RENDER_FONT_DISPLAY_SEMIBOLD,
                                       view.name, tx, card_y + pad + 2.0f * u,

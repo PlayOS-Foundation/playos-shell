@@ -11,6 +11,7 @@
 #include "store_backend.h"
 #include "store_model.h"
 #include "downloads_ui.h"
+#include "store_icon_cache.h"
 #include "playos/playos_logging.h"
 
 #ifdef PLAYOS_TRUSTED_IPC
@@ -84,6 +85,7 @@ shell_store_init(struct playos_shell *s)
 
     if (!s)
         return;
+    store_icon_cache_clear();
     shell_store_state_reset(&s->store);
     shell_store_detail_state_reset(&s->store_detail);
     shell_store_sources_state_reset(&s->store_sources);
@@ -503,6 +505,7 @@ store_finish_event(struct playos_shell *s, const PlayOSStoreEvent *ev)
         if (ev->store_id[0] &&
             strcmp(ev->store_id, store_active_id(s)) == 0)
             shell_store_load_items(s);
+        store_icon_cache_clear();
     } else if (s->store.op == SHELL_STORE_OP_INSTALL ||
                s->store.op == SHELL_STORE_OP_UPDATE) {
         const struct shell_download_item *q =

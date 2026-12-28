@@ -152,7 +152,10 @@ screen_NAME_draw(struct playos_shell *s)
   placeholder tabs).
 - **Store family (S119, no dedicated Stitch design)**: Store, Store Detail, Store Sources
   and Store Downloads follow the OpenXMB Store language; dev mock is gated on
-  `PLAYOS_STORE_MOCK=1` + `/etc/playos/devd.enable`.
+  `PLAYOS_STORE_MOCK=1` + `/etc/playos/devd.enable`. Store rows and Store Detail render
+  real catalog icons from the S121 device icon cache (`store_icon_model`, `store_icon_cache`,
+  `store_ui_draw_icon`) with fallback cached Store icon → installed Library icon → Lucide
+  `package`/`store` glyph; missing icons never block navigation or refresh.
 - **Mapped/merged**: Media → `SCREEN_GALLERY` (screenshot gallery/albums; full Media design
   is future work); Wi-Fi, Downloads, Cloud & Remote → `SCREEN_NETWORK` tabs.
 - **Future only (no dead screens added)**: full Media library and the two remaining alternate

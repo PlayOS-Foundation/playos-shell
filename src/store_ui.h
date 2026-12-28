@@ -8,6 +8,10 @@
 
 struct playos_shell;
 
+void store_ui_draw_icon(struct playos_shell *s, const char *store_id,
+                        const char *app_id, const char *version,
+                        float x, float y, float size, float alpha);
+
 void store_ui_hints(struct playos_shell *s, float u, float y, const char *text);
 void store_ui_panel(float x, float y, float w, float h, float radius, float u,
                     int focused);

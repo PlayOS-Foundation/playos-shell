@@ -6,6 +6,8 @@
 #include "store_ui.h"
 
 #include "shell.h"
+#include "store_icon_cache.h"
+#include "shell_icons.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 #include "raylib.h"
@@ -22,6 +24,29 @@ store_ui_hints(struct playos_shell *s, float u, float y, const char *text)
     render_draw_text_face(RENDER_FONT_MONO, text,
                           XMB_SAFE_X * u, y, scale,
                           XMB_OUTLINE_R, XMB_OUTLINE_G, XMB_OUTLINE_B, 0.95f);
+}
+
+void
+store_ui_draw_icon(struct playos_shell *s, const char *store_id,
+                   const char *app_id, const char *version,
+                   float x, float y, float size, float alpha)
+{
+    int gi;
+
+    if (store_icon_cache_draw(s, store_id, app_id, version,
+                              x, y, size, alpha))
+        return;
+    gi = screen_library_find_index(s, app_id);
+    if (gi >= 0 && screen_library_draw_icon(s, gi, x, y, size, alpha))
+        return;
+    if (!shell_icons_draw_lucide("package", x + size * 0.22f,
+                                 y + size * 0.22f, size * 0.56f,
+                                 XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                 XMB_PRIMARY_B, 0.95f))
+        shell_icons_draw_lucide("store", x + size * 0.22f,
+                                y + size * 0.22f, size * 0.56f,
+                                XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                XMB_PRIMARY_B, 0.95f);
 }
 
 void
