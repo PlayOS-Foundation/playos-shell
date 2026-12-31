@@ -14,6 +14,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "shell_paths.h"
 #include "shell.h"
 #include "settings.h"
 #include "shell_fonts.h"
@@ -39,9 +40,9 @@
 #define SETTINGS_MAX_BYTES 16384
 #define SETTINGS_VERSION   1
 
-static char g_dir[256] = "/data/config";
+static char g_dir[256];
 static char g_sys_path[320];
-static char g_profiles_root[256] = "/data/profiles";
+static char g_profiles_root[256];
 static char g_profile_id[33] = "default";
 static char g_profile_dir[360];
 static char g_profile_path[400];
@@ -88,8 +89,18 @@ profile_id_valid(const char *id)
 }
 
 static void
+ensure_roots(void)
+{
+    if (g_dir[0] == '\0')
+        (void)shell_data_path(g_dir, sizeof(g_dir), "config");
+    if (g_profiles_root[0] == '\0')
+        (void)shell_data_path(g_profiles_root, sizeof(g_profiles_root), "profiles");
+}
+
+static void
 make_paths(void)
 {
+    ensure_roots();
     snprintf(g_sys_path, sizeof(g_sys_path), "%s/settings.json", g_dir);
     if (!profile_id_valid(g_profile_id))
         snprintf(g_profile_id, sizeof(g_profile_id), "default");
@@ -993,9 +1004,10 @@ settings_flush_now(struct playos_shell *s)
 void
 settings_init(const char *dir)
 {
+    g_dir[0] = '\0';
+    g_profiles_root[0] = '\0';
     if (dir && dir[0])
         snprintf(g_dir, sizeof(g_dir), "%s", dir);
-    snprintf(g_profiles_root, sizeof(g_profiles_root), "/data/profiles");
     snprintf(g_profile_id, sizeof(g_profile_id), "default");
     make_paths();
     g_dirty = false;

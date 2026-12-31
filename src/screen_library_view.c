@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "shell_paths.h"
 #include "shell.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
@@ -156,7 +157,7 @@ library_storage_text(char *out, size_t outsz)
 {
     struct statvfs st;
 
-    if (statvfs("/data", &st) == 0 && st.f_frsize > 0) {
+    if (statvfs(shell_data_dir(), &st) == 0 && st.f_frsize > 0) {
         unsigned long long gb = (unsigned long long)st.f_bavail
                               * (unsigned long long)st.f_frsize
                               / (1024ULL * 1024ULL * 1024ULL);

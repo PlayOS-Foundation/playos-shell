@@ -27,6 +27,18 @@
 #include <poll.h>
 #include <sys/stat.h>
 
+#include "shell_paths.h"
+
+/* Sprint 135: downloads.json lives under the data root (default /data). */
+static const char *
+shell_downloads_path(void)
+{
+    static char path[512];
+    if (path[0] == '\0' &&
+        shell_data_path(path, sizeof(path), "config/downloads.json") != 0)
+        snprintf(path, sizeof(path), "/data/config/downloads.json");
+    return path;
+}
 #include "raylib.h"
 
 static int cmp_double_asc(const void *a, const void *b)
@@ -596,7 +608,7 @@ shell_take_screenshot(struct playos_shell *s)
     struct timespec ts;
 
     if (shell_profile_subdir(s, "screenshots", dir, sizeof(dir)) != 0)
-        snprintf(dir, sizeof(dir), "/data/screenshots");
+        (void)shell_data_path(dir, sizeof(dir), "screenshots");
     mkdir(dir, 0755);   /* best-effort; /data persists on USB */
 
     clock_gettime(CLOCK_REALTIME, &ts);
@@ -690,7 +702,7 @@ playtime_id_ok(const char *id)
 static void
 playtime_path(const char *id, char *out, size_t out_sz)
 {
-    snprintf(out, out_sz, "/data/playtime/%s", id);
+    snprintf(out, out_sz, "%s/playtime/%s", shell_data_dir(), id);
 }
 
 void
@@ -720,7 +732,11 @@ playtime_write(const char *id, long total_seconds, long last_epoch)
     if (!playtime_id_ok(id))
         return;
 
-    mkdir("/data/playtime", 0755);
+    {
+        char pdir[512];
+        if (shell_data_path(pdir, sizeof(pdir), "playtime") == 0)
+            mkdir(pdir, 0755);
+    }
     char path[256], tmp[272];
     playtime_path(id, path, sizeof(path));
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
@@ -1171,7 +1187,12 @@ shell_debug_screen_present(void)
 
     if (wanted && wanted[0])
         return true;
-    f = fopen("/data/config/shell-debug-screen", "r");
+    {
+        char dbg_path[512];
+        if (shell_data_path(dbg_path, sizeof(dbg_path), "config/shell-debug-screen") != 0)
+            return false;
+        f = fopen(dbg_path, "r");
+    }
     if (!f)
         return false;
     present = fgets(value, sizeof(value), f) != NULL &&
@@ -1197,7 +1218,11 @@ shell_debug_screen_override(struct playos_shell *s)
     value[0] = '\0';
 
     if (!wanted || !wanted[0]) {
-        FILE *f = fopen("/data/config/shell-debug-screen", "r");
+        char dbg_path[512];
+        FILE *f;
+        if (shell_data_path(dbg_path, sizeof(dbg_path), "config/shell-debug-screen") != 0)
+            return;
+        f = fopen(dbg_path, "r");
         if (!f)
             return;
         if (!fgets(value, sizeof(value), f)) {
@@ -1386,9 +1411,16 @@ main(int argc, char *argv[])
     memset(&shell_state, 0, sizeof(shell_state));
     struct playos_shell *s = &shell_state;
     s->settings_pending_tab = -1;
+    /* Sprint 135: desktop-hosted session — early gate from the launcher env;
+     * the StatusReport below confirms it and carries the overlay flag. */
+    {
+        const char *sess = getenv("PLAYOS_SESSION");
+        s->session_mode = (sess && sess[0] && strcmp(sess, "0") != 0);
+        s->session_overlay = true;
+    }
     shell_update_flow_init(&s->update_flow);
     shell_downloads_init(&s->downloads);
-    (void)shell_downloads_load(&s->downloads, SHELL_DOWNLOADS_STORE_PATH);
+    (void)shell_downloads_load(&s->downloads, shell_downloads_path());
     shell_store_init(s);
     g_shell = s;
 
@@ -1402,7 +1434,12 @@ main(int argc, char *argv[])
     }
 
     /* S37: one versioned store, loaded before the first screen switch. */
-    settings_init("/data/config");
+    {
+        char cfg_dir[512];
+        if (shell_data_path(cfg_dir, sizeof(cfg_dir), "config") != 0)
+            snprintf(cfg_dir, sizeof(cfg_dir), "/data/config");
+        settings_init(cfg_dir);
+    }
     settings_load(s);
 
     s->output_width = 1920;
@@ -1476,10 +1513,16 @@ main(int argc, char *argv[])
          * fd and never serve the real request, deadlocking the shell. */
 #ifdef PLAYOS_TRUSTED_IPC
         {
-            char status_buf[256];
+            char status_buf[1024];
             if (playos_trusted_query_status(-1, status_buf,
                                             sizeof(status_buf)) == 0) {
-                PLAYOS_LOG_I("shell", "shell ready notification sent");
+                int sv = 0, ov = 1;
+                if (json_util_get_bool(status_buf, "session", &sv) && sv)
+                    s->session_mode = true;
+                if (json_util_get_bool(status_buf, "overlay", &ov))
+                    s->session_overlay = ov ? true : false;
+                PLAYOS_LOG_I("shell", "shell ready notification sent%s",
+                             s->session_mode ? " (session)" : "");
             } else {
                 PLAYOS_LOG_W("shell", "shell ready notification failed");
             }
@@ -1658,7 +1701,7 @@ main(int argc, char *argv[])
         if (shell_downloads_dirty(&s->downloads) &&
             s->elapsed_time >= downloads_next_save) {
             (void)shell_downloads_save(&s->downloads,
-                                       SHELL_DOWNLOADS_STORE_PATH);
+                                       shell_downloads_path());
             downloads_next_save = s->elapsed_time + 1.0;
         }
 
@@ -1871,7 +1914,9 @@ main(int argc, char *argv[])
                     json_util_get_string(ev_json, "path", path, sizeof(path));
                     json_util_get_string(ev_json, "version", version, sizeof(version));
                     (void)json_util_get_ll(ev_json, "size", &size);
-                    if (strncmp(path, "/data/updates/", 14) == 0) {
+                    char upd_prefix[512];
+                    shell_data_path(upd_prefix, sizeof(upd_prefix), "updates/");
+                    if (strncmp(path, upd_prefix, strlen(upd_prefix)) == 0) {
                         snprintf(s->update_bundle_path,
                                  sizeof(s->update_bundle_path), "%s", path);
                         s->update_bundle_found = true;
@@ -2190,7 +2235,7 @@ main(int argc, char *argv[])
     shell_cloud_worker_shutdown(s);
     settings_flush_now(s);
     if (shell_downloads_dirty(&s->downloads))
-        (void)shell_downloads_save(&s->downloads, SHELL_DOWNLOADS_STORE_PATH);
+        (void)shell_downloads_save(&s->downloads, shell_downloads_path());
     shell_audio_shutdown();
     if (g_shot_thumb_loaded) {
         UnloadTexture(g_shot_thumb);

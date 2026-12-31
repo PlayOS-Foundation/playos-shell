@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "shell_paths.h"
 #include "shell.h"
 #include "shell_background.h"
 #include "shell_theme.h"
@@ -76,7 +77,7 @@ about_collect(struct shell_about_state *st)
     }
 
     struct statvfs vfs;
-    if (statvfs("/data", &vfs) == 0) {
+    if (statvfs(shell_data_dir(), &vfs) == 0) {
         unsigned long long b = vfs.f_frsize ? vfs.f_frsize : vfs.f_bsize;
         st->free_mb = (unsigned long long)vfs.f_bavail * b / (1024ULL * 1024ULL);
         st->total_mb = (unsigned long long)vfs.f_blocks * b / (1024ULL * 1024ULL);
@@ -88,6 +89,13 @@ screen_about_enter(struct playos_shell *s)
 {
     shell_about_state_reset(&s->about);
     about_collect(&s->about);
+    if (s->session_mode) {
+        /* Sprint 135: hosted desktop session — be explicit about the fidelity
+         * limit (no Landlock/seccomp/uid sandbox in a dev session). */
+        snprintf(s->about.model, sizeof(s->about.model), "%s", "PlayOS Session");
+        snprintf(s->about.os, sizeof(s->about.os), "%s",
+                 "desktop session (no sandbox)");
+    }
 }
 
 void

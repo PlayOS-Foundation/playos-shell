@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "shell_paths.h"
 #include "shell.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
@@ -177,7 +178,7 @@ settings_area_summary(struct playos_shell *s, int idx, char *out,
     }
     case 7: {
         struct statvfs st;
-        if (statvfs("/data", &st) == 0 && st.f_frsize > 0) {
+        if (statvfs(shell_data_dir(), &st) == 0 && st.f_frsize > 0) {
             unsigned long long gb =
                 (unsigned long long)st.f_bavail *
                 (unsigned long long)st.f_frsize / (1024ULL * 1024ULL * 1024ULL);
@@ -244,7 +245,10 @@ settings_scan_update_bundle(struct playos_shell *s)
     s->update_bundle_found = false;
     s->update_bundle_path[0] = '\0';
 
-    DIR *dir = opendir("/data/updates");
+    char upd_dir[512];
+    if (shell_data_path(upd_dir, sizeof(upd_dir), "updates") != 0)
+        return false;
+    DIR *dir = opendir(upd_dir);
     if (!dir)
         return false;
 
@@ -269,7 +273,7 @@ settings_scan_update_bundle(struct playos_shell *s)
         }
 
         snprintf(s->update_bundle_path, sizeof(s->update_bundle_path),
-                 "/data/updates/%s", name);
+                 "%s/updates/%s", shell_data_dir(), name);
         s->update_bundle_found = true;
     }
 
@@ -328,7 +332,10 @@ settings_disk_removable(const char *disk_name)
 static bool
 settings_payload_on_device(const char *dev)
 {
-    const char *mnt = "/run/playos-payload-check";
+    char mnt_buf[512];
+    if (shell_runtime_path(mnt_buf, sizeof(mnt_buf), "payload-check") != 0)
+        return false;
+    const char *mnt = mnt_buf;
 
     /* Mount under /run, never /mnt: on an installed system / is a read-only
      * squashfs and mkdir("/mnt/...") fails there with EROFS. */
@@ -339,7 +346,7 @@ settings_payload_on_device(const char *dev)
         mount(dev, mnt, "ext4", MS_RDONLY, NULL) != 0)
         return false;
 
-    char squashfs[160], efi[160];
+    char squashfs[544], efi[544];
     snprintf(squashfs, sizeof(squashfs), "%s/rootfs.squashfs", mnt);
     snprintf(efi, sizeof(efi), "%s/BOOTX64.EFI", mnt);
 
@@ -434,6 +441,14 @@ screen_settings_wants_full_rate(const struct playos_shell *s)
 static void
 settings_refresh_hw_caps(struct playos_shell *s)
 {
+    if (s->session_mode) {
+        /* Sprint 135: no device sysfs / hardware policy in a desktop session. */
+        s->hw_cap_battery_limit = 0;
+        s->hw_cap_tdp = 0;
+        s->hw_cap_panel_overdrive = 0;
+        s->hw_cap_bluetooth = 0;
+        return;
+    }
     s->hw_cap_battery_limit =
         playos_device_has_capability("power.battery_limit") ? 1 : 0;
     s->hw_cap_tdp = playos_device_has_capability("power.tdp") ? 1 : 0;

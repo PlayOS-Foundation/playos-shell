@@ -9,6 +9,7 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 
 #include "playos/playos_input.h"
@@ -130,6 +131,10 @@ struct playos_shell {
     int    trophies_scope_valid;
     bool               running;
     bool               configured;
+
+    /* ── Desktop-hosted session (Sprint 135) ── */
+    bool   session_mode;    /* StatusReport session:true or PLAYOS_SESSION=1 */
+    bool   session_overlay; /* overlay process available (OSK)         */
 
     /* ── Local user profile (Sprint 21) ── */
     char   profile_id[33];        /* active signed-in profile id ("default", "uN", "guest") */
@@ -668,16 +673,20 @@ void screen_splash_draw(struct playos_shell *s);
 bool screen_splash_busy(const struct playos_shell *s);
 void shell_profile_color_rgb(const char *color, float *r, float *g, float *b);
 
-/* S21: build /data/profiles/<active-or-default>/<sub> (no trailing slash). */
+/* S21: build <data>/profiles/<active-or-default>/<sub> (no trailing slash).
+ * S135: honour PLAYOS_DATA_DIR so a host session never touches /data. */
 static inline int
 shell_profile_subdir(const struct playos_shell *s, const char *sub,
                      char *out, size_t outsz)
 {
     const char *pid = (s && s->profile_id[0]) ? s->profile_id : "default";
+    const char *root = getenv("PLAYOS_DATA_DIR");
     int n;
     if (!out || outsz == 0)
         return -1;
-    n = snprintf(out, outsz, "/data/profiles/%s/%s", pid, sub ? sub : "");
+    if (!root || !root[0])
+        root = "/data";
+    n = snprintf(out, outsz, "%s/profiles/%s/%s", root, pid, sub ? sub : "");
     return (n > 0 && (size_t)n < outsz) ? 0 : -1;
 }
 

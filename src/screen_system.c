@@ -183,6 +183,11 @@ screen_system_item_value(const struct playos_shell *s, int item,
         return;
     f = &s->update_flow;
 
+    if (s->session_mode && item >= 0 && item <= 3) {
+        /* S135: updates/installer are device-only in a desktop session. */
+        snprintf(out, outsz, "%s", "unavailable");
+        return;
+    }
     if (item == 12) {
         snprintf(out, outsz, "%s", "Open");
     } else if (item == 0) {
@@ -282,6 +287,10 @@ screen_power_item_value(const struct playos_shell *s, int item,
 void
 screen_system_activate(struct playos_shell *s, int item)
 {
+    if (s->session_mode && item >= 0 && item <= 3) {
+        shell_set_toast(s, "Not available in desktop session");
+        return;
+    }
     switch (item) {
     case 0: /* Check for Update */
         system_check_update(s);

@@ -9,6 +9,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "shell_paths.h"
 #include "shell.h"
 #include "shell_background.h"
 #include "shell_theme.h"
@@ -374,7 +375,8 @@ screen_gallery_enter(struct playos_shell *s)
     shell_gallery_state_reset(&s->gallery);
     if (shell_profile_subdir(s, "screenshots", s->gallery.dir,
                              sizeof(s->gallery.dir)) != 0)
-        snprintf(s->gallery.dir, sizeof(s->gallery.dir), "/data/screenshots");
+        (void)shell_data_path(s->gallery.dir, sizeof(s->gallery.dir),
+                              "screenshots");
 
     refresh_albums(s);
     rescan(s);

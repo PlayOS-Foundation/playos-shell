@@ -566,6 +566,16 @@ if(BUILD_TESTS)
     target_link_libraries(test_svg PRIVATE plutosvg)
     add_test(NAME svg COMMAND test_svg)
 
+    # Sprint 135: session path-root overrides (PLAYOS_DATA_DIR/PLAYOS_RUNTIME_DIR)
+    add_executable(test_shell_paths
+        tests/test_shell_paths.c)
+    target_include_directories(test_shell_paths PRIVATE src)
+    target_compile_definitions(test_shell_paths PRIVATE
+        _POSIX_C_SOURCE=200809L
+        _DEFAULT_SOURCE)
+    target_compile_options(test_shell_paths PRIVATE -Wall -Wextra)
+    add_test(NAME shell_paths COMMAND test_shell_paths)
+
     add_test(NAME screen_wiring
              COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-screen-wiring.sh
                           ${CMAKE_CURRENT_SOURCE_DIR})

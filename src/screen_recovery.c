@@ -7,6 +7,7 @@
  * rollback to the other A/B slot, and log viewing.
  */
 #define _DEFAULT_SOURCE 1
+#include "shell_paths.h"
 #include "shell.h"
 #include "shell_background.h"
 #include "shell_theme.h"
@@ -46,7 +47,10 @@ recovery_log_load(struct playos_shell *s)
     s->recovery_log_cursor = 0;
     s->recovery_log_content = 0;
 
-    DIR *d = opendir("/data/log");
+    char logdir[512];
+    if (shell_data_path(logdir, sizeof(logdir), "log") != 0)
+        return;
+    DIR *d = opendir(logdir);
     if (!d)
         return;
     struct dirent *e;
@@ -59,9 +63,9 @@ recovery_log_load(struct playos_shell *s)
                  sizeof(s->recovery_log_files[0]), "%.*s",
                  (int)(sizeof(s->recovery_log_files[0]) - 1), e->d_name);
 
-        char path[160];
-        snprintf(path, sizeof(path), "/data/log/%.*s",
-                 (int)(sizeof(path) - sizeof("/data/log/")), e->d_name);
+        char path[640];
+        snprintf(path, sizeof(path), "%s/%.*s", logdir,
+                 (int)(sizeof(path) - strlen(logdir) - 2), e->d_name);
         struct stat st;
         if (stat(path, &st) == 0) {
             s->recovery_log_sizes[i] = (long)st.st_size;
@@ -152,7 +156,12 @@ recovery_draw_log_list(struct playos_shell *s)
     float px = (float)render_font_size(scale);
     float step = px * 1.65f;
 
-    ui_header_draw(s, "System logs", "/data/log");
+    {
+        char logdir[512];
+        if (shell_data_path(logdir, sizeof(logdir), "log") != 0)
+            snprintf(logdir, sizeof(logdir), "/data/log");
+        ui_header_draw(s, "System logs", logdir);
+    }
     {
         struct ui_hint hints[2] = {
             { "A", "View" }, { "B", "Back" }
@@ -363,7 +372,7 @@ screen_recovery_update(struct playos_shell *s)
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH) &&
             s->recovery_log_count > 0) {
             snprintf(s->recovery_log_path, sizeof(s->recovery_log_path),
-                     "/data/log/%s",
+                     "%s/log/%s", shell_data_dir(),
                      s->recovery_log_files[s->recovery_log_cursor]);
             s->recovery_log_content = 1;
         }

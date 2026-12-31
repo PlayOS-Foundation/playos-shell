@@ -7,6 +7,7 @@
  *
  * SPDX-License-Identifier: MIT
  */
+#include "shell_paths.h"
 #include "shell.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
@@ -160,7 +161,14 @@ sources_finish_add(struct playos_shell *s)
     int allow_http, rc;
     const char *err = NULL;
 
-    allow_http = access("/data/config/allow-http-store", F_OK) == 0;
+    {
+        char allow_path[512];
+        if (shell_data_path(allow_path, sizeof(allow_path),
+                            "config/allow-http-store") == 0)
+            allow_http = access(allow_path, F_OK) == 0;
+        else
+            allow_http = 0;
+    }
     if (!store_model_valid_store_id(st->add_id))
         err = "Invalid store ID (letters/digits/._-)";
     else if (!st->add_name[0])

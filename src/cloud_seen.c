@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "shell_paths.h"
 #include "cloud_seen.h"
 #include "json_util.h"
 #include "playos-runtime/store.h"
@@ -17,8 +18,14 @@
 
 static const char *seen_path(void)
 {
+    static char path[512];
     const char *p = getenv("PLAYOS_CLOUD_SEEN_PATH");
-    return (p && p[0]) ? p : CLOUD_SEEN_DEFAULT_PATH;
+    if (p && p[0])
+        return p;
+    if (path[0] == '\0' &&
+        shell_data_path(path, sizeof(path), "config/cloud-last-seen.json") != 0)
+        snprintf(path, sizeof(path), "%s", CLOUD_SEEN_DEFAULT_PATH);
+    return path;
 }
 
 int cloud_seen_load(const char *profile_id, struct cloud_seen_state *out)
