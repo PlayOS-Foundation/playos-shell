@@ -521,36 +521,6 @@ update_modal_text(const struct shell_update_flow *f, char *title, size_t tsz,
     }
 }
 
-static void
-draw_progress_bar(float x, float y, float w, float h, int percent,
-                  const struct shell_theme *t)
-{
-    float frac = (float)percent / 100.0f;
-
-    render_draw_rect(x, y, w, h,
-                     t->text_r, t->text_g, t->text_b, 0.10f);
-    if (frac <= 0.0f)
-        frac = 0.04f; /* keep the bar visible while the percent is unknown */
-    if (frac > 1.0f)
-        frac = 1.0f;
-    render_draw_rect(x, y, w * frac, h,
-                     t->accent_r, t->accent_g, t->accent_b, 0.95f);
-}
-
-static void
-draw_hold_bar(float x, float y, float w, float h, float frac,
-              const struct shell_theme *t)
-{
-    if (frac < 0.0f)
-        frac = 0.0f;
-    if (frac > 1.0f)
-        frac = 1.0f;
-    render_draw_rect(x, y, w, h, t->text_r, t->text_g, t->text_b, 0.10f);
-    if (frac > 0.0f)
-        render_draw_rect(x, y, w * frac, h, t->accent_r, t->accent_g,
-                         t->accent_b, 0.95f);
-}
-
 static float
 modal_action_width(const char *key, const char *label, float scale)
 {
@@ -597,7 +567,6 @@ void
 screen_system_draw_modal(struct playos_shell *s)
 {
     const struct shell_theme *t = shell_theme_get();
-    int w = s->output_width;
     int h = s->output_height;
     float fh = (float)h;
     const char *title;
@@ -620,17 +589,15 @@ screen_system_draw_modal(struct playos_shell *s)
         title = "Power off PlayOS?";
     }
 
-    ui_glass_modal_backdrop((float)w, fh);
-    float bw = (float)w * 0.52f;
-    float bh = fh * (update_modal ? 0.30f : 0.24f);
-    float bx = ((float)w - bw) * 0.5f;
-    float by = (fh - bh) * 0.5f;
+    ui_rect box;
+    ui_modal_begin(s, 0.52f, update_modal ? 0.30f : 0.24f, &box);
+    float bw = box.w;
+    float bh = box.h;
+    float bx = box.x;
+    float by = box.y;
     float pad = fh * UI_SIDE_MARGIN_FRAC;
     float title_scale = ui_font_scale(fh, UI_FONT_DISPLAY_FRAC);
     float body_scale = ui_font_scale(fh, UI_FONT_BODY_FRAC);
-
-    ui_glass_panel(bx, by, bw, bh, fh * UI_CARD_RADIUS_FRAC * 1.8f,
-                   true, 1.0f);
     render_draw_text_bold(title, bx + pad, by + pad,
                           title_scale, t->text_r, t->text_g, t->text_b, 1.0f);
 
@@ -639,17 +606,26 @@ screen_system_draw_modal(struct playos_shell *s)
                          body_scale, t->text_r, t->text_g, t->text_b, 1.0f);
         if (s->update_flow.phase == SHELL_UPDATE_DOWNLOADING ||
             s->update_flow.phase == SHELL_UPDATE_APPLYING) {
-            draw_progress_bar(bx + pad, by + bh * 0.58f,
-                              bw - pad * 2.0f, fh * 0.012f,
-                              s->update_flow.percent, t);
+            struct ui_bar_colors colors = {
+                t->text_r, t->text_g, t->text_b, 0.10f,
+                t->accent_r, t->accent_g, t->accent_b, 0.95f
+            };
+            float frac = (float)s->update_flow.percent / 100.0f;
+            if (frac <= 0.0f)
+                frac = 0.04f; /* keep the bar visible while unknown */
+            ui_bar_draw(bx + pad, by + bh * 0.58f, bw - pad * 2.0f,
+                        fh * 0.012f, frac, 0.0f, &colors);
         }
     }
 
     if (s->power_confirm || s->update_restart_confirm) {
-        draw_hold_bar(bx + pad, by + bh * 0.52f, bw - pad * 2.0f,
-                      fh * 0.012f,
-                      shell_hold_confirm_progress(&s->power_hold,
-                                                  s->elapsed_time), t);
+        struct ui_bar_colors colors = {
+            t->text_r, t->text_g, t->text_b, 0.10f,
+            t->accent_r, t->accent_g, t->accent_b, 0.95f
+        };
+        ui_hold_gauge_draw(&s->power_hold, s->elapsed_time,
+                           bx + pad, by + bh * 0.52f, bw - pad * 2.0f,
+                           fh * 0.012f, 0.0f, &colors);
     }
 
     /* Explicit controller actions so each modal state shows how to proceed. */

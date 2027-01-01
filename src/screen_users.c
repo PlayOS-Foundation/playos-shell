@@ -714,21 +714,6 @@ users_draw_pill(float x, float y, float w, float h,
 }
 
 static void
-users_draw_hold_bar(const struct shell_hold_confirm *hc, double now,
-                    float x, float y, float w, float h)
-{
-    float progress = shell_hold_confirm_progress(hc, now);
-
-    if (h < 8.0f)
-        h = 8.0f;
-    users_draw_pill(x, y, w, h, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
-                    XMB_ON_SURF_VAR_B, 0.30f);
-    if (progress > 0.0f)
-        users_draw_pill(x, y, w * progress, h, XMB_PRIMARY_R, XMB_PRIMARY_G,
-                        XMB_PRIMARY_B, 1.0f);
-}
-
-static void
 users_text_center(const char *text, float cx, float y, float scale,
                   float r, float g, float b, float a, bool bold)
 {
@@ -1028,24 +1013,6 @@ users_draw_strip_node(struct playos_shell *s, int idx, float cx,
 }
 
 static void
-users_draw_modal_box(struct playos_shell *s, float bw_frac, float bh_frac,
-                     float *bx, float *by, float *bw, float *bh)
-{
-    float w = (float)s->output_width;
-    float h = (float)s->output_height;
-
-    ui_glass_modal_backdrop(w, h);
-
-    *bw = w * bw_frac;
-    *bh = h * bh_frac;
-    *bx = (w - *bw) * 0.5f;
-    *by = (h - *bh) * 0.5f;
-
-    ui_glass_panel(*bx, *by, *bw, *bh, h * UI_CARD_RADIUS_FRAC
-                                      * 1.8f, true, 1.0f);
-}
-
-static void
 users_draw_power(struct playos_shell *s)
 {
     float h = (float)s->output_height;
@@ -1057,7 +1024,9 @@ users_draw_power(struct playos_shell *s)
     if (s->users.power_confirm) {
         const char *title = (s->users.power_cursor == 1) ? "Restart PlayOS?"
                                                   : "Turn Off PlayOS?";
-        users_draw_modal_box(s, 0.42f, 0.30f, &bx, &by, &bw, &bh);
+        ui_rect box;
+        ui_modal_begin(s, 0.42f, 0.30f, &box);
+        bx = box.x; by = box.y; bw = box.w; bh = box.h;
         render_draw_text_bold("POWER", bx + bw * 0.07f, by + bh * 0.09f,
                               base * 0.28f, XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.85f);
         users_text_center(title, bx + bw * 0.5f, by + bh * 0.30f,
@@ -1068,13 +1037,24 @@ users_draw_power(struct playos_shell *s)
         users_text_center("Hold A to confirm",
                           bx + bw * 0.5f, by + bh * 0.66f, base * 0.30f,
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.85f, false);
-        users_draw_hold_bar(&s->users.power_hold, s->elapsed_time,
-                            bx + bw * 0.14f, by + bh * 0.78f, bw * 0.72f,
-                            h * 0.012f);
+        {
+            struct ui_bar_colors colors = {
+                XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.30f,
+                XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 1.0f
+            };
+            float bar_h = h * 0.012f;
+            if (bar_h < 8.0f)
+                bar_h = 8.0f;
+            ui_hold_gauge_draw(&s->users.power_hold, s->elapsed_time,
+                               bx + bw * 0.14f, by + bh * 0.78f,
+                               bw * 0.72f, bar_h, bar_h * 0.5f, &colors);
+        }
         return;
     }
 
-    users_draw_modal_box(s, 0.38f, 0.45f, &bx, &by, &bw, &bh);
+    ui_rect box;
+    ui_modal_begin(s, 0.38f, 0.45f, &box);
+    bx = box.x; by = box.y; bw = box.w; bh = box.h;
     render_draw_text_bold("POWER", bx + bw * 0.07f, by + bh * 0.075f,
                           base * 0.28f, XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.85f);
     render_draw_text_bold("Console", bx + bw * 0.07f, by + bh * 0.17f,
@@ -1117,7 +1097,9 @@ users_draw_manage(struct playos_shell *s)
         "Rename", "Change colour", "Delete"
     };
 
-    users_draw_modal_box(s, 0.40f, 0.45f, &bx, &by, &bw, &bh);
+    ui_rect box;
+    ui_modal_begin(s, 0.40f, 0.45f, &box);
+    bx = box.x; by = box.y; bw = box.w; bh = box.h;
     shell_profile_color_rgb(s->users.target_color, &cr, &cg, &cb);
 
     render_draw_text_bold("USER OPTIONS", bx + bw * 0.08f, by + bh * 0.075f,
@@ -1168,7 +1150,9 @@ users_draw_color(struct playos_shell *s)
     char cname[24];
     int i;
 
-    users_draw_modal_box(s, 0.52f, 0.38f, &bx, &by, &bw, &bh);
+    ui_rect box;
+    ui_modal_begin(s, 0.52f, 0.38f, &box);
+    bx = box.x; by = box.y; bw = box.w; bh = box.h;
     snprintf(title, sizeof(title), "%s",
              s->users.pending_create ? s->users.pending_name : s->users.target_name);
     render_draw_text_bold(s->users.pending_create ? "NEW USER" : "CHANGE COLOUR",
@@ -1228,7 +1212,9 @@ users_draw_delete(struct playos_shell *s)
         "Remove user only (keeps files)"
     };
 
-    users_draw_modal_box(s, 0.47f, 0.42f, &bx, &by, &bw, &bh);
+    ui_rect box;
+    ui_modal_begin(s, 0.47f, 0.42f, &box);
+    bx = box.x; by = box.y; bw = box.w; bh = box.h;
     snprintf(title, sizeof(title), "Delete %s?", s->users.target_name);
     render_draw_text_bold("DELETE USER", bx + bw * 0.07f, by + bh * 0.085f,
                           base * 0.28f, 1.0f, 0.55f, 0.52f, 0.90f);
@@ -1261,9 +1247,18 @@ users_draw_delete(struct playos_shell *s)
     users_text_center("Hold A to confirm",
                       bx + bw * 0.5f, by + bh * 0.79f, base * 0.30f,
                       XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.85f, false);
-    users_draw_hold_bar(&s->users.delete_hold, s->elapsed_time,
-                        bx + bw * 0.14f, by + bh * 0.86f, bw * 0.72f,
-                        h * 0.012f);
+    {
+        struct ui_bar_colors colors = {
+            XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.30f,
+            XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 1.0f
+        };
+        float bar_h = h * 0.012f;
+        if (bar_h < 8.0f)
+            bar_h = 8.0f;
+        ui_hold_gauge_draw(&s->users.delete_hold, s->elapsed_time,
+                           bx + bw * 0.14f, by + bh * 0.86f, bw * 0.72f,
+                           bar_h, bar_h * 0.5f, &colors);
+    }
 }
 
 bool

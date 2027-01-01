@@ -134,6 +134,7 @@ CMakeLists.txt
 - **Signal safety and input recovery (P1-S2):** SIGINT/SIGTERM/SIGUSR1 handlers set only `volatile sig_atomic_t` flags (`g_exit_signal`, `g_screenshot_request`); the exit log happens after the loop exits. Reserved/touch evdev fds are reopened by stored device path on `ENODEV`/`EBADF`/`EIO` at the 2 s rescan cadence; reserved nodes are deduped per path (`fd_table.c`) and closed before re-discovery.
 - **Canonical profile id (P1-S2):** profile switches go through `settings_canonical_profile_id()` (valid id, else `"default"`); `s->profile_id` and `PLAYOS_PROFILE_ID` are never set from an unvalidated id.
 - **Hold-to-confirm (P1-S5):** destructive/power confirms run through `shell_hold_confirm_update()`/`shell_hold_confirm_progress()` (`hold_confirm.c`): installer disk erase 3.0 s; recovery reset/rollback, System power/restart-to-apply, Users power/profile-delete and gallery deletes 1.5 s. A must be held, B cancels, modals draw a hold bar + cue. Gallery/Users toasts use the shared `shell_toast_push()` top toast; no per-screen message fields.
+- **Shared UI helpers (P2-S1):** progress/hold bars use `ui_bar_draw()`/`ui_hold_gauge_draw()` (`ui_chrome.c`), centered confirm/update modals use `ui_modal_begin()` (`layout_modal_box()`), and the installer hold completion goes through `installer_confirm_start()` only; do not re-open-code bar or modal geometry in screens.
 - **Screen routing (S71)**: Home's top-nav Network pill opens `SCREEN_NETWORK`, Settings opens `SCREEN_SETTINGS` (whose `System & Updates` card opens `SCREEN_SYSTEM`; the old Home Y-to-System shortcut is gone), Media opens `SCREEN_MEDIA` (its Captures tile opens `SCREEN_GALLERY`), Settings opens `SCREEN_SETTINGS`, and the Library tile opens `SCREEN_LIBRARY`. The top-right user pill is both clickable (touch tap handled in `main.c` via the touch evdev wake fd + Raylib touch state) and selectable with D-pad in Home's top nav (Games → Media → Network → User → Settings); selecting it opens `SCREEN_PROFILE`; B returns to the previous screen and X switches profile. B returns to Home preserving `home.tile`/`focus`/`nav` from Network/System/Library. The classic Media Bar path is retired — do not reintroduce `media_bar*` modules, `home.legacy`, or the old hidden Network route. Recovery is a boot mode (`PLAYOS_RECOVERY=1`) and Installer is launched from System — both rail-less.
 
 ## Visual system (Sprint 60, shared kit in Sprint 68)
@@ -164,9 +165,11 @@ CMakeLists.txt
   via its `*_hud_owns()` hook.
 - Classic fractional layout/typography roles live in `src/shell_tokens.h`; pure helpers in
   `src/layout_math.c` (vertical rail at 4–23% W, horizontal content focus at 60% W/50% H, top
-  HUD 6% H; `layout_hint_height()` is 0 because bottom hint bars were retired). Classic
+  HUD 6% H; `layout_hint_height()` is 0 because bottom hint bars were retired; P2-S1 adds
+  `layout_bar_fraction()` and `layout_modal_box()`). Classic
   screens use `ui_font_scale(h, UI_FONT_*_FRAC)` roles rather than `h/240*dpi_scale`.
-  `ui_chrome.c` owns glass panels/focus halos/chips/headers.
+  `ui_chrome.c` owns glass panels/focus halos/chips/headers plus the shared
+  `ui_bar_draw()`/`ui_hold_gauge_draw()`/`ui_modal_begin()` helpers (P2-S1).
 - `shell_background.c` draws the classic themed gradient + flowing ribbons + soft glows
   (`shell_background_draw()`); the phase (`s->bg_anim_time`) advances only while the shell is
   busy and freezes at idle and under `reduce_motion`. High-contrast/OLED render the gradient

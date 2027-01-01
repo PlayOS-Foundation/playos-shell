@@ -1,5 +1,5 @@
 /**
- * ui_chrome.c — S60 shared glass/card/chip/hint-bar helpers
+ * ui_chrome.c — S60 shared glass/card/chip + bar/modal helpers
  *
  * SPDX-License-Identifier: MIT
  */
@@ -9,6 +9,7 @@
 #include "ui_chrome.h"
 #include "shell_tokens.h"
 #include "layout_math.h"
+#include "hold_confirm.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -129,4 +130,54 @@ ui_header_draw(struct playos_shell *s, const char *title, const char *subtitle)
     }
     render_draw_rect(x, y + title_px * 1.05f, w - 2.0f * x, 1.0f,
                      t->dim_r, t->dim_g, t->dim_b, 0.18f);
+}
+
+void
+ui_bar_draw(float x, float y, float w, float h, float frac, float radius,
+            const struct ui_bar_colors *c)
+{
+    float f;
+
+    if (!c || w <= 0.0f || h <= 0.0f)
+        return;
+    f = layout_bar_fraction(frac);
+    if (radius > 0.0f) {
+        if (radius > h * 0.5f)
+            radius = h * 0.5f;
+        render_draw_rect_rounded(x, y, w, h, radius,
+                                 c->br, c->bg, c->bb, c->ba);
+        if (f > 0.0f)
+            render_draw_rect_rounded(x, y, w * f, h, radius,
+                                     c->fr, c->fg, c->fb, c->fa);
+    } else {
+        render_draw_rect(x, y, w, h, c->br, c->bg, c->bb, c->ba);
+        if (f > 0.0f)
+            render_draw_rect(x, y, w * f, h, c->fr, c->fg, c->fb, c->fa);
+    }
+}
+
+void
+ui_hold_gauge_draw(const struct shell_hold_confirm *hc, double now,
+                   float x, float y, float w, float h, float radius,
+                   const struct ui_bar_colors *c)
+{
+    if (!hc || !c)
+        return;
+    ui_bar_draw(x, y, w, h, shell_hold_confirm_progress(hc, now),
+                radius, c);
+}
+
+void
+ui_modal_begin(struct playos_shell *s, float wfrac, float hfrac, ui_rect *out)
+{
+    float w, h;
+
+    if (!s || !out)
+        return;
+    w = (float)s->output_width;
+    h = (float)s->output_height;
+    layout_modal_box(w, h, wfrac, hfrac, out);
+    ui_glass_modal_backdrop(w, h);
+    ui_glass_panel(out->x, out->y, out->w, out->h,
+                   h * UI_CARD_RADIUS_FRAC * 1.8f, true, 1.0f);
 }

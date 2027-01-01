@@ -107,6 +107,28 @@ main(void)
     CHECK(layout_category_step(2, 1, 5) == 3, "category step forward");
     CHECK(layout_category_step(0, 0, 0) == 0, "empty category list safe");
 
+    /* P2-S1: bar fill clamp + centered modal box. */
+    CHECK(layout_bar_fraction(-0.5f) == 0.0f, "negative bar fraction clamps to 0");
+    CHECK(layout_bar_fraction(0.0f) == 0.0f, "zero bar fraction stays 0");
+    CHECK(near(layout_bar_fraction(0.5f), 0.5f, 0.0001f), "half bar fraction");
+    CHECK(layout_bar_fraction(1.0f) == 1.0f, "full bar fraction");
+    CHECK(layout_bar_fraction(2.0f) == 1.0f, "overflow bar fraction clamps to 1");
+    CHECK(layout_bar_fraction(NAN) == 0.0f, "NaN bar fraction clamps to 0");
+
+    ui_rect box;
+    layout_modal_box(w, h, 0.52f, 0.30f, &box);
+    CHECK(near(box.w, w * 0.52f, 0.01f) && near(box.h, h * 0.30f, 0.01f),
+          "modal box 52% x 30%");
+    CHECK(near(box.x, (w - box.w) * 0.5f, 0.01f) &&
+          near(box.y, (h - box.h) * 0.5f, 0.01f), "modal box centered");
+    layout_modal_box(w, h, 0.84f, 0.58f, &box);
+    CHECK(near(box.w, w * 0.84f, 0.01f) && near(box.h, h * 0.58f, 0.01f) &&
+          near(box.y, (h - box.h) * 0.5f, 0.01f), "installer modal box centered");
+    layout_modal_box(w, h, 2.0f, -1.0f, &box);
+    CHECK(box.w == w && box.h == 0.0f && near(box.x, 0.0f, 0.01f),
+          "modal box fractions clamp");
+    layout_modal_box(w, h, 0.5f, 0.3f, NULL);
+
     if (failures == 0)
         printf("test_layout_math: all checks passed\n");
     return failures ? 1 : 0;

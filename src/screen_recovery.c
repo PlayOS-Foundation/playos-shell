@@ -434,12 +434,9 @@ screen_recovery_draw(struct playos_shell *s)
             ? "Reboots into the other system slot."
             : "Erases games, saves, screenshots and settings.";
         float cw = render_text_width_bold(title, title_scale);
-        float pw = w * 0.60f, ph = h * 0.42f;
-        float px = (w - pw) * 0.5f, py = (h - ph) * 0.5f;
-
-        ui_glass_modal_backdrop(w, h);
-        ui_glass_panel(px, py, pw, ph, h * UI_CARD_RADIUS_FRAC * 1.8f,
-                       true, 1.0f);
+        ui_rect box;
+        ui_modal_begin(s, 0.60f, 0.42f, &box);
+        float pw = box.w, ph = box.h, py = box.y;
         render_draw_text_bold(title, (w - cw) * 0.5f, py + ph * 0.16f,
                               title_scale, t->text_r, t->text_g, t->text_b,
                               1.0f);
@@ -450,21 +447,19 @@ screen_recovery_draw(struct playos_shell *s)
                          SHELL_COLOR_DANGER_B, 1.0f);
 
         {
+            struct ui_bar_colors colors = {
+                t->dim_r, t->dim_g, t->dim_b, 0.35f,
+                SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
+                SHELL_COLOR_DANGER_B, 1.0f
+            };
             float bar_w = pw * 0.66f;
             float bar_h = body_px * 0.80f;
             float bx = (w - bar_w) * 0.5f;
             float by = py + ph * 0.52f;
-            float progress = 0.0f;
             if (bar_h < 12.0f)
                 bar_h = 12.0f;
-            progress = shell_hold_confirm_progress(&s->recovery_hold,
-                                                   s->elapsed_time);
-            render_draw_rect_rounded(bx, by, bar_w, bar_h, bar_h * 0.5f,
-                                     t->dim_r, t->dim_g, t->dim_b, 0.35f);
-            render_draw_rect_rounded(bx, by, bar_w * progress, bar_h,
-                                     bar_h * 0.5f, SHELL_COLOR_DANGER_R,
-                                     SHELL_COLOR_DANGER_G,
-                                     SHELL_COLOR_DANGER_B, 1.0f);
+            ui_hold_gauge_draw(&s->recovery_hold, s->elapsed_time,
+                               bx, by, bar_w, bar_h, bar_h * 0.5f, &colors);
         }
 
         return;

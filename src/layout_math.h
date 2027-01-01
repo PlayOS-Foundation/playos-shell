@@ -36,4 +36,8 @@ int   layout_item_from_x(float w, float x, float offset, float pitch,
 
 int   layout_category_step(int current, int delta, int count);
 
+/* P2-S1 shared bar/modal geometry (pure, host-tested). */
+float layout_bar_fraction(float frac);
+void  layout_modal_box(float w, float h, float wfrac, float hfrac, ui_rect *out);
+
 #endif /* PLAYOS_LAYOUT_MATH_H */

@@ -156,3 +156,32 @@ layout_category_step(int current, int delta, int count)
         next += count;
     return next;
 }
+
+float
+layout_bar_fraction(float frac)
+{
+    if (!(frac > 0.0f))
+        return 0.0f;
+    if (frac > 1.0f)
+        return 1.0f;
+    return frac;
+}
+
+void
+layout_modal_box(float w, float h, float wfrac, float hfrac, ui_rect *out)
+{
+    if (!out)
+        return;
+    if (!(wfrac > 0.0f))
+        wfrac = 0.0f;
+    if (wfrac > 1.0f)
+        wfrac = 1.0f;
+    if (!(hfrac > 0.0f))
+        hfrac = 0.0f;
+    if (hfrac > 1.0f)
+        hfrac = 1.0f;
+    out->w = w * wfrac;
+    out->h = h * hfrac;
+    out->x = (w - out->w) * 0.5f;
+    out->y = (h - out->h) * 0.5f;
+}

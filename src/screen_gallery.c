@@ -756,14 +756,13 @@ draw_confirm(struct playos_shell *s)
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     char line[192];
-    float bw = w * 0.50f, bh = h * 0.30f;
-    float bx = (w - bw) * 0.5f, by = (h - bh) * 0.5f;
+    ui_rect box;
     float ts = ui_font_scale(h, UI_FONT_HEADER_FRAC);
     float ss = ui_font_scale(h, UI_FONT_BODY_FRAC);
 
-    ui_glass_modal_backdrop(w, h);
-    ui_glass_panel(bx, by, bw, bh, h * UI_CARD_RADIUS_FRAC * 1.8f,
-                   true, 1.0f);
+    ui_modal_begin(s, 0.50f, 0.30f, &box);
+    float bw = box.w, bh = box.h;
+    float bx = box.x, by = box.y;
     if (s->gallery.confirm_kind == 2) {
         snprintf(line, sizeof(line), "Delete album %.60s?", s->gallery.album_target);
         render_draw_text_bold_clipped(line, bx + bw * 0.07f, by + bh * 0.20f,
@@ -786,8 +785,11 @@ draw_confirm(struct playos_shell *s)
     {
         const char *cue = (s->gallery.confirm_kind == 2)
             ? "Hold A to delete album" : "Hold A to delete";
-        float progress = shell_hold_confirm_progress(&s->gallery.confirm_hold,
-                                                     s->elapsed_time);
+        struct ui_bar_colors colors = {
+            t->dim_r, t->dim_g, t->dim_b, 0.35f,
+            SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
+            SHELL_COLOR_DANGER_B, 1.0f
+        };
         float bar_w = bw * 0.72f;
         float bar_h = h * 0.012f;
         float bar_x = (w - bar_w) * 0.5f;
@@ -798,13 +800,9 @@ draw_confirm(struct playos_shell *s)
                          t->dim_r, t->dim_g, t->dim_b, 0.9f);
         if (bar_h < 10.0f)
             bar_h = 10.0f;
-        render_draw_rect_rounded(bar_x, bar_y, bar_w, bar_h, bar_h * 0.5f,
-                                 t->dim_r, t->dim_g, t->dim_b, 0.35f);
-        if (progress > 0.0f)
-            render_draw_rect_rounded(bar_x, bar_y, bar_w * progress, bar_h,
-                                     bar_h * 0.5f, SHELL_COLOR_DANGER_R,
-                                     SHELL_COLOR_DANGER_G,
-                                     SHELL_COLOR_DANGER_B, 1.0f);
+        ui_hold_gauge_draw(&s->gallery.confirm_hold, s->elapsed_time,
+                           bar_x, bar_y, bar_w, bar_h, bar_h * 0.5f,
+                           &colors);
     }
 }
 
@@ -822,10 +820,11 @@ static void
 draw_albums_modal(struct playos_shell *s)
 {
     const struct shell_theme *t = shell_theme_get();
-    float w = (float)s->output_width;
     float h = (float)s->output_height;
-    float bw = w * 0.52f, bh = h * 0.64f;
-    float bx = (w - bw) * 0.5f, by = (h - bh) * 0.5f;
+    ui_rect box;
+    ui_modal_begin(s, 0.52f, 0.64f, &box);
+    float bw = box.w, bh = box.h;
+    float bx = box.x, by = box.y;
     float ts = ui_font_scale(h, UI_FONT_HEADER_FRAC);
     float rs = ui_font_scale(h, UI_FONT_BODY_FRAC);
     float ss = ui_font_scale(h, UI_FONT_META_FRAC);
@@ -835,10 +834,6 @@ draw_albums_modal(struct playos_shell *s)
     float rh = h * 0.060f;
     float rx = bx + bw * 0.06f;
     float rw = bw * 0.88f;
-
-    ui_glass_modal_backdrop(w, h);
-    ui_glass_panel(bx, by, bw, bh, h * UI_CARD_RADIUS_FRAC * 1.8f,
-                   true, 1.0f);
     render_draw_text_bold("Albums", bx + bw * 0.06f, by + bh * 0.05f,
                           ts, t->text_r, t->text_g, t->text_b, 1.0f);
 
@@ -887,10 +882,11 @@ static void
 draw_move_modal(struct playos_shell *s)
 {
     const struct shell_theme *t = shell_theme_get();
-    float w = (float)s->output_width;
     float h = (float)s->output_height;
-    float bw = w * 0.52f, bh = h * 0.58f;
-    float bx = (w - bw) * 0.5f, by = (h - bh) * 0.5f;
+    ui_rect box;
+    ui_modal_begin(s, 0.52f, 0.58f, &box);
+    float bw = box.w, bh = box.h;
+    float bx = box.x, by = box.y;
     float ts = ui_font_scale(h, UI_FONT_HEADER_FRAC);
     float rs = ui_font_scale(h, UI_FONT_BODY_FRAC);
     float ss = ui_font_scale(h, UI_FONT_META_FRAC);
@@ -901,10 +897,6 @@ draw_move_modal(struct playos_shell *s)
     float rh = h * 0.060f;
     float rx = bx + bw * 0.06f;
     float rw = bw * 0.88f;
-
-    ui_glass_modal_backdrop(w, h);
-    ui_glass_panel(bx, by, bw, bh, h * UI_CARD_RADIUS_FRAC * 1.8f,
-                   true, 1.0f);
     render_draw_text_bold("Move to Album", bx + bw * 0.06f, by + bh * 0.06f,
                           ts, t->text_r, t->text_g, t->text_b, 1.0f);
     if (s->gallery.count > 0)
