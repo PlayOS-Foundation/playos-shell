@@ -281,7 +281,7 @@ screen_recovery_enter(struct playos_shell *s)
     s->recovery_log_count = 0;
     s->recovery_log_cursor = 0;
     s->recovery_log_line_count = 0;
-    s->recovery_hold_start = 0.0;
+    shell_hold_confirm_reset(&s->recovery_hold);
     s->recovery_hold_item = 0;
     s->recovery_scroll_next = 0.0;
     s->recovery_scroll_dir = 0;
@@ -349,27 +349,23 @@ screen_recovery_update(struct playos_shell *s)
     if (s->recovery_confirm) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             s->recovery_confirm = 0;
-            s->recovery_hold_start = 0.0;
+            shell_hold_confirm_reset(&s->recovery_hold);
             return;
         }
 
-        if (shell_input_button_held(s, PLAYOS_BUTTON_SOUTH)) {
-            if (s->recovery_hold_start == 0.0)
-                s->recovery_hold_start = s->elapsed_time;
-            if (s->elapsed_time - s->recovery_hold_start >= 1.5) {
-                int action = s->recovery_hold_item;
-                s->recovery_confirm = 0;
-                s->recovery_hold_start = 0.0;
-                if (action == 0) {
-                    PLAYOS_LOG_I("recovery", "factory reset requested");
-                    playos_trusted_factory_reset(-1, 1, 1, 1, 1, 1);
-                } else {
-                    PLAYOS_LOG_I("recovery", "rollback requested");
-                    recovery_rollback(s);
-                }
+        if (shell_hold_confirm_update(&s->recovery_hold,
+                shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
+                s->elapsed_time, SHELL_HOLD_CONFIRM_DEFAULT_S)) {
+            int action = s->recovery_hold_item;
+            s->recovery_confirm = 0;
+            shell_hold_confirm_reset(&s->recovery_hold);
+            if (action == 0) {
+                PLAYOS_LOG_I("recovery", "factory reset requested");
+                playos_trusted_factory_reset(-1, 1, 1, 1, 1, 1);
+            } else {
+                PLAYOS_LOG_I("recovery", "rollback requested");
+                recovery_rollback(s);
             }
-        } else {
-            s->recovery_hold_start = 0.0;   /* release cancels */
         }
         return;
     }
@@ -392,12 +388,12 @@ screen_recovery_update(struct playos_shell *s)
         case 2: /* Factory Reset */
             s->recovery_confirm = 1;
             s->recovery_hold_item = 0;
-            s->recovery_hold_start = 0.0;
+            shell_hold_confirm_reset(&s->recovery_hold);
             break;
         case 3: /* Rollback */
             s->recovery_confirm = 1;
             s->recovery_hold_item = 1;
-            s->recovery_hold_start = 0.0;
+            shell_hold_confirm_reset(&s->recovery_hold);
             break;
         case 4: /* View Logs */
             recovery_log_load(s);
@@ -461,11 +457,8 @@ screen_recovery_draw(struct playos_shell *s)
             float progress = 0.0f;
             if (bar_h < 12.0f)
                 bar_h = 12.0f;
-            if (s->recovery_hold_start > 0.0) {
-                progress = (float)((s->elapsed_time - s->recovery_hold_start)
-                                   / 1.5);
-                if (progress > 1.0f) progress = 1.0f;
-            }
+            progress = shell_hold_confirm_progress(&s->recovery_hold,
+                                                   s->elapsed_time);
             render_draw_rect_rounded(bx, by, bar_w, bar_h, bar_h * 0.5f,
                                      t->dim_r, t->dim_g, t->dim_b, 0.35f);
             render_draw_rect_rounded(bx, by, bar_w * progress, bar_h,

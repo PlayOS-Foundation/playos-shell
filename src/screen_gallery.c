@@ -59,8 +59,7 @@ static struct gallery_resources s_res;
 static void
 show_message(struct playos_shell *s, const char *msg, double secs)
 {
-    snprintf(s->gallery.message, sizeof(s->gallery.message), "%s", msg ? msg : "");
-    s->gallery.message_until = s->elapsed_time + secs;
+    shell_toast_push(s, msg ? msg : "", secs);
 }
 
 static void
@@ -427,9 +426,12 @@ screen_gallery_update(struct playos_shell *s)
     }
 
     if (s->gallery.confirm_kind == 1) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        if (shell_hold_confirm_update(&s->gallery.confirm_hold,
+                shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
+                s->elapsed_time, SHELL_HOLD_CONFIRM_DEFAULT_S)) {
             char path[512];
             entry_path(s, &s->gallery.entries[s->gallery.cursor], path, sizeof(path));
+            shell_hold_confirm_reset(&s->gallery.confirm_hold);
             if (unlink(path) == 0) {
                 show_message(s, "Screenshot deleted", 3.0);
                 s->gallery.confirm_kind = 0;
@@ -439,16 +441,21 @@ screen_gallery_update(struct playos_shell *s)
                 s->gallery.confirm_kind = 0;
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+            shell_hold_confirm_reset(&s->gallery.confirm_hold);
             s->gallery.confirm_kind = 0;
         }
         return;
     }
 
     if (s->gallery.confirm_kind == 2) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        if (shell_hold_confirm_update(&s->gallery.confirm_hold,
+                shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
+                s->elapsed_time, SHELL_HOLD_CONFIRM_DEFAULT_S)) {
+            shell_hold_confirm_reset(&s->gallery.confirm_hold);
             s->gallery.confirm_kind = 0;
             delete_album(s, s->gallery.album_target);
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+            shell_hold_confirm_reset(&s->gallery.confirm_hold);
             s->gallery.confirm_kind = 0;
         }
         return;
@@ -490,6 +497,7 @@ screen_gallery_update(struct playos_shell *s)
                    s->gallery.album_cursor <= s->gallery.album_count) {
             snprintf(s->gallery.album_target, sizeof(s->gallery.album_target), "%s",
                      s->gallery.albums[s->gallery.album_cursor - 1]);
+            shell_hold_confirm_reset(&s->gallery.confirm_hold);
             s->gallery.confirm_kind = 2;
         }
         return;
@@ -610,8 +618,10 @@ screen_gallery_update(struct playos_shell *s)
         load_full(s, s->gallery.cursor);
     }
 
-    if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH))
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
+        shell_hold_confirm_reset(&s->gallery.confirm_hold);
         s->gallery.confirm_kind = 1;
+    }
 }
 
 /* ── Drawing ───────────────────────────────────────────────────────────── */
@@ -772,6 +782,29 @@ draw_confirm(struct playos_shell *s)
         render_draw_text_bold_clipped(line, bx + bw * 0.08f, by + bh * 0.32f,
                                       ts, bw * 0.84f,
                                       t->text_r, t->text_g, t->text_b, 1.0f);
+    }
+    {
+        const char *cue = (s->gallery.confirm_kind == 2)
+            ? "Hold A to delete album" : "Hold A to delete";
+        float progress = shell_hold_confirm_progress(&s->gallery.confirm_hold,
+                                                     s->elapsed_time);
+        float bar_w = bw * 0.72f;
+        float bar_h = h * 0.012f;
+        float bar_x = (w - bar_w) * 0.5f;
+        float bar_y = by + bh * 0.72f;
+
+        render_draw_text(cue, (w - render_text_width(cue, ss)) * 0.5f,
+                         by + bh * 0.58f, ss,
+                         t->dim_r, t->dim_g, t->dim_b, 0.9f);
+        if (bar_h < 10.0f)
+            bar_h = 10.0f;
+        render_draw_rect_rounded(bar_x, bar_y, bar_w, bar_h, bar_h * 0.5f,
+                                 t->dim_r, t->dim_g, t->dim_b, 0.35f);
+        if (progress > 0.0f)
+            render_draw_rect_rounded(bar_x, bar_y, bar_w * progress, bar_h,
+                                     bar_h * 0.5f, SHELL_COLOR_DANGER_R,
+                                     SHELL_COLOR_DANGER_G,
+                                     SHELL_COLOR_DANGER_B, 1.0f);
     }
 }
 
@@ -950,22 +983,6 @@ screen_gallery_draw(struct playos_shell *s)
         }
     } else {
         draw_grid(s);
-    }
-
-    if (s->gallery.message[0] && s->elapsed_time < s->gallery.message_until) {
-        float ms = ui_font_scale(h, UI_FONT_BODY_FRAC) * 0.90f;
-        float mw = render_text_width(s->gallery.message, ms);
-        float mpx = (float)render_font_size(ms);
-        float ph = mpx * 1.85f;
-        float pw = mw + ph * 1.1f;
-        float py = h * 0.155f;
-        render_draw_rect_rounded((w - pw) * 0.5f, py, pw, ph,
-                                 ph * 0.5f, SHELL_COLOR_SCRIM_R,
-                                 SHELL_COLOR_SCRIM_G, SHELL_COLOR_SCRIM_B,
-                                 0.70f);
-        render_draw_text_clipped(s->gallery.message, (w - mw) * 0.5f,
-                                 py + (ph - mpx) * 0.42f, ms, pw * 0.92f,
-                                 t->text_r, t->text_g, t->text_b, 1.0f);
     }
 
     if (s->gallery.osk_open) {

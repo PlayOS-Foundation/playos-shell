@@ -282,7 +282,7 @@ struct playos_shell {
     char   recovery_log_files[24][96];
     long   recovery_log_sizes[24];
     long   recovery_log_mtimes[24];
-    double recovery_hold_start;     /* destructive confirm hold timer */
+    struct shell_hold_confirm recovery_hold; /* destructive confirm hold timer */
     int    recovery_hold_item;      /* 0 = factory reset, 1 = rollback */
     double recovery_scroll_next;
     int    recovery_scroll_dir;
@@ -352,6 +352,7 @@ struct playos_shell {
                                        3 = Check for Update, 4 = Apply Update,
                                        5 = Restart to Apply */
     bool   power_confirm;           /* confirmation dialog active */
+    struct shell_hold_confirm power_hold; /* power/update-restart confirm hold */
 
     /* ── Screenshot (COMMAND reserved button) ── */
     bool   screenshot_enabled;      /* capture on reserved button when true */
@@ -408,7 +409,7 @@ struct playos_shell {
     int    installer_count;
     int    installer_cursor;
     bool   installer_confirm;       /* hold-A confirmation stage active */
-    double installer_hold_start;    /* elapsed_time the A hold began, 0 = idle */
+    struct shell_hold_confirm installer_hold; /* installer confirm hold */
 
     /* S14.5-T4: the shell draws the install itself - no second fullscreen app.
      * The worker reports progress over the trusted socket and init relays it. */

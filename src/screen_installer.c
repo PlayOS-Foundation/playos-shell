@@ -42,7 +42,7 @@ installer_confirm_start(struct playos_shell *s)
 
     PLAYOS_LOG_I("shell", "installer: starting install to %s", target);
     s->installer_confirm = false;
-    s->installer_hold_start = 0.0;
+    shell_hold_confirm_reset(&s->installer_hold);
 #ifdef PLAYOS_TRUSTED_IPC
     /* S14.5-T4: validate the target, then start the screen-less worker. */
     char prep_err[192] = {0};
@@ -79,7 +79,7 @@ screen_installer_enter(struct playos_shell *s)
 {
     s->installer_confirm = false;
     s->install_stage = SHELL_INSTALL_IDLE;
-    s->installer_hold_start = 0.0;
+    shell_hold_confirm_reset(&s->installer_hold);
     /* P1-S1: the /sys/block disk scan runs off the render thread; the screen
      * shows "Scanning disks..." until the probe result arrives. */
     s->installer_count = 0;
@@ -129,66 +129,61 @@ screen_installer_update(struct playos_shell *s)
 
     if (s->installer_confirm) {
         /* Hold A for three seconds: a tap must never erase a disk. */
-        if (shell_input_button_held(s, PLAYOS_BUTTON_SOUTH)) {
-            if (s->installer_hold_start == 0.0)
-                s->installer_hold_start = s->elapsed_time;
-            if (s->elapsed_time - s->installer_hold_start >=
-                INSTALLER_HOLD_SECONDS) {
-                const char *target = s->installer_path[s->installer_cursor];
-                PLAYOS_LOG_I("shell", "installer: starting install to %s",
-                             target);
-                s->installer_confirm = false;
-                s->installer_hold_start = 0.0;
+        if (shell_hold_confirm_update(&s->installer_hold,
+                shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
+                s->elapsed_time, INSTALLER_HOLD_SECONDS)) {
+            const char *target = s->installer_path[s->installer_cursor];
+            PLAYOS_LOG_I("shell", "installer: starting install to %s",
+                         target);
+            s->installer_confirm = false;
+            shell_hold_confirm_reset(&s->installer_hold);
 #ifdef PLAYOS_TRUSTED_IPC
-                /* S14.5-T4: validate the target, then start the screen-less
-                 * worker. From here the shell owns the whole flow - progress,
-                 * completion and errors are drawn by this screen - so there is
-                 * no second fullscreen app and no visual seam. */
-                char prep_err[192] = {0};
-                if (playos_trusted_prepare_install(-1, target, prep_err,
-                                                   sizeof(prep_err)) != 0) {
-                    snprintf(s->install_error, sizeof(s->install_error), "%s",
-                             prep_err[0] ? prep_err : "Target cannot be installed");
-                    s->install_stage = SHELL_INSTALL_ERROR;
-                } else if (playos_trusted_start_installer_target(-1, target,
-                                     s->installer_payload_dev) != 0) {
-                    /* Synchronous: init answers whether the worker really started,
-                     * so a failure here becomes an error card instead of a
-                     * progress screen that can never advance. */
-                    snprintf(s->install_error, sizeof(s->install_error),
-                             "Could not start the install");
-                    s->install_stage = SHELL_INSTALL_ERROR;
-                } else {
-                    s->install_stage_since = s->elapsed_time;
-                    s->install_stage = SHELL_INSTALL_PROGRESS;
-                    s->install_step = 0;
-                    s->install_count = 8;
-                    s->install_percent = 0;
-                    snprintf(s->install_step_name, sizeof(s->install_step_name),
-                             "Starting install...");
-                }
-                /* S14.5-T4/T5: stay on this screen. The shell draws the progress,
-                 * the success card and the error card itself now, and switching
-                 * to Settings here is exactly what made a full, successful
-                 * install invisible on hardware: the shell logged all eight steps
-                 * and "install complete - showing the success card" while the
-                 * user watched the Settings screen. The old handoff had to step
-                 * aside for a separate installer app; there is no such app on this
-                 * path. */
-                return;
-#else
-                shell_set_toast(s, "Installer unavailable (no trusted IPC)");
-                shell_switch_screen(s, SCREEN_SETTINGS);
-                return;
-#endif
+            /* S14.5-T4: validate the target, then start the screen-less
+             * worker. From here the shell owns the whole flow - progress,
+             * completion and errors are drawn by this screen - so there is
+             * no second fullscreen app and no visual seam. */
+            char prep_err[192] = {0};
+            if (playos_trusted_prepare_install(-1, target, prep_err,
+                                               sizeof(prep_err)) != 0) {
+                snprintf(s->install_error, sizeof(s->install_error), "%s",
+                         prep_err[0] ? prep_err : "Target cannot be installed");
+                s->install_stage = SHELL_INSTALL_ERROR;
+            } else if (playos_trusted_start_installer_target(-1, target,
+                                 s->installer_payload_dev) != 0) {
+                /* Synchronous: init answers whether the worker really started,
+                 * so a failure here becomes an error card instead of a
+                 * progress screen that can never advance. */
+                snprintf(s->install_error, sizeof(s->install_error),
+                         "Could not start the install");
+                s->install_stage = SHELL_INSTALL_ERROR;
+            } else {
+                s->install_stage_since = s->elapsed_time;
+                s->install_stage = SHELL_INSTALL_PROGRESS;
+                s->install_step = 0;
+                s->install_count = 8;
+                s->install_percent = 0;
+                snprintf(s->install_step_name, sizeof(s->install_step_name),
+                         "Starting install...");
             }
-        } else {
-            s->installer_hold_start = 0.0;
+            /* S14.5-T4/T5: stay on this screen. The shell draws the progress,
+             * the success card and the error card itself now, and switching
+             * to Settings here is exactly what made a full, successful
+             * install invisible on hardware: the shell logged all eight steps
+             * and "install complete - showing the success card" while the
+             * user watched the Settings screen. The old handoff had to step
+             * aside for a separate installer app; there is no such app on this
+             * path. */
+            return;
+#else
+            shell_set_toast(s, "Installer unavailable (no trusted IPC)");
+            shell_switch_screen(s, SCREEN_SETTINGS);
+            return;
+#endif
         }
 
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             s->installer_confirm = false;
-            s->installer_hold_start = 0.0;
+            shell_hold_confirm_reset(&s->installer_hold);
         }
         return;
     }
@@ -199,8 +194,10 @@ screen_installer_update(struct playos_shell *s)
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN))
         s->installer_cursor = (s->installer_cursor + 1) % s->installer_count;
 
-    if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH))
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
         s->installer_confirm = true;
+        shell_hold_confirm_reset(&s->installer_hold);
+    }
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
         shell_switch_screen(s, SCREEN_SETTINGS);
@@ -388,12 +385,8 @@ screen_installer_draw(struct playos_shell *s)
         float progress = 0.0f;
         if (bar_h < 10.0f)
             bar_h = 10.0f;
-        if (s->installer_hold_start > 0.0) {
-            progress = (float)((s->elapsed_time - s->installer_hold_start) /
-                               INSTALLER_HOLD_SECONDS);
-            if (progress > 1.0f)
-                progress = 1.0f;
-        }
+        progress = shell_hold_confirm_progress(&s->installer_hold,
+                                               s->elapsed_time);
         {
             float xr, xg, xb;
             shell_accent_rgb(SHELL_THEME_SLOT_SYSTEM, &xr, &xg, &xb);

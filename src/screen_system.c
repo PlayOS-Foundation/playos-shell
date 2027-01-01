@@ -302,9 +302,10 @@ screen_system_activate(struct playos_shell *s, int item)
         system_apply_update(s);
         break;
     case 2: /* Restart to Apply */
-        if (s->update_flow.applied)
+        if (s->update_flow.applied) {
             s->update_restart_confirm = true;
-        else
+            shell_hold_confirm_reset(&s->power_hold);
+        } else
             shell_set_toast(s, "No update ready to apply");
         break;
     case 3: /* Install PlayOS */
@@ -365,15 +366,18 @@ void
 screen_system_update_modal(struct playos_shell *s)
 {
     if (s->update_restart_confirm) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        if (shell_hold_confirm_update(&s->power_hold,
+                shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
+                s->elapsed_time, SHELL_HOLD_CONFIRM_DEFAULT_S)) {
+            s->update_restart_confirm = false;
+            shell_hold_confirm_reset(&s->power_hold);
 #ifdef PLAYOS_TRUSTED_IPC
             PLAYOS_LOG_I("shell", "system: restart to apply confirmed");
             playos_trusted_reboot(-1);
-#else
-            s->update_restart_confirm = false;
 #endif
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             s->update_restart_confirm = false;
+            shell_hold_confirm_reset(&s->power_hold);
         }
         return;
     }
@@ -418,9 +422,14 @@ screen_system_update_modal(struct playos_shell *s)
     }
 
     if (s->power_confirm) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        if (shell_hold_confirm_update(&s->power_hold,
+                shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
+                s->elapsed_time, SHELL_HOLD_CONFIRM_DEFAULT_S)) {
+            int cursor = s->settings_power_cursor;
+            s->power_confirm = false;
+            shell_hold_confirm_reset(&s->power_hold);
 #ifdef PLAYOS_TRUSTED_IPC
-            if (s->settings_power_cursor == 1) {
+            if (cursor == 1) {
                 PLAYOS_LOG_I("shell", "power: reboot confirmed");
                 playos_trusted_reboot(-1);
             } else {
@@ -428,10 +437,11 @@ screen_system_update_modal(struct playos_shell *s)
                 playos_trusted_shutdown(-1);
             }
 #else
-            s->power_confirm = false;
+            (void)cursor;
 #endif
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             s->power_confirm = false;
+            shell_hold_confirm_reset(&s->power_hold);
         }
     }
 }
@@ -454,10 +464,12 @@ screen_power_activate(struct playos_shell *s, int item)
     case 1: /* Restart */
         s->settings_power_cursor = 1;
         s->power_confirm = true;
+        shell_hold_confirm_reset(&s->power_hold);
         break;
     case 2: /* Power Off */
         s->settings_power_cursor = 2;
         s->power_confirm = true;
+        shell_hold_confirm_reset(&s->power_hold);
         break;
     default:
         break;
@@ -523,6 +535,20 @@ draw_progress_bar(float x, float y, float w, float h, int percent,
         frac = 1.0f;
     render_draw_rect(x, y, w * frac, h,
                      t->accent_r, t->accent_g, t->accent_b, 0.95f);
+}
+
+static void
+draw_hold_bar(float x, float y, float w, float h, float frac,
+              const struct shell_theme *t)
+{
+    if (frac < 0.0f)
+        frac = 0.0f;
+    if (frac > 1.0f)
+        frac = 1.0f;
+    render_draw_rect(x, y, w, h, t->text_r, t->text_g, t->text_b, 0.10f);
+    if (frac > 0.0f)
+        render_draw_rect(x, y, w * frac, h, t->accent_r, t->accent_g,
+                         t->accent_b, 0.95f);
 }
 
 static float
@@ -619,6 +645,13 @@ screen_system_draw_modal(struct playos_shell *s)
         }
     }
 
+    if (s->power_confirm || s->update_restart_confirm) {
+        draw_hold_bar(bx + pad, by + bh * 0.52f, bw - pad * 2.0f,
+                      fh * 0.012f,
+                      shell_hold_confirm_progress(&s->power_hold,
+                                                  s->elapsed_time), t);
+    }
+
     /* Explicit controller actions so each modal state shows how to proceed. */
     {
         const char *k1 = NULL, *l1 = NULL;
@@ -630,7 +663,7 @@ screen_system_draw_modal(struct playos_shell *s)
         float y;
 
         if (s->update_restart_confirm) {
-            k1 = "A"; l1 = "Restart";
+            k1 = "HOLD A"; l1 = "Restart";
             k2 = "B"; l2 = "Cancel";
         } else if (update_modal) {
             switch (s->update_flow.phase) {
@@ -656,7 +689,7 @@ screen_system_draw_modal(struct playos_shell *s)
                 break;
             }
         } else if (s->power_confirm) {
-            k1 = "A"; l1 = "Confirm";
+            k1 = "HOLD A"; l1 = "Confirm";
             k2 = "B"; l2 = "Cancel";
         }
 

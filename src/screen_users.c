@@ -133,8 +133,7 @@ users_append(struct shell_users_state *st)
 static void
 show_message(struct playos_shell *s, const char *msg)
 {
-    snprintf(s->users.message, sizeof(s->users.message), "%s", msg ? msg : "");
-    s->users.message_until = s->elapsed_time + 3.5;
+    shell_toast_push(s, msg ? msg : "", 3.5);
 }
 
 static int
@@ -543,6 +542,7 @@ screen_users_update(struct playos_shell *s)
                    shell_input_button_pressed(s, PLAYOS_BUTTON_START)) {
             s->users.power_cursor = 0;
             s->users.power_confirm = 0;
+            shell_hold_confirm_reset(&s->users.power_hold);
             s->users.target_color[0] = '\0';
             s->users.mode = UM_POWER;
         }
@@ -551,10 +551,13 @@ screen_users_update(struct playos_shell *s)
 
     if (s->users.mode == UM_POWER) {
         if (s->users.power_confirm) {
-            if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+            if (shell_hold_confirm_update(&s->users.power_hold,
+                    shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
+                    s->elapsed_time, SHELL_HOLD_CONFIRM_DEFAULT_S)) {
+                int cursor = s->users.power_cursor;
                 settings_flush_now(s);
 #ifdef PLAYOS_TRUSTED_IPC
-                if (s->users.power_cursor == 1) {
+                if (cursor == 1) {
                     PLAYOS_LOG_I("users", "power: restart confirmed");
                     playos_trusted_reboot(-1);
                 } else {
@@ -562,9 +565,11 @@ screen_users_update(struct playos_shell *s)
                     playos_trusted_shutdown(-1);
                 }
 #endif
+                shell_hold_confirm_reset(&s->users.power_hold);
                 s->users.power_confirm = 0;
                 s->users.mode = UM_PICKER;
             } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+                shell_hold_confirm_reset(&s->users.power_hold);
                 s->users.power_confirm = 0;
             }
             return;
@@ -587,6 +592,7 @@ screen_users_update(struct playos_shell *s)
                 s->users.mode = UM_PICKER;
             } else {
                 s->users.power_confirm = 1;
+                shell_hold_confirm_reset(&s->users.power_hold);
             }
         }
         return;
@@ -612,6 +618,7 @@ screen_users_update(struct playos_shell *s)
                 s->users.mode = UM_COLOR;
             } else {
                 s->users.delete_cursor = 0;
+                shell_hold_confirm_reset(&s->users.delete_hold);
                 s->users.mode = UM_DELETE;
             }
         }
@@ -640,12 +647,18 @@ screen_users_update(struct playos_shell *s)
 
     if (s->users.mode == UM_DELETE) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) ||
-            shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN))
+            shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
             s->users.delete_cursor = !s->users.delete_cursor;
-        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+            shell_hold_confirm_reset(&s->users.delete_hold);
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+            shell_hold_confirm_reset(&s->users.delete_hold);
             s->users.mode = UM_PICKER;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            users_delete_profile(s, s->users.target_id, s->users.delete_cursor == 0);
+        } else if (shell_hold_confirm_update(&s->users.delete_hold,
+                shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
+                s->elapsed_time, SHELL_HOLD_CONFIRM_DEFAULT_S)) {
+            shell_hold_confirm_reset(&s->users.delete_hold);
+            users_delete_profile(s, s->users.target_id,
+                                 s->users.delete_cursor == 0);
         }
         return;
     }
@@ -698,6 +711,21 @@ users_draw_pill(float x, float y, float w, float h,
         return;
     }
     render_draw_rect_rounded(x, y, w, h, rad, r, g_c, b, a);
+}
+
+static void
+users_draw_hold_bar(const struct shell_hold_confirm *hc, double now,
+                    float x, float y, float w, float h)
+{
+    float progress = shell_hold_confirm_progress(hc, now);
+
+    if (h < 8.0f)
+        h = 8.0f;
+    users_draw_pill(x, y, w, h, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                    XMB_ON_SURF_VAR_B, 0.30f);
+    if (progress > 0.0f)
+        users_draw_pill(x, y, w * progress, h, XMB_PRIMARY_R, XMB_PRIMARY_G,
+                        XMB_PRIMARY_B, 1.0f);
 }
 
 static void
@@ -1037,6 +1065,12 @@ users_draw_power(struct playos_shell *s)
         users_text_center("Any open games will close.",
                           bx + bw * 0.5f, by + bh * 0.50f, base * 0.34f,
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.9f, false);
+        users_text_center("Hold A to confirm",
+                          bx + bw * 0.5f, by + bh * 0.66f, base * 0.30f,
+                          XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.85f, false);
+        users_draw_hold_bar(&s->users.power_hold, s->elapsed_time,
+                            bx + bw * 0.14f, by + bh * 0.78f, bw * 0.72f,
+                            h * 0.012f);
         return;
     }
 
@@ -1224,7 +1258,12 @@ users_draw_delete(struct playos_shell *s)
                                            : "The profile is removed; files stay on disk.",
                       bx + bw * 0.5f, by + bh * 0.72f, base * 0.32f,
                       XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.85f, false);
-
+    users_text_center("Hold A to confirm",
+                      bx + bw * 0.5f, by + bh * 0.79f, base * 0.30f,
+                      XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.85f, false);
+    users_draw_hold_bar(&s->users.delete_hold, s->elapsed_time,
+                        bx + bw * 0.14f, by + bh * 0.86f, bw * 0.72f,
+                        h * 0.012f);
 }
 
 bool
@@ -1235,7 +1274,7 @@ screen_users_busy(const struct playos_shell *s)
     if (s && !s->reduce_motion &&
         fabsf(s->users.pos - (float)s->users.cursor) > 0.002f)
         return true;
-    return s->users.message[0] && s && s->elapsed_time < s->users.message_until;
+    return false;
 }
 
 void
@@ -1309,23 +1348,8 @@ screen_users_draw(struct playos_shell *s)
         }
     }
 
-    if (!s->users.osk_open) {
-        if (s->users.message[0] && s->elapsed_time < s->users.message_until) {
-            float mscale = ui_font_scale(h, UI_FONT_BODY_FRAC);
-            float mw = render_text_width(s->users.message, mscale);
-            float mpx = (float)render_font_size(mscale);
-            float ph = mpx * 1.9f;
-            float pw = mw + ph * 1.2f;
-            float py = h * 0.80f;
-            render_draw_rect_rounded((w - pw) * 0.5f, py, pw, ph,
-                                     ph * 0.5f, 0.0f, 0.0f, 0.0f, 0.62f);
-            render_draw_text_clipped(s->users.message, (w - mw) * 0.5f,
-                                     py + (ph - mpx) * 0.42f, mscale,
-                                     pw * 0.92f,
-                                     0.95f, 0.97f, 1.0f, 1.0f);
-        }
+    if (!s->users.osk_open)
         shell_hud_draw_login(s);
-    }
 
     if (s->users.osk_open) {
         render_draw_rect(0.0f, 0.0f, w, h, 0.0f, 0.0f, 0.0f, 0.42f);

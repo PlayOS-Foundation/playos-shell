@@ -101,12 +101,18 @@ main(void)
         users.cap = 3;
     }
     users.cursor = 2;
-    users.message_until = 12.5;
+    users.power_hold.started_at = 3.0;
+    users.power_hold.duration = 1.5;
+    users.delete_hold.started_at = 4.0;
+    users.delete_hold.duration = 1.5;
     shell_users_state_reset(&users);
     CHECK(users.users == NULL && users.count == 0 && users.cap == 0,
           "users reset frees/zeroes heap and counts");
-    CHECK(users.cursor == 0 && users.message_until == 0.0 &&
-          users.osk_text[0] == '\0', "users reset scalar fields");
+    CHECK(users.cursor == 0 && users.power_hold.started_at == 0.0 &&
+          users.power_hold.duration == 0.0 &&
+          users.delete_hold.started_at == 0.0 &&
+          users.delete_hold.duration == 0.0 &&
+          users.osk_text[0] == '\0', "users reset scalar/hold fields");
     shell_users_state_reset(&users);  /* null pointer safe repeat */
 
     /* Gallery reset zeroes plain state; large struct on heap. */
@@ -119,10 +125,14 @@ main(void)
         snprintf(gallery->dir, sizeof(gallery->dir), "/tmp/x");
         snprintf(gallery->entries[0].name,
                  sizeof(gallery->entries[0].name), "shot.png");
+        gallery->confirm_hold.started_at = 5.0;
+        gallery->confirm_hold.duration = 1.5;
         shell_gallery_state_reset(gallery);
         CHECK(gallery->count == 0 && gallery->modal == 0 &&
-              gallery->dir[0] == '\0' && gallery->entries[0].name[0] == '\0',
-              "gallery reset zeroes state");
+              gallery->dir[0] == '\0' && gallery->entries[0].name[0] == '\0' &&
+              gallery->confirm_hold.started_at == 0.0 &&
+              gallery->confirm_hold.duration == 0.0,
+              "gallery reset zeroes state/hold");
         free(gallery);
     }
 

@@ -263,6 +263,7 @@ set(SHELL_SOURCES
     src/shell_svg.c
     src/xmb_ui.c
     src/layout_math.c
+    src/hold_confirm.c
     src/hud_model.c
     src/shell_hud.c
     src/shell_bar.c
@@ -697,11 +698,21 @@ if(BUILD_TESTS)
     target_compile_options(test_render_math PRIVATE -Wall -Wextra)
     add_test(NAME render_math COMMAND test_render_math)
 
+    # P1-S5: pure hold-to-confirm timing model
+    add_executable(test_hold_confirm
+        tests/test_hold_confirm.c
+        src/hold_confirm.c)
+    target_include_directories(test_hold_confirm PRIVATE src)
+    target_compile_definitions(test_hold_confirm PRIVATE
+        _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+    target_compile_options(test_hold_confirm PRIVATE -Wall -Wextra)
+    add_test(NAME hold_confirm COMMAND test_hold_confirm)
+
     # Tests must actually assert: the Release flags carry -DNDEBUG, which turns
     # every assert() into a no-op and made the whole suite vacuous (S49).
     foreach(t test_library_view test_theme test_timezone test_settings test_gallery
               test_update_flow test_shader_compat test_layout_math
-              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_svg test_perf_stats test_account_qr test_dev_model test_bt_model test_storage_model test_settings_hub test_cloud_models test_cloud_data test_cloud_worker test_shell_probe test_fd_table test_render_math)
+              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_svg test_perf_stats test_account_qr test_dev_model test_bt_model test_storage_model test_settings_hub test_cloud_models test_cloud_data test_cloud_worker test_shell_probe test_fd_table test_render_math test_hold_confirm)
         target_compile_options(${t} PRIVATE -UNDEBUG)
     endforeach()
 endif()

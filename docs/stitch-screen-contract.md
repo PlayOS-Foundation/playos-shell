@@ -88,8 +88,10 @@ primitives are the preferred drawing API (`render_draw_rect_rounded*`,
 4. **Render**: use `render_begin_frame(XMB_BG_DEEP_*)` + `xmb_draw_home_backdrop`/`xmb_draw_backdrop`
    + `xmb_draw_topbar`; keep all drawing in `render_*`/SDF helpers; no
    classic `ui_chrome`/`shell_background` calls on OpenXMB screens.
-5. **Behavior**: controller-only, B always back to the logical parent, A select/confirm; keep
-   actions free of blocking I/O on the render thread.
+5. **Behavior**: controller-only, B always back to the logical parent, A select/confirm;
+   destructive/power confirms require holding A (`shell_hold_confirm`) with a hold bar and cue;
+   toasts use the shared `shell_toast_push()`; keep actions free of blocking I/O on the render
+   thread.
 6. **Wiring check**: run `tools/check-screen-wiring.sh` (also a ctest). It must pass clean and
    fail if any enum screen loses a prototype, definition, switch case, PERF scene, debug route
    or state reset.

@@ -22,6 +22,7 @@
 #include "cloud_models.h"
 #include "library_model.h"
 #include "storage_model.h"
+#include "hold_confirm.h"
 #include "playos/playos_store.h"
 
 #define SHELL_GALLERY_MAX         512
@@ -152,6 +153,7 @@ struct shell_users_state {
     int    delete_cursor;
     int    power_cursor;
     int    power_confirm;
+    struct shell_hold_confirm power_hold;
     int    color_cursor;
     int    pending_create;
     char   pending_name[65];
@@ -161,8 +163,7 @@ struct shell_users_state {
     int    osk_open;
     int    osk_purpose;
     char   osk_text[PLAYOS_TEXT_MAX];
-    char   message[160];
-    double message_until;
+    struct shell_hold_confirm delete_hold;
 };
 
 struct shell_gallery_state {
@@ -180,12 +181,11 @@ struct shell_gallery_state {
     int    move_cursor;
     char   album_target[GALLERY_ALBUM_NAME_MAX];
     int    confirm_kind;
+    struct shell_hold_confirm confirm_hold;
     int    osk_open;
     int    osk_purpose;
     int    osk_then_move;
     char   osk_text[PLAYOS_TEXT_MAX];
-    char   message[160];
-    double message_until;
 };
 
 #define SHELL_ACCOUNT_PHASE_CHECKING   0

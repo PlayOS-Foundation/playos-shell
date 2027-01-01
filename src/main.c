@@ -1359,7 +1359,7 @@ shell_debug_screen_override(struct playos_shell *s)
         snprintf(s->installer_label[0], sizeof(s->installer_label[0]),
                  "Test internal disk");
         s->installer_confirm = true;
-        s->installer_hold_start = 0.0;
+        shell_hold_confirm_reset(&s->installer_hold);
     } else if (strcmp(wanted, "recovery_logs") == 0) {
         s->recovery_mode = 1;
         shell_switch_screen(s, SCREEN_RECOVERY);
@@ -1370,7 +1370,7 @@ shell_debug_screen_override(struct playos_shell *s)
         shell_switch_screen(s, SCREEN_RECOVERY);
         s->recovery_confirm = 1;
         s->recovery_hold_item = 0;
-        s->recovery_hold_start = 0.0;
+        shell_hold_confirm_reset(&s->recovery_hold);
     } else if (strcmp(wanted, "display") == 0 ||
                strcmp(wanted, "audio") == 0 ||
                strcmp(wanted, "power") == 0 ||
@@ -2043,9 +2043,10 @@ main(int argc, char *argv[])
                 s->power_confirm ||
                 s->update_restart_confirm ||
                 s->recovery_confirm ||
+                s->gallery.confirm_kind != 0 ||
                 s->recovery_log_view ||
                 s->installer_confirm ||
-                s->installer_hold_start > 0.0 ||
+                s->installer_hold.started_at > 0.0 ||
                 screen_splash_busy(s) ||
                 (s->current_screen == SCREEN_TROPHIES &&
                  screen_trophies_busy(s)) ||
