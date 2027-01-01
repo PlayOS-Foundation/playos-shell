@@ -222,6 +222,8 @@ set(SHELL_SOURCES
     src/screen_about.c
     src/dev_model.c
     src/bt_model.c
+    src/storage_model.c
+    src/screen_storage.c
     src/settings_hub_model.c
     src/screen_developer.c
     src/screen_account.c
@@ -515,7 +517,9 @@ if(BUILD_TESTS)
 
     add_executable(test_shell_state
         tests/test_shell_state.c
-        src/shell_screen_state.c)
+        src/shell_screen_state.c
+        src/storage_model.c
+        src/json_util.c)
     target_include_directories(test_shell_state PRIVATE
         src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR})
     target_compile_options(test_shell_state PRIVATE -Wall -Wextra)
@@ -595,6 +599,14 @@ if(BUILD_TESTS)
     target_compile_options(test_bt_model PRIVATE -Wall -Wextra)
     add_test(NAME bt_model COMMAND test_bt_model)
 
+    add_executable(test_storage_model
+        tests/test_storage_model.c
+        src/storage_model.c
+        src/json_util.c)
+    target_include_directories(test_storage_model PRIVATE src)
+    target_compile_options(test_storage_model PRIVATE -Wall -Wextra)
+    add_test(NAME storage_model COMMAND test_storage_model)
+
     add_executable(test_settings_hub
         tests/test_settings_hub.c
         src/settings_hub_model.c)
@@ -664,7 +676,7 @@ if(BUILD_TESTS)
     # every assert() into a no-op and made the whole suite vacuous (S49).
     foreach(t test_library_view test_theme test_timezone test_settings test_gallery
               test_update_flow test_shader_compat test_layout_math test_xmb_layout
-              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_svg test_perf_stats test_account_qr test_dev_model test_bt_model test_settings_hub test_cloud_models test_cloud_data test_cloud_worker)
+              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_svg test_perf_stats test_account_qr test_dev_model test_bt_model test_storage_model test_settings_hub test_cloud_models test_cloud_data test_cloud_worker)
         target_compile_options(${t} PRIVATE -UNDEBUG)
     endforeach()
 endif()

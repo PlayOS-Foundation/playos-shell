@@ -100,6 +100,7 @@ shell_perf_scene(enum playos_screen screen)
     case SCREEN_TROPHIES:    return "trophies";
     case SCREEN_LEADERBOARD: return "leaderboard";
     case SCREEN_DEVELOPER:   return "developer";
+    case SCREEN_STORAGE:     return "storage";
     default:                 return NULL;
     }
 }
@@ -1125,6 +1126,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     case SCREEN_TROPHIES:    screen_trophies_enter(s); break;
     case SCREEN_LEADERBOARD: screen_leaderboard_enter(s); break;
     case SCREEN_DEVELOPER:   screen_developer_enter(s); break;
+    case SCREEN_STORAGE:     screen_storage_enter(s); break;
     }
 }
 
@@ -1322,6 +1324,10 @@ shell_debug_screen_override(struct playos_shell *s)
     if (strcmp(wanted, "developer") == 0 ||
         strcmp(wanted, "dev") == 0) {
         shell_switch_screen(s, SCREEN_DEVELOPER);
+        return;
+    }
+    if (strcmp(wanted, "storage") == 0 || strcmp(wanted, "sdcard") == 0) {
+        shell_switch_screen(s, SCREEN_STORAGE);
         return;
     }
     if (strcmp(wanted, "settings") == 0) {
@@ -2008,6 +2014,7 @@ main(int argc, char *argv[])
             case SCREEN_TROPHIES:    screen_trophies_update(s); break;
             case SCREEN_LEADERBOARD: screen_leaderboard_update(s); break;
             case SCREEN_DEVELOPER:   screen_developer_update(s); break;
+            case SCREEN_STORAGE:     screen_storage_update(s); break;
             }
         }
 
@@ -2097,6 +2104,7 @@ main(int argc, char *argv[])
                 case SCREEN_TROPHIES:    screen_trophies_draw(s); break;
                 case SCREEN_LEADERBOARD: screen_leaderboard_draw(s); break;
                 case SCREEN_DEVELOPER:   screen_developer_draw(s); break;
+                case SCREEN_STORAGE:     screen_storage_draw(s); break;
                 }
                 if (s->splash.active)
                     screen_splash_draw(s);

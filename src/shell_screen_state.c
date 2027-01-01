@@ -71,6 +71,15 @@ shell_about_state_reset(struct shell_about_state *st)
 }
 
 void
+shell_storage_state_reset(struct shell_storage_state *st)
+{
+    if (!st)
+        return;
+    memset(st, 0, sizeof(*st));
+    storage_model_reset(&st->card);
+}
+
+void
 shell_account_state_reset(struct shell_account_state *st)
 {
     if (!st)

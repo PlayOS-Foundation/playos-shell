@@ -648,6 +648,8 @@ screen_settings_update(struct playos_shell *s)
                 settings_open_area(s, tab);
             } else if (idx == 6) {
                 shell_switch_screen(s, SCREEN_NETWORK);
+            } else if (idx == 7) {
+                shell_switch_screen(s, SCREEN_STORAGE);
             } else if (idx == 8) {
                 shell_switch_screen(s, SCREEN_SYSTEM);
             } else {

@@ -21,6 +21,7 @@
 #include "playos/playos_input.h"
 #include "cloud_models.h"
 #include "library_model.h"
+#include "storage_model.h"
 #include "playos/playos_store.h"
 
 #define SHELL_GALLERY_MAX         512
@@ -247,6 +248,16 @@ struct shell_about_state {
     unsigned long long total_mb;
 };
 
+/* Sprint 140: Storage & Saves (internal storage + removable microSD card). */
+struct shell_storage_state {
+    struct shell_storage_card card;
+    unsigned long long data_free_bytes;
+    unsigned long long data_total_bytes;
+    char   data_space[64];
+    char   card_space[96];
+    double poll_next;
+};
+
 struct shell_time_state {
     int    sel;
     int    synced;
@@ -339,6 +350,7 @@ void shell_splash_state_reset(struct shell_splash_state *st);
 void shell_users_state_reset(struct shell_users_state *st);
 void shell_gallery_state_reset(struct shell_gallery_state *st);
 void shell_about_state_reset(struct shell_about_state *st);
+void shell_storage_state_reset(struct shell_storage_state *st);
 void shell_account_state_reset(struct shell_account_state *st);
 void shell_account_register_state_reset(struct shell_account_register_state *st);
 void shell_time_state_reset(struct shell_time_state *st);

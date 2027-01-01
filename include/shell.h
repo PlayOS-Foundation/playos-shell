@@ -61,6 +61,7 @@ enum playos_screen {
     SCREEN_TROPHIES,      /* S113: PlayOSUniverse trophies/achievements */
     SCREEN_LEADERBOARD,   /* S113: per-game leaderboards */
     SCREEN_DEVELOPER,     /* S114: dev-image Developer Companion */
+    SCREEN_STORAGE,       /* S140: Storage & Saves — internal storage + microSD */
 };
 
 /* S33: persisted status-bar styles. */
@@ -106,6 +107,7 @@ struct playos_shell {
     struct shell_users_state        users;
     struct shell_gallery_state      gallery;
     struct shell_about_state        about;
+    struct shell_storage_state      storage;
     struct shell_time_state         time;
     struct shell_input_state        input;
     struct shell_network_state      network;
@@ -563,6 +565,11 @@ void screen_time_draw(struct playos_shell *s);
 void screen_about_enter(struct playos_shell *s);
 void screen_about_update(struct playos_shell *s);
 void screen_about_draw(struct playos_shell *s);
+
+/* Sprint 140: Storage & Saves (internal storage + removable microSD card). */
+void screen_storage_enter(struct playos_shell *s);
+void screen_storage_update(struct playos_shell *s);
+void screen_storage_draw(struct playos_shell *s);
 
 /* Sprint 114: Developer Companion (dev images only). */
 int  screen_developer_available(void);
