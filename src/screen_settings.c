@@ -2152,13 +2152,10 @@ draw_appearance_tab(struct playos_shell *s)
         float r, g, b;
         if (!a)
             continue;
-        if (a->is_auto)
-            shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &r, &g, &b);
-        else {
-            r = a->r;
-            g = a->g;
-            b = a->b;
-        }
+        /* P1-S3: every swatch shows the effective accent — fixed accents
+         * include the high-contrast lift, matching shell_accent_rgb() in the
+         * screens (palette cards above still preview the palette itself). */
+        shell_accent_rgb(SHELL_THEME_SLOT_SETTINGS, &r, &g, &b);
         draw_accent_swatch(s, l.x + 20.0f * l.u +
                            (float)i * (l.w * 0.14f),
                            accent_y + 40.0f * l.u,

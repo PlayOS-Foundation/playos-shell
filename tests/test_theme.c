@@ -140,6 +140,146 @@ main(void)
     CHECK(shell_accent_apply("auto") == 0 && shell_accent_index() == 0,
           "reset auto accent");
 
+    /* P1-S3: single effective accent for tokens, shell_accent_rgb() and the
+     * classic theme; the high-contrast lift applies once; a fixed accent owns
+     * the focus ring. */
+    {
+        static const float k_auto_slots[SHELL_THEME_SLOT_COUNT][3] = {
+            { 0.24f, 0.62f, 0.95f },   /* games */
+            { 0.65f, 0.45f, 0.95f },   /* settings */
+            { 0.20f, 0.75f, 0.65f },   /* network */
+            { 0.95f, 0.68f, 0.25f },   /* system */
+            { 0.95f, 0.38f, 0.36f },   /* power */
+        };
+        static const float k_auto_default[3] = { 0.30f, 0.60f, 1.00f };
+
+        for (int pi = 0; pi < shell_palette_count(); pi++) {
+            const struct shell_palette_desc *pd = shell_palette_at(pi);
+            int hc;
+            float base_glow[3], base_wave[3], base_primary[3], base_focus[3];
+
+            CHECK(pd != NULL, "matrix: palette desc");
+            if (!pd)
+                continue;
+            hc = strcmp(pd->id, "high-contrast") == 0;
+            CHECK(shell_theme_apply(pd->id) == 0, "matrix: apply palette");
+            CHECK(shell_accent_apply("auto") == 0, "matrix: apply auto");
+
+            base_glow[0] = xmb_colors()->glow_cyan_r;
+            base_glow[1] = xmb_colors()->glow_cyan_g;
+            base_glow[2] = xmb_colors()->glow_cyan_b;
+            base_wave[0] = xmb_colors()->wave_r;
+            base_wave[1] = xmb_colors()->wave_g;
+            base_wave[2] = xmb_colors()->wave_b;
+            base_primary[0] = xmb_colors()->primary_r;
+            base_primary[1] = xmb_colors()->primary_g;
+            base_primary[2] = xmb_colors()->primary_b;
+            base_focus[0] = xmb_colors()->focus_r;
+            base_focus[1] = xmb_colors()->focus_g;
+            base_focus[2] = xmb_colors()->focus_b;
+            CHECK(near(shell_theme_get()->accent_r, xmb_colors()->primary_r) &&
+                  near(shell_theme_get()->accent_g, xmb_colors()->primary_g) &&
+                  near(shell_theme_get()->accent_b, xmb_colors()->primary_b),
+                  "matrix: classic accent matches XMB primary (auto)");
+            CHECK(near(shell_theme_get()->focus_r, xmb_colors()->focus_r) &&
+                  near(shell_theme_get()->focus_g, xmb_colors()->focus_g) &&
+                  near(shell_theme_get()->focus_b, xmb_colors()->focus_b),
+                  "matrix: classic focus matches XMB focus (auto)");
+
+            for (int ai = 0; ai < shell_accent_count(); ai++) {
+                const struct shell_accent_desc *ad = shell_accent_at(ai);
+
+                CHECK(ad != NULL, "matrix: accent desc");
+                if (!ad)
+                    continue;
+                CHECK(shell_accent_apply(ad->id) == 0, "matrix: apply accent");
+
+                if (ad->is_auto) {
+                    for (int slot = 0; slot < SHELL_THEME_SLOT_COUNT; slot++) {
+                        float er = k_auto_slots[slot][0];
+                        float eg = k_auto_slots[slot][1];
+                        float eb = k_auto_slots[slot][2];
+
+                        if (hc) {
+                            er = er * 0.60f + 0.40f;
+                            eg = eg * 0.60f + 0.40f;
+                            eb = eb * 0.60f + 0.40f;
+                        }
+                        shell_accent_rgb(slot, &r, &g, &b);
+                        CHECK(near(r, er) && near(g, eg) && near(b, eb),
+                              "matrix: auto slot effective colour");
+                    }
+                    {
+                        float er = k_auto_default[0];
+                        float eg = k_auto_default[1];
+                        float eb = k_auto_default[2];
+
+                        if (hc) {
+                            er = er * 0.60f + 0.40f;
+                            eg = eg * 0.60f + 0.40f;
+                            eb = eb * 0.60f + 0.40f;
+                        }
+                        shell_accent_rgb(99, &r, &g, &b);
+                        CHECK(near(r, er) && near(g, eg) && near(b, eb),
+                              "matrix: auto default slot fallback");
+                    }
+                    CHECK(near(xmb_colors()->glow_cyan_r, base_glow[0]) &&
+                          near(xmb_colors()->glow_cyan_g, base_glow[1]) &&
+                          near(xmb_colors()->glow_cyan_b, base_glow[2]) &&
+                          near(xmb_colors()->wave_r, base_wave[0]) &&
+                          near(xmb_colors()->wave_g, base_wave[1]) &&
+                          near(xmb_colors()->wave_b, base_wave[2]) &&
+                          near(xmb_colors()->primary_r, base_primary[0]) &&
+                          near(xmb_colors()->primary_g, base_primary[1]) &&
+                          near(xmb_colors()->primary_b, base_primary[2]) &&
+                          near(xmb_colors()->focus_r, base_focus[0]) &&
+                          near(xmb_colors()->focus_g, base_focus[1]) &&
+                          near(xmb_colors()->focus_b, base_focus[2]),
+                          "matrix: auto accent leaves palette tokens unchanged");
+                } else {
+                    float er = ad->r, eg = ad->g, eb = ad->b;
+
+                    if (hc) {
+                        er = er * 0.60f + 0.40f;
+                        eg = eg * 0.60f + 0.40f;
+                        eb = eb * 0.60f + 0.40f;
+                    }
+                    for (int slot = 0; slot < SHELL_THEME_SLOT_COUNT; slot++) {
+                        shell_accent_rgb(slot, &r, &g, &b);
+                        CHECK(near(r, er) && near(g, eg) && near(b, eb),
+                              "matrix: fixed accent ignores slot");
+                    }
+                    CHECK(near(xmb_colors()->glow_cyan_r, er) &&
+                          near(xmb_colors()->glow_cyan_g, eg) &&
+                          near(xmb_colors()->glow_cyan_b, eb),
+                          "matrix: fixed accent drives glow_cyan");
+                    CHECK(near(xmb_colors()->wave_r, er) &&
+                          near(xmb_colors()->wave_g, eg) &&
+                          near(xmb_colors()->wave_b, eb),
+                          "matrix: fixed accent drives wave");
+                    CHECK(near(xmb_colors()->focus_r, er) &&
+                          near(xmb_colors()->focus_g, eg) &&
+                          near(xmb_colors()->focus_b, eb),
+                          "matrix: fixed accent drives XMB focus");
+                    CHECK(near(shell_theme_get()->focus_r, er) &&
+                          near(shell_theme_get()->focus_g, eg) &&
+                          near(shell_theme_get()->focus_b, eb),
+                          "matrix: fixed accent drives classic focus");
+                    CHECK(near(xmb_colors()->primary_r, er * 0.65f + 0.35f) &&
+                          near(xmb_colors()->primary_g, eg * 0.65f + 0.35f) &&
+                          near(xmb_colors()->primary_b, eb * 0.65f + 0.35f),
+                          "matrix: primary is the 0.35 white mix");
+                    CHECK(near(shell_theme_get()->accent_r, xmb_colors()->primary_r) &&
+                          near(shell_theme_get()->accent_g, xmb_colors()->primary_g) &&
+                          near(shell_theme_get()->accent_b, xmb_colors()->primary_b),
+                          "matrix: classic accent matches XMB primary");
+                }
+            }
+        }
+        CHECK(shell_accent_apply("auto") == 0, "matrix: reset auto accent");
+        CHECK(shell_theme_apply("blue") == 0, "matrix: reset blue palette");
+    }
+
     /* S79: nearest-even quantization with a 16 px floor + text scale. */
     ui_metrics_set_text_scale(1.0f);
     CHECK(render_font_size(7.65f) == 54, "title 53.55 -> 54");

@@ -165,6 +165,55 @@ static struct xmb_colors g_xmb_active;
 static struct shell_theme g_classic_active;
 static int g_xmb_ready = 0;
 
+/* Effective accent for a palette/accent/slot (P1-S3 single source):
+ *   - fixed accent: slot is ignored;
+ *   - auto: per-slot colour table (+ the default fallback);
+ *   - high-contrast palette: lift every channel once (c*0.60 + 0.40).
+ * Both shell_accent_rgb() and xmb_refresh_colors() call this; no other lift
+ * exists anywhere in the theme. */
+static void
+theme_accent_effective(int palette_idx, int accent_idx, int slot,
+                       float *r, float *g, float *b)
+{
+    float cr, cg, cb;
+
+    if (palette_idx < 0 ||
+        palette_idx >= (int)(sizeof(k_palettes) / sizeof(k_palettes[0])))
+        palette_idx = 0;
+    if (accent_idx < 0 || accent_idx >= shell_accent_count())
+        accent_idx = 0;
+
+    if (!k_accents[accent_idx].is_auto) {
+        cr = k_accents[accent_idx].r;
+        cg = k_accents[accent_idx].g;
+        cb = k_accents[accent_idx].b;
+    } else {
+        switch (slot) {
+        case SHELL_THEME_SLOT_GAMES:
+            cr = 0.24f; cg = 0.62f; cb = 0.95f; break;
+        case SHELL_THEME_SLOT_SETTINGS:
+            cr = 0.65f; cg = 0.45f; cb = 0.95f; break;
+        case SHELL_THEME_SLOT_NETWORK:
+            cr = 0.20f; cg = 0.75f; cb = 0.65f; break;
+        case SHELL_THEME_SLOT_SYSTEM:
+            cr = 0.95f; cg = 0.68f; cb = 0.25f; break;
+        case SHELL_THEME_SLOT_POWER:
+            cr = 0.95f; cg = 0.38f; cb = 0.36f; break;
+        default:
+            cr = 0.30f; cg = 0.60f; cb = 1.00f; break;
+        }
+    }
+
+    if (strcmp(k_palettes[palette_idx].id, "high-contrast") == 0) {
+        cr = cr * 0.60f + 0.40f;
+        cg = cg * 0.60f + 0.40f;
+        cb = cb * 0.60f + 0.40f;
+    }
+    if (r) *r = cr;
+    if (g) *g = cg;
+    if (b) *b = cb;
+}
+
 static void
 xmb_refresh_colors(void)
 {
@@ -175,21 +224,22 @@ xmb_refresh_colors(void)
         idx = 0;
     g_xmb_active = k_xmb_palettes[idx];
     if (!k_accents[g_accent_idx].is_auto) {
-        float r = k_accents[g_accent_idx].r;
-        float g = k_accents[g_accent_idx].g;
-        float b = k_accents[g_accent_idx].b;
+        float r, g, b;
 
-        if (strcmp(k_palettes[g_palette_idx].id, "high-contrast") == 0) {
-            r = r * 0.60f + 0.40f;
-            g = g * 0.60f + 0.40f;
-            b = b * 0.60f + 0.40f;
-        }
+        /* Focus rule (P1-S3): a fixed accent drives the focus ring, so
+         * XMB_FOCUS_* and classic focus equal the effective accent (same as
+         * glow/wave/shell_accent_rgb); with auto the palette focus stays. */
+        theme_accent_effective(idx, g_accent_idx, SHELL_THEME_SLOT_GAMES,
+                               &r, &g, &b);
         g_xmb_active.glow_cyan_r = r;
         g_xmb_active.glow_cyan_g = g;
         g_xmb_active.glow_cyan_b = b;
         g_xmb_active.wave_r = r;
         g_xmb_active.wave_g = g;
         g_xmb_active.wave_b = b;
+        g_xmb_active.focus_r = r;
+        g_xmb_active.focus_g = g;
+        g_xmb_active.focus_b = b;
         g_xmb_active.primary_r = r * 0.65f + 0.35f;
         g_xmb_active.primary_g = g * 0.65f + 0.35f;
         g_xmb_active.primary_b = b * 0.65f + 0.35f;
@@ -300,34 +350,7 @@ shell_accent_rgb(int slot, float *r, float *g, float *b)
 {
     if (!r || !g || !b)
         return;
-
-    if (!k_accents[g_accent_idx].is_auto) {
-        *r = k_accents[g_accent_idx].r;
-        *g = k_accents[g_accent_idx].g;
-        *b = k_accents[g_accent_idx].b;
-    } else {
-        switch (slot) {
-        case SHELL_THEME_SLOT_GAMES:
-            *r = 0.24f; *g = 0.62f; *b = 0.95f; break;
-        case SHELL_THEME_SLOT_SETTINGS:
-            *r = 0.65f; *g = 0.45f; *b = 0.95f; break;
-        case SHELL_THEME_SLOT_NETWORK:
-            *r = 0.20f; *g = 0.75f; *b = 0.65f; break;
-        case SHELL_THEME_SLOT_SYSTEM:
-            *r = 0.95f; *g = 0.68f; *b = 0.25f; break;
-        case SHELL_THEME_SLOT_POWER:
-            *r = 0.95f; *g = 0.38f; *b = 0.36f; break;
-        default:
-            *r = 0.30f; *g = 0.60f; *b = 1.00f; break;
-        }
-    }
-
-    /* Keep chrome visible on the high-contrast palette. */
-    if (strcmp(k_palettes[g_palette_idx].id, "high-contrast") == 0) {
-        *r = *r * 0.60f + 0.40f;
-        *g = *g * 0.60f + 0.40f;
-        *b = *b * 0.60f + 0.40f;
-    }
+    theme_accent_effective(g_palette_idx, g_accent_idx, slot, r, g, b);
 }
 
 int

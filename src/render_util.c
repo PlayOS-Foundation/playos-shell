@@ -11,6 +11,7 @@
 
 #include "shell.h"
 #include "ui_metrics.h"
+#include "render_math.h"
 #include "shell_fonts.h"
 #include "raylib.h"
 #include "rlgl.h"
@@ -173,6 +174,7 @@ sdf_shader_init(void)
     s_sdf_shader = LoadShaderFromMemory(s_sdf_vs, s_sdf_fs);
     if (!(s_sdf_shader.id > 0 &&
           s_sdf_shader.id != rlGetShaderIdDefault())) {
+        /* No owned shader here: never unload the raylib default program. */
         PLAYOS_LOG_W("shell", "sdf shader unavailable — using raylib shape fallback");
         s_sdf_shader.id = 0;
         return;
@@ -195,6 +197,7 @@ sdf_shader_init(void)
         s_sdf_loc_thick < 0 || s_sdf_loc_arc_mid < 0 ||
         s_sdf_loc_arc_half < 0 || s_sdf_loc_mode < 0) {
         PLAYOS_LOG_W("shell", "sdf shader missing uniforms — using raylib shape fallback");
+        UnloadShader(s_sdf_shader);   /* owned shader; never the default one */
         s_sdf_shader.id = 0;
         return;
     }
@@ -643,7 +646,8 @@ static const char *s_gradient_fs =
     "uniform vec2 gradientRange;\n"
     "void main() {\n"
     "    float a = texture2D(texture0, fragTexCoord).a;\n"
-    "    float t = clamp((gl_FragCoord.y - gradientRange.x) / (gradientRange.y - gradientRange.x), 0.0, 1.0);\n"
+    "    float span = max(gradientRange.y - gradientRange.x, 1.0);\n"
+    "    float t = clamp((gl_FragCoord.y - gradientRange.x) / span, 0.0, 1.0);\n"
     "    vec3 c = mix(gradientBottom.rgb, gradientTop.rgb, t);\n"
     "    gl_FragColor = vec4(c, a * fragColor.a);\n"
     "}\n";
@@ -663,6 +667,19 @@ gradient_shader_init(void)
     s_gradient_loc_bottom = GetShaderLocation(s_gradient_shader, "gradientBottom");
     s_gradient_loc_top    = GetShaderLocation(s_gradient_shader, "gradientTop");
     s_gradient_loc_range  = GetShaderLocation(s_gradient_shader, "gradientRange");
+    {
+        int locs[3] = {
+            s_gradient_loc_bottom, s_gradient_loc_top, s_gradient_loc_range
+        };
+
+        if (!render_uniforms_valid(locs, 3)) {
+            PLAYOS_LOG_W("shell",
+                         "gradient text shader missing uniforms — using solid fallback");
+            UnloadShader(s_gradient_shader);
+            s_gradient_shader.id = 0;
+            return;
+        }
+    }
     s_gradient_ready = true;
 }
 
@@ -692,7 +709,9 @@ render_draw_text_gradient(const char *text, float x, float y, float scale,
     float gl_top    = (float)sh - y;
     float bottom[4] = { bottom_r, bottom_g, bottom_b, 1.0f };
     float top[4]    = { top_r, top_g, top_b, 1.0f };
-    float range[2]  = { gl_bottom, gl_top };
+    float range[2]  = { gl_bottom,
+                        gl_bottom + render_gradient_range_span(gl_bottom,
+                                                               gl_top) };
 
     SetShaderValue(s_gradient_shader, s_gradient_loc_bottom, bottom, SHADER_UNIFORM_VEC4);
     SetShaderValue(s_gradient_shader, s_gradient_loc_top,    top,    SHADER_UNIFORM_VEC4);

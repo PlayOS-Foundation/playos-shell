@@ -3,7 +3,7 @@
 > **Implementation status:** Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). The OpenXMB UI family is live: `screen_home.c` owns Home (PS5 carousel/hero/quick cards), `SCREEN_LIBRARY` (`screen_library_view.c`) owns the Game Library using `library_model.c`, the real `library_live.c` provider over the `/data/games` scan and `cover_registry.c`, `SCREEN_NETWORK` (`screen_network_view.c`) owns Wi-Fi over the `screen_network.c` model, and `SCREEN_SYSTEM` (`screen_system_view.c`) owns the System (10) + Power (3) grid over `screen_system.c`, `SCREEN_STORE` (`screen_store.c`, S119) is the OpenXMB Store catalog opened from Home over the S24 `playos_store_*` API (S121 catalog icons), with `SCREEN_STORE_DETAIL` (`screen_store_detail.c`) and real worker-cached catalog icons with cached
 Library/Lucide fallback (S121), `SCREEN_STORE_SOURCES` (`screen_store_sources.c`) and `SCREEN_STORE_DOWNLOADS` (`screen_store_downloads.c`) sharing one queue/runtime (`store_model`, `store_backend`, `store_runtime`, `store_ui`), and the shared Downloads queue (`downloads.c`, `downloads_ui.c`) persisting `/data/config/downloads.json`, and `SCREEN_PROFILE` (`screen_profile.c`) is the OpenXMB User Profile screen opened by selecting/tapping the top-right user pill in the XMB top bar, and `SCREEN_ACCOUNT` (`screen_account.c`) is the Sprint 25 PlayOSUniverse account panel (System → Account), with the device-code link state showing a scannable QR for the activation URL + user code (`account_qr.c` / vendored Nayuki MIT `qr_codegen.c`) alongside the code fallback, `SCREEN_TROPHIES` (`screen_trophies.c`) is the S113 OpenXMB Trophies screen (System → Trophies, Game Detail → Trophies; per-game definitions, hidden/locked masking, progress/points, offline/unlinked states and link CTA to Account), `SCREEN_LEADERBOARD` (`screen_leaderboard.c`) is the S113 per-game Leaderboards screen (Game Detail → Leaderboards; manifest board selector, top-N/personal rank, local best, refresh), and `SCREEN_MEDIA` (`screen_media.c`) is the OpenXMB Media launcher (Stitch Media: app tile strip, hero, quick subcards; Captures opens `SCREEN_GALLERY`). Sprint 71 retired the classic Media Bar presentation; `shell_theme.c/.h` owns the blue/dark/high-contrast/oled/midnight palettes and accent slots, and `shell_background.c/.h` owns the shared classic backdrop. `SCREEN_SETTINGS` is the Stitch 8-card Settings hub opening five detail areas (Display, Appearance, Audio, Input, Power), rendered in the OpenXMB Kit (S78/S79) and including the per-user Text size row; `screen_system.c` owns update/install/screenshot/about/time actions, row labels/values and `screen_power_activate()`; the internet update flow (check → download → stage → apply) is a pure reducer in `update_flow.c` with host tests (S23.4); `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input covers all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure). Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
 
-**Sprint 135 (desktop-hosted session):** `src/shell_paths.h` overrides the device roots (`PLAYOS_DATA_DIR` default `/data`, `PLAYOS_RUNTIME_DIR` default `/run/playos`; `shell_profile_subdir` honours `PLAYOS_DATA_DIR`) and the shell enters session mode from `StatusReport` `"session": true` or `PLAYOS_SESSION=1` — About shows `PlayOS Session` / `desktop session (no sandbox)`, hardware capability rows are zeroed, System update/install rows show `unavailable`, Store/Network/Account render honest offline states. Host test `test_shell_paths` (ctest 34/34).
+**Sprint 135 (desktop-hosted session):** `src/shell_paths.h` overrides the device roots (`PLAYOS_DATA_DIR` default `/data`, `PLAYOS_RUNTIME_DIR` default `/run/playos`; `shell_profile_subdir` honours `PLAYOS_DATA_DIR`) and the shell enters session mode from `StatusReport` `"session": true` or `PLAYOS_SESSION=1` — About shows `PlayOS Session` / `desktop session (no sandbox)`, hardware capability rows are zeroed, System update/install rows show `unavailable`, Store/Network/Account render honest offline states. Host test `test_shell_paths` (ctest 35/35).
 
 This repository implements the **PlayOS shell** — a controller-first, fullscreen Raylib 6.0 application that runs permanently as a Wayland client (EGL/GLES2 driven by the vendored Raylib PlayOS backend). It is the UI the user sees at boot and between games: the home screen, game library, settings, and system overlay trigger.
 
@@ -176,6 +176,13 @@ CMakeLists.txt
   Appearance consumes these descriptors (do not duplicate palette values in screens);
   category tint slots are `SHELL_THEME_SLOT_{GAMES,SETTINGS,NETWORK,SYSTEM,POWER}` (numeric
   0..4, matching the retired Media Bar order). Persistence stays in `settings.c`.
+- **Effective accent rule (P1-S3):** one `theme_accent_effective()` computes the accent for a
+  palette/accent/slot (fixed accent ignores slot; `auto` uses the per-slot table; the
+  high-contrast palette lifts every channel once, `c*0.60+0.40`). `shell_accent_rgb()`,
+  `XMB_GLOW_CYAN`/`XMB_WAVE`/`XMB_FOCUS` and the classic focus ring share that value for a fixed
+  accent (`XMB_PRIMARY` is `effective*0.65+0.35`); with `auto` the palette focus stays and
+  palette tokens are unchanged. Settings Appearance swatches call `shell_accent_rgb()` for every
+  accent (palette cards still preview the palette itself).
 - `hud_model.c` is the pure top-HUD model (Off/Compact/Full, real fields only, drop order,
   cached `playos_display_get_info()` refresh, thermal chip only when elevated, no wattage);
   `shell_hud.c` renders it. The top strip is drawn by main on every shell screen.
@@ -207,11 +214,11 @@ CMakeLists.txt
   carousel with Guest → existing users → Add User, selected user centred and scaled with
   double glow rings, neighbours faded, and the persisted `last_active_at` pill under the
   centred profile.
-- Host tests (34 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
+- Host tests (35 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
   gallery update_flow transition downloads store_model store_icons shader_compat layout_math
-  xmb_layout library_model shell_paths shell_probe fd_table storage_model json_util shell_state
-  home_model hud_model icons sdf_math svg screen_wiring dev_model bt_model settings_hub
-  cloud_models cloud_data cloud_worker perf_stats account_qr`. Run
+  xmb_layout library_model shell_paths shell_probe fd_table render_math storage_model json_util
+  shell_state home_model hud_model icons sdf_math svg screen_wiring dev_model bt_model
+  settings_hub cloud_models cloud_data cloud_worker perf_stats account_qr`. Run
   `tools/check-screen-wiring.sh` before adding/changing screens; it
   enforces enum → enter/update/draw/prototype/scene/debug/state-reset wiring. Debug names
   include existing names plus aliases `login`, `game-library`, `media`, `time`, `settings`,
@@ -249,7 +256,7 @@ The backend owns:
 - `wl_egl_window` + EGL/GLES2 context (made current before raylib's `rlgl` init)
 - Frame pacing and buffer swap
 
-`render_util.c` wraps raylib draw calls (`BeginDrawing`/`ClearBackground`, `DrawTextEx`/`MeasureTextEx`, line/rect primitives) and owns the cached analytic SDF shader used for rounded rectangles/capsules, circles, rings/sectors and arcs (S75). SDF shader failure is detected by comparing against `rlGetShaderIdDefault()` and falls back to Raylib primitives. Text, wave ribbons (`render_draw_line`) and procedural icon fallbacks remain on Raylib paths; there is no raw-GL screen renderer.
+`render_util.c` wraps raylib draw calls (`BeginDrawing`/`ClearBackground`, `DrawTextEx`/`MeasureTextEx`, line/rect primitives) and owns the cached analytic SDF shader used for rounded rectangles/capsules, circles, rings/sectors and arcs (S75). SDF shader failure is detected by comparing against `rlGetShaderIdDefault()` and falls back to Raylib primitives. Shader init validates uniform locations via `src/render_math.[ch]` (`render_uniforms_valid`) and releases an owned shader before zeroing its id (never the raylib default); the gradient text shader clamps its range span (`render_gradient_range_span`, GLSL `max(..., 1.0)`). Text, wave ribbons (`render_draw_line`) and procedural icon fallbacks remain on Raylib paths; there is no raw-GL screen renderer.
 
 OpenXMB screens draw over `xmb_ui.c`'s shared backdrop/waves (`xmb_draw_home_backdrop`) using
 design-unit fractions (`u = H/720`), Space Grotesk/Ubuntu/Space Mono faces and the `XMB_*`
