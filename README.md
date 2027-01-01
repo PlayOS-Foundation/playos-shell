@@ -1,48 +1,87 @@
 # PlayOS Shell
 
-> Controller-first Raylib shell. The persistent console UI that is always alive, even while a game runs.
+> Controller-first OpenXMB console UI rendered with Raylib 6.0 (vendored PlayOS Wayland/EGL/GLES2 backend). The persistent UI shown from boot onward, and while games are not in the foreground.
 
-**Dependency position:** `playos-shell` depends on `playos-platform-api` (public `libplayos` API) and uses a restricted `playos-runtime` control client for trusted launch requests.
+**Dependency position:** `playos-shell` depends on `playos-platform-api` (public `libplayos` API + the `playos_store_*` client) and uses `playos-runtime` (`libplayos-trusted`, `libplayos-store`) for trusted control-socket requests such as game launch and system actions.
 
 ## What This Repository Owns
 
-- The persistent console UI application
-- Controller-first navigation (D-pad, A/B/X/Y)
-- Game library discovery and display
-- User-facing launch, resume, quit, and crash flows
-- Settings and status screens
-- Initiating `LaunchGame` requests via control IPC
-- Rendering with the Raylib PlayOS backend (`rcore_playos.c`)
-- UI state preservation while a game runs
+- The persistent console UI application and controller-only navigation (D-pad, A/B/X/Y, L1/R1, reserved SYSTEM/QUICK_MENU via evdev)
+- Local user picker/profiles, Home, Game Library, Game Detail
+- Store client screens (catalog, detail, sources, downloads) over the S24 `playos_store_*` API
+- Settings, Network, System/Power, Account, Trophies, Leaderboards, Profile, Media, Gallery, Storage and Developer screens
+- Recovery and Installer scenes, plus the boot splash overlay
+- Launch/terminate requests through `playos_trusted_launch_game()` and the lifecycle-event consumer
+- Rendering with the vendored Raylib PlayOS backend (`external/raylib/src/platforms/rcore_playos.c`)
+- UI state preservation and playtime accounting across game sessions
 
 ## Screens
 
-| Screen | Trigger |
+24 enum screens (`include/shell.h`) plus the boot splash overlay; the detailed map, routing and
+aliases live in [`AGENTS.md`](AGENTS.md) and [`docs/stitch-screen-contract.md`](docs/stitch-screen-contract.md).
+
+| Screen | Opened from / notes |
 |---|---|
-| Library | Default; shown on startup and after game exit |
-| Game Detail | Select a game in the library |
-| Launching | After LaunchGame is sent |
-| Settings | Start button |
-| System Update | From settings |
+| Users (Login) | Boot picker ("Who's using this console?"); Start/West opens the console power menu |
+| Home | After sign-in; top-nav Games / Media / Network / User / Settings; Store and Library tiles |
+| Game Detail | A on a game from Home recent/tile or Library |
+| Library | Home Library tile (All / Installed / Demos) |
+| Store | Home Store tile (catalog; A detail, X downloads, Y sources, B Home) |
+| Store Detail | A on a Store item (install/update/play/uninstall; Play launches directly) |
+| Store Downloads | X in Store (shared download queue and actions) |
+| Store Sources | Y in Store (select/add/remove store sources) |
+| Settings | Home Settings pill (9-card hub → Display, Appearance, Audio, Controller, Bluetooth, Performance & Power, Network, Storage, System & Updates) |
+| System & Power | Settings → System & Updates (11 System rows + 3 Power rows; Developer row on dev images) |
+| About | System → About |
+| Date & Time | System → Date & Time |
+| Trophies | System → Trophies or Game Detail → Trophies |
+| Leaderboard | Game Detail → Leaderboards |
+| Account | System → Account (PlayOSUniverse link, device-code QR) |
+| Account Registration | Account → Create account (on-device registration wizard) |
+| Profile | Top-bar user pill |
+| Media | Home Media pill (app tile strip/hero; Captures opens Gallery) |
+| Gallery | Media → Captures (screenshots and albums) |
+| Network | Home Network pill (connection card, Wi-Fi, Downloads and Cloud & Remote tabs) |
+| Storage | Settings → Storage & Saves (internal storage and microSD) |
+| Developer | System → Developer (dev images only) |
+| Recovery | Boot mode `PLAYOS_RECOVERY=1` (rail-less scene) |
+| Installer | System/Installer action (rail-less install flow) |
+
+The boot splash is an overlay drawn over the picker (1.8 s hold + 0.55 s fade; A skips).
 
 ## Controller Navigation
 
+Navigation is controller-only; mouse/keyboard are not used in production.
+
 | Button | Action |
 |---|---|
-| D-pad | Navigate focus |
-| A | Confirm / select |
-| B | Back / cancel |
-| Start | Open settings |
+| D-pad / L / R | Navigate focus / change values |
+| A | Select / confirm; destructive and power confirms require **holding A** (`shell_hold_confirm`) |
+| B | Back / cancel (always returns to the logical parent) |
+| X / Y | Screen actions (e.g. Store downloads/sources, uninstall, refresh) |
+| L1 / R1 | Switch tabs or pages |
 
-## Building
+## Building and Testing
 
 ```bash
-cmake -S . -B build
-cmake --build build
+# Host dependencies and the libplayos/playos-runtime build order are in CONTRIBUTING.md
+cmake -B build -DBUILD_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build build -j"$(nproc)"
+ctest --test-dir build --output-on-failure          # 35 host suites
+bash tools/check-screen-wiring.sh
+bash tools/check-test-flags.sh build/compile_commands.json
 ```
 
-Requires: `libplayos` (from `playos-platform-api`), `raylib`
+Optional flags: `-DPLAYOS_WERROR=ON` (CI `werror` job) and `-DPLAYOS_SANITIZE=ON` (ASan+UBSan
+CI `sanitize` job). CI is `.github/workflows/shell-verify.yml`; see
+[`CONTRIBUTING.md`](CONTRIBUTING.md) for dependency setup, flags and the `add_shell_test()` helper.
 
 ## Documentation
 
-Full specification: [`playos-spec/playos-shell-spec.md`](https://github.com/PlayOS-Foundation/playos-spec/blob/main/playos-shell-spec.md)
+- Full specification: [`playos-spec/src/playos-shell-spec.md`](https://github.com/PlayOS-Foundation/playos-spec/blob/main/src/playos-shell-spec.md)
+- Agent/contributor guide: [`AGENTS.md`](AGENTS.md)
+- Stitch → shell contract: [`docs/stitch-screen-contract.md`](docs/stitch-screen-contract.md)
+- Contributing and local build/test setup: [`CONTRIBUTING.md`](CONTRIBUTING.md)
+
+The maintained shell module pages and status live in the `playos-memorymap` repository
+(`MODULES/shell/index.md`, `architecture.md`, `devquality.md`, `maturity*.md`).

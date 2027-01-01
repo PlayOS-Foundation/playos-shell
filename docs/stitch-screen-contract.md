@@ -97,7 +97,8 @@ primitives are the preferred drawing API (`render_draw_rect_rounded*`,
    or state reset.
 7. **Docs/tests**: update `AGENTS.md`, this contract/gap register, and host tests/pure models
    when logic is added; add debug-screen name and PERF scene to the map.
-8. **Verify**: host clean build + `ctest` (19 suites); Buildroot `playos-shell-rebuild`;
+8. **Verify**: host clean build + `ctest` (35 suites) + `tools/check-screen-wiring.sh` +
+   `tools/check-test-flags.sh`; Buildroot `playos-shell-rebuild`;
    Ally hot-swap with debug-screen screenshot/OCR; restore debug files and physical controller.
 
 ## Copy-paste screen skeleton
