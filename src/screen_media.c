@@ -465,10 +465,6 @@ screen_media_update(struct playos_shell *s)
         shell_switch_screen(s, SCREEN_HOME);
         return;
     }
-    if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
-        shell_switch_screen(s, SCREEN_SYSTEM);
-        return;
-    }
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST)) {
         shell_toast_push(s, "Media search is coming soon", 2.0);
         return;

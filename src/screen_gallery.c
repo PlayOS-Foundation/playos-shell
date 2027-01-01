@@ -1,7 +1,7 @@
 /**
  * screen_gallery.c — screenshot gallery with albums (Sprint 38 / 61)
  *
- * Rail-less panel opened from System → Screenshots. Newest-first 3×2 pages,
+ * Rail-less panel opened from Media → Captures. Newest-first 3×2 pages,
  * one full-size texture for the viewer, six thumbnail slots, confirmed delete.
  * Sprint 61 adds per-profile albums stored as directories under the
  * screenshots root: X opens the Albums menu, START moves a screenshot.

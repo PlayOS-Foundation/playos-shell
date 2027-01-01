@@ -30,8 +30,9 @@ HOME (OpenXMB top-nav: Games / Media / Network / Settings)
   ├── Media pill ──────────────── GALLERY (screenshots & albums)
   ├── Network pill ────────────── NETWORK (OpenXMB: connection card, AP/action list, OSK)
   ├── Settings pill ───────────── SETTINGS (8-card Stitch hub → 5 detail areas)
-  └── Y Options (any focus) ───── SYSTEM (OpenXMB: 10 System + 3 Power rows, modals)
-        ├── About / Screenshots / Date & Time / Trophies / Account / Switch User / Log Out
+  └── Settings → System & Updates ─ SYSTEM (OpenXMB: 11 System + 3 Power capsules, modals;
+        │      Y no longer opens System — the Home Y shortcut was removed)
+        ├── About / Date & Time / Trophies / Account / Switch User / Log Out
         └── Power: Sleep / Restart / Power Off (confirms; destructive actions human-only)
 SPLASH     ── boot overlay before the picker (1.8 s hold + 0.55 s cross-fade; A skips;
               debug-screen/recovery runs bypass it)
@@ -126,7 +127,7 @@ CMakeLists.txt
 - **No direct IPC socket access** — use `libplayos` (from `playos-platform-api`) for system, storage, lifecycle, and logging. **Exception for input:** the shell is trusted and needs SYSTEM/QUICK_MENU buttons that `libplayos` input API strips. The shell reads controller input directly through the evdev backend (see Sprint 5 review decision). Long term, this will move to a privileged compositor protocol.
 - **Launch flow**: shell sends `playos_session_manager.launch_game` → compositor handles the rest → shell receives a lifecycle event when game exits. The shell must not assume the game has started until the compositor confirms.
 - **60 fps target**: all screen renders must complete within 16ms. No blocking I/O on the render thread.
-- **Screen routing (S71)**: Home's top-nav Network pill opens `SCREEN_NETWORK`, Y Options opens `SCREEN_SYSTEM` from any Home focus, Media opens `SCREEN_MEDIA` (its Captures tile opens `SCREEN_GALLERY`), Settings opens `SCREEN_SETTINGS`, and the Library tile opens `SCREEN_LIBRARY`. The top-right user pill is both clickable (touch tap handled in `main.c` via the touch evdev wake fd + Raylib touch state) and selectable with D-pad in Home's top nav (Games → Media → Network → User → Settings); selecting it opens `SCREEN_PROFILE`; B returns to the previous screen and X switches profile. B returns to Home preserving `home.tile`/`focus`/`nav` from Network/System/Library. The classic Media Bar path is retired — do not reintroduce `media_bar*` modules, `home.legacy`, or the old hidden Network route. Recovery is a boot mode (`PLAYOS_RECOVERY=1`) and Installer is launched from System — both rail-less.
+- **Screen routing (S71)**: Home's top-nav Network pill opens `SCREEN_NETWORK`, Settings opens `SCREEN_SETTINGS` (whose `System & Updates` card opens `SCREEN_SYSTEM`; the old Home Y-to-System shortcut is gone), Media opens `SCREEN_MEDIA` (its Captures tile opens `SCREEN_GALLERY`), Settings opens `SCREEN_SETTINGS`, and the Library tile opens `SCREEN_LIBRARY`. The top-right user pill is both clickable (touch tap handled in `main.c` via the touch evdev wake fd + Raylib touch state) and selectable with D-pad in Home's top nav (Games → Media → Network → User → Settings); selecting it opens `SCREEN_PROFILE`; B returns to the previous screen and X switches profile. B returns to Home preserving `home.tile`/`focus`/`nav` from Network/System/Library. The classic Media Bar path is retired — do not reintroduce `media_bar*` modules, `home.legacy`, or the old hidden Network route. Recovery is a boot mode (`PLAYOS_RECOVERY=1`) and Installer is launched from System — both rail-less.
 
 ## Visual system (Sprint 60, shared kit in Sprint 68)
 
@@ -183,8 +184,8 @@ CMakeLists.txt
   `assets/media_bar/icons/` remains only as its last-resort PNG fallback.
   `CMakeLists.txt` installs `*.svg`, `LICENSE*`, `README` and vendored license files.
 - OpenXMB input: Home D-pad left/right = tiles, up = top nav (Games/Media/Network/Settings),
-  down = quick cards, A select (Store tile opens `SCREEN_STORE`), X/SELECT search, Y Options
-  opens System, B user picker. Store (S119): source pill focus Left/Right or L1/R1 switch
+  down = quick cards, A select (Store tile opens `SCREEN_STORE`), X/SELECT search, B user picker
+  (Y does not open System since the S140 follow-up). Store (S119): source pill focus Left/Right or L1/R1 switch
   source, D-pad list, A opens Store Detail, X opens Store Downloads, Y opens Store Sources,
   B Home. Store Detail: A primary action (Download & Install / Update / Play / View
   Downloads / Retry), X Uninstall confirm, B back to Store. Store Sources: D-pad list,

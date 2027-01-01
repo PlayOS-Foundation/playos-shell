@@ -1,8 +1,14 @@
 /**
  * screen_system_view.c — OpenXMB System & Power screen (Sprint 71)
  *
- * Flat 13-row, two-column grid: System actions 0..9 and Power actions 0..2.
- * Actions, labels/values and modals stay in screen_system.c.
+ * Two-column capsule grid: System actions and Power actions. Actions,
+ * labels/values and modals stay in screen_system.c.
+ *
+ * Rows shrink to fit the viewport so every capsule is fully visible at once
+ * (the 1080p System screen used to cut the Power rows in half); when the
+ * viewport is genuinely too small the scroll snaps to whole-row boundaries
+ * and a capsule is only drawn when it fits completely inside the viewport
+ * (S140 follow-up).
  *
  * SPDX-License-Identifier: MIT
  */
@@ -15,6 +21,7 @@
 #include <string.h>
 
 #define SYS_VIEW_ROW_H      46.0f
+#define SYS_VIEW_ROW_MIN_H  30.0f
 #define SYS_VIEW_ROW_GAP     8.0f
 #define SYS_VIEW_HEAD_H     22.0f
 #define SYS_VIEW_COLS        2
@@ -75,12 +82,28 @@ system_layout_compute(struct playos_shell *s, struct system_layout *L)
     L->sys_rows = (L->sys_count + SYS_VIEW_COLS - 1) / SYS_VIEW_COLS;
     L->power_rows = (L->power_count + SYS_VIEW_COLS - 1) / SYS_VIEW_COLS;
     L->head_h = SYS_VIEW_HEAD_H * L->u;
-    L->row_h = SYS_VIEW_ROW_H * L->u;
     L->row_gap = SYS_VIEW_ROW_GAP * L->u;
-    L->pitch = L->row_h + L->row_gap;
     L->section_gap = 16.0f * L->u;
-
     L->sys_rows_top = L->head_h + 8.0f * L->u;
+    {
+        /* Fit every capsule row into the viewport: a partially cut capsule
+         * at the bottom edge is never acceptable. The design row height is
+         * the cap; the minimum keeps the text legible and lets the snapped
+         * scroll take over on tiny viewports. */
+        float max_h = SYS_VIEW_ROW_H * L->u;
+        float min_h = SYS_VIEW_ROW_MIN_H * L->u;
+        int rows = L->sys_rows + L->power_rows;
+        int gaps = (L->sys_rows > 1 ? L->sys_rows - 1 : 0) +
+                   (L->power_rows > 1 ? L->power_rows - 1 : 0);
+        float chrome = 2.0f * (L->head_h + 8.0f * L->u) + L->section_gap;
+        float avail = L->viewport_h - chrome - (float)gaps * L->row_gap;
+        float fit = rows > 0 ? avail / (float)rows : max_h;
+
+        if (fit < min_h)
+            fit = min_h;
+        L->row_h = fit < max_h ? fit : max_h;
+        L->pitch = L->row_h + L->row_gap;
+    }
     sys_bottom = L->sys_rows_top
                + (L->sys_rows > 0 ? (float)L->sys_rows * L->row_h
                                   + (float)(L->sys_rows - 1) * L->row_gap
@@ -95,6 +118,74 @@ system_layout_compute(struct playos_shell *s, struct system_layout *L)
     L->card_w = (w - 2.0f * L->safe_x - L->gap_x) / 2.0f;
 }
 
+static float
+system_row_top(const struct system_layout *L, int index, int sys_count)
+{
+    int is_power = index >= sys_count;
+    int local = is_power ? index - sys_count : index;
+    int row = local / SYS_VIEW_COLS;
+
+    return (is_power ? L->power_rows_top : L->sys_rows_top) +
+           (float)row * L->pitch;
+}
+
+/* Scroll positions that put a whole row (or the Power heading) at the top of
+ * the viewport. */
+static int
+system_scroll_stops(const struct system_layout *L, float *stops, int max_stops)
+{
+    int n = 0;
+    int k;
+
+    if (max_stops <= 0)
+        return 0;
+    stops[n++] = 0.0f;
+    for (k = 1; k < L->sys_rows && n < max_stops; k++)
+        stops[n++] = L->sys_rows_top + (float)k * L->pitch;
+    if (L->power_rows > 0 && n < max_stops)
+        stops[n++] = L->power_head_y;
+    for (k = 1; k < L->power_rows && n < max_stops; k++)
+        stops[n++] = L->power_rows_top + (float)k * L->pitch;
+    return n;
+}
+
+/* Snap a desired scroll offset to the closest stop that keeps the focused
+ * capsule fully inside the viewport, so scrolling never parks mid-row. */
+static float
+system_scroll_snap(const struct system_layout *L, int cursor, int sys_count,
+                   float desired)
+{
+    float stops[64];
+    float max = L->content_h - L->viewport_h;
+    float row_top;
+    float best = 0.0f;
+    float best_dist = -1.0f;
+    int n, i;
+
+    if (max < 0.0f)
+        max = 0.0f;
+    if (max <= 0.0f)
+        return 0.0f;
+    if (cursor < 0 || cursor >= L->total)
+        cursor = 0;
+    row_top = system_row_top(L, cursor, sys_count);
+    n = system_scroll_stops(L, stops, 64);
+    for (i = 0; i < n; i++) {
+        float s = stops[i] > max ? max : stops[i];
+        float dist = s > desired ? s - desired : desired - s;
+        int row_ok = row_top >= s - 0.5f &&
+                     row_top + L->row_h <= s + L->viewport_h + 0.5f;
+
+        if (!row_ok)
+            dist += 1000000.0f;
+        if (best_dist < 0.0f || dist < best_dist) {
+            best_dist = dist;
+            best = s;
+        }
+    }
+    return best;
+}
+
 static void
 system_scroll_to_cursor(struct playos_shell *s, const struct system_layout *L,
                         int cursor)
@@ -103,14 +194,7 @@ system_scroll_to_cursor(struct playos_shell *s, const struct system_layout *L,
 
     if (L->total <= 0 || L->viewport_h <= 0.0f)
         return;
-    {
-        int is_power = cursor >= L->sys_count;
-        int local = is_power ? cursor - L->sys_count : cursor;
-        int row = local / SYS_VIEW_COLS;
-
-        top = (is_power ? L->power_rows_top : L->sys_rows_top)
-            + (float)row * L->pitch;
-    }
+    top = system_row_top(L, cursor, L->sys_count);
     bottom = top + L->row_h;
     margin = 6.0f * L->u;
     scroll = s->system_view.scroll;
@@ -125,7 +209,7 @@ system_scroll_to_cursor(struct playos_shell *s, const struct system_layout *L,
         max = 0.0f;
     if (scroll > max)
         scroll = max;
-    s->system_view.scroll = scroll;
+    s->system_view.scroll = system_scroll_snap(L, cursor, L->sys_count, scroll);
 }
 
 void
@@ -329,6 +413,7 @@ screen_system_view_draw(struct playos_shell *s)
         if (scroll > max)
             scroll = max;
     }
+    scroll = system_scroll_snap(&L, cursor, L.sys_count, scroll);
 
     title_px = (float)render_font_size(xmb_font_scale(42.0f, L.u));
     main_top = L.safe_y + 62.0f * L.u;
@@ -347,10 +432,21 @@ screen_system_view_draw(struct playos_shell *s)
                           XMB_ON_SURF_VAR_B, 0.95f);
 
     render_begin_scissor(0, (int)L.grid_top, (int)w, (int)L.viewport_h);
-    draw_group_heading("System", L.safe_x,
-                       L.grid_top + 0.0f - scroll, L.u);
-    draw_group_heading("Power", L.safe_x,
-                       L.grid_top + L.power_head_y - scroll, L.u);
+    /* A section heading is only drawn when its first capsule row fits
+     * completely in the viewport (no orphan heading, no half capsule). */
+    {
+        float sys0 = L.grid_top + L.sys_rows_top - scroll;
+        float pow0 = L.grid_top + L.power_rows_top - scroll;
+
+        if (L.sys_count > 0 && sys0 >= L.grid_top - 0.5f &&
+            sys0 + L.row_h <= L.footer_bottom + 0.5f)
+            draw_group_heading("System", L.safe_x,
+                               L.grid_top + 0.0f - scroll, L.u);
+        if (L.power_count > 0 && pow0 >= L.grid_top - 0.5f &&
+            pow0 + L.row_h <= L.footer_bottom + 0.5f)
+            draw_group_heading("Power", L.safe_x,
+                               L.grid_top + L.power_head_y - scroll, L.u);
+    }
 
     for (int i = 0; i < L.total; i++) {
         int is_power = (i >= L.sys_count);
@@ -364,7 +460,8 @@ screen_system_view_draw(struct playos_shell *s)
         char value[96] = {0};
         const char *label;
 
-        if (y + L.row_h < L.grid_top || y > L.footer_bottom)
+        /* Draw a capsule only when it is fully inside the viewport. */
+        if (y < L.grid_top - 0.5f || y + L.row_h > L.footer_bottom + 0.5f)
             continue;
         if (is_power) {
             label = screen_power_item_label(local);

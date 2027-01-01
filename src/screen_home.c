@@ -3,7 +3,8 @@
  *
  * Horizontal game cover-tile launcher with hero details and quick-launch
  * subcards over the PS5 wave/particle background. Real library data only;
- * top-nav Network opens SCREEN_NETWORK and Y Options opens SCREEN_SYSTEM.
+ * top-nav Network opens SCREEN_NETWORK. Y no longer opens SCREEN_SYSTEM;
+ * System is reached from the Settings tile.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -454,11 +455,6 @@ screen_home_update(struct playos_shell *s)
             if (home_selected_game(s) >= 0)
                 s->selected_game_index = home_selected_game(s);
         }
-        return;
-    }
-
-    if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
-        shell_switch_screen(s, SCREEN_SYSTEM);
         return;
     }
 
