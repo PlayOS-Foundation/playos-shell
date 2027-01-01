@@ -1,7 +1,7 @@
 /**
  * xmb_ui.h — shared OpenXMB render helpers (Sprint 68)
  *
- * Shared backdrop/glow/wave/footer-item primitives extracted from the login
+ * Shared backdrop/glow/wave primitives extracted from the login
  * picker and Home screen. Per-screen presets preserve their exact rendering.
  *
  * SPDX-License-Identifier: MIT
@@ -33,24 +33,6 @@ struct xmb_backdrop_cfg {
     } glow_layers[2];
 };
 
-struct xmb_footer_item_cfg {
-    int   pill;
-    int   primary;
-    int   ring_style;        /* 0 = Home, 1 = Users */
-    int   adaptive_segments; /* 0 = 32 (Home), 1 = clamp(32,192,r*1.1) */
-    float label_r, label_g, label_b;
-};
-
-struct xmb_hint_item {
-    const char *badge;
-    const char *label;
-    int pill;
-    int primary;
-};
-
-void xmb_draw_hint_row(struct playos_shell *s, float u,
-                       const struct xmb_hint_item *items, int count);
-
 void xmb_glow_ensure(void);
 Texture2D xmb_glow_texture(void);
 void xmb_ui_unload(void);
@@ -74,15 +56,4 @@ void xmb_draw_selection_backfill(float x, float y, float w, float h,
 void xmb_draw_text_glow_face(int face, const char *text, float x, float y,
                              float scale, float r, float g, float b,
                              float alpha);
-void xmb_draw_home_footer(struct playos_shell *s, float u, const char *a_label,
-                          const char *y_label, const char *lr_label);
-
-float xmb_footer_measure_badge(float u, const char *badge, int pill);
-float xmb_footer_measure_label(float u, const char *label);
-float xmb_footer_measure_item(float u, const char *badge, const char *label,
-                              int pill);
-void xmb_draw_footer_item(float x, float cy, float u,
-                          const char *badge, const char *label,
-                          const struct xmb_footer_item_cfg *cfg);
-
 #endif /* PLAYOS_XMB_UI_H */

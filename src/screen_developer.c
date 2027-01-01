@@ -284,10 +284,6 @@ screen_developer_draw(struct playos_shell *s)
     float safe_x, safe_y, main_top, title_px, grid_top;
     float row_h, row_gap, row_y;
     int rows = dev_model_row_count(s->dev_ssh_supported, s->dev_devd_supported);
-    static const struct xmb_hint_item hints[2] = {
-        { "A", "Select", 0, 1 },
-        { "B", "Back", 0, 0 },
-    };
 
     if (w <= 0 || h <= 0)
         return;
@@ -370,5 +366,4 @@ screen_developer_draw(struct playos_shell *s)
         }
     }
 
-    xmb_draw_hint_row(s, u, hints, 2);
 }

@@ -737,12 +737,6 @@ draw_viewer(struct playos_shell *s)
                                  h * 0.04f, name_scale, w * 0.72f,
                                  t->text_r, t->text_g, t->text_b, 0.9f);
 
-    {
-        struct ui_hint hints[2] = {
-            { "L/R", "Prev / Next" }, { "B", "Back" }
-        };
-        ui_hint_bar_draw(s, hints, 2);
-    }
 }
 
 static void
@@ -778,12 +772,6 @@ draw_confirm(struct playos_shell *s)
         render_draw_text_bold_clipped(line, bx + bw * 0.08f, by + bh * 0.32f,
                                       ts, bw * 0.84f,
                                       t->text_r, t->text_g, t->text_b, 1.0f);
-    }
-    {
-        struct ui_hint hints[2] = {
-            { "A", "Delete" }, { "B", "Cancel" }
-        };
-        ui_hint_row_draw(s, hints, 2, by + bh * 0.66f);
     }
 }
 
@@ -860,13 +848,6 @@ draw_albums_modal(struct playos_shell *s)
                              ss, t->dim_r, t->dim_g, t->dim_b, 0.85f);
         }
     }
-    {
-        struct ui_hint hints[4] = {
-            { "A", "Open" }, { "Y", "Rename" },
-            { "START", "Delete" }, { "B", "Close" }
-        };
-        ui_hint_row_draw(s, hints, 4, by + bh - h * 0.06f);
-    }
 }
 
 static void
@@ -936,12 +917,6 @@ draw_move_modal(struct playos_shell *s)
                                       sel ? t->text_g : t->dim_g,
                                       sel ? t->text_b : t->dim_b, 0.98f);
     }
-    {
-        struct ui_hint hints[2] = {
-            { "A", "Move" }, { "B", "Cancel" }
-        };
-        ui_hint_row_draw(s, hints, 2, by + bh - h * 0.06f);
-    }
 }
 
 void
@@ -1010,21 +985,5 @@ screen_gallery_draw(struct playos_shell *s)
         draw_albums_modal(s);
     } else if (s->gallery.modal == GK_MOVE) {
         draw_move_modal(s);
-    } else {
-        struct ui_hint hints[7];
-        int n = 0;
-        if (s->gallery.count <= 0) {
-            hints[n++] = (struct ui_hint){ "X", "Albums" };
-            hints[n++] = (struct ui_hint){ "B", "Back" };
-        } else {
-            hints[n++] = (struct ui_hint){ "D-PAD", "Move" };
-            hints[n++] = (struct ui_hint){ "L1/R1", "Page" };
-            hints[n++] = (struct ui_hint){ "A", "View" };
-            hints[n++] = (struct ui_hint){ "X", "Albums" };
-            hints[n++] = (struct ui_hint){ "START", "Move" };
-            hints[n++] = (struct ui_hint){ "Y", "Delete" };
-            hints[n++] = (struct ui_hint){ "B", "Back" };
-        }
-        ui_hint_bar_draw(s, hints, n);
     }
 }

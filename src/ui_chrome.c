@@ -106,25 +106,6 @@ ui_chip_draw(const char *text, float x, float y, float scale,
 }
 
 void
-ui_hint_bar_draw(struct playos_shell *s, const struct ui_hint *hints,
-                 int count)
-{
-    (void)s;
-    (void)hints;
-    (void)count;
-}
-
-void
-ui_hint_row_draw(struct playos_shell *s, const struct ui_hint *hints,
-                 int count, float y)
-{
-    (void)s;
-    (void)hints;
-    (void)count;
-    (void)y;
-}
-
-void
 ui_header_draw(struct playos_shell *s, const char *title, const char *subtitle)
 {
     if (!s || !title)

@@ -2281,8 +2281,6 @@ screen_settings_draw(struct playos_shell *s)
     float w = (float)s->output_width;
     float h = (float)s->output_height;
     float u = h / 720.0f;
-    struct xmb_hint_item hints[5];
-    int n = 0;
 
     if (w <= 0.0f || h <= 0.0f)
         return;
@@ -2292,10 +2290,6 @@ screen_settings_draw(struct playos_shell *s)
 
     if (!s->settings_hub_open) {
         settings_draw_hub(s, u);
-        hints[n++] = (struct xmb_hint_item){ "D-PAD", "Select", 1, 0 };
-        hints[n++] = (struct xmb_hint_item){ "A", "Open", 0, 1 };
-        hints[n++] = (struct xmb_hint_item){ "B", "Back", 0, 0 };
-        xmb_draw_hint_row(s, u, hints, n);
         if (s->power_confirm || s->update_restart_confirm)
             screen_system_draw_modal(s);
         return;
@@ -2315,39 +2309,6 @@ screen_settings_draw(struct playos_shell *s)
     default: break;
     }
 
-    hints[n++] = (struct xmb_hint_item){ "L1/R1", "Area", 1, 0 };
-    switch (s->settings_tab) {
-    case TAB_DISPLAY:
-        hints[n++] = (struct xmb_hint_item){ "D-PAD", "Select", 1, 0 };
-        hints[n++] = (struct xmb_hint_item){ "L/R", "Adjust", 1, 0 };
-        hints[n++] = (struct xmb_hint_item){ "B", "Back", 0, 1 };
-        break;
-    case TAB_POWER:
-        hints[n++] = (struct xmb_hint_item){ "L/R", "Change", 1, 0 };
-        hints[n++] = (struct xmb_hint_item){ "B", "Back", 0, 1 };
-        break;
-    case TAB_APPEARANCE:
-        hints[n++] = (struct xmb_hint_item){ "D-PAD", "Select", 1, 0 };
-        hints[n++] = (struct xmb_hint_item){ "L/R", "Change", 1, 0 };
-        hints[n++] = (struct xmb_hint_item){ "B", "Back", 0, 1 };
-        break;
-    case TAB_BLUETOOTH:
-        if (s->settings_bt_pair_open) {
-            hints[n++] = (struct xmb_hint_item){ "D-PAD", "Select", 1, 0 };
-            hints[n++] = (struct xmb_hint_item){ "A", "Pair", 0, 1 };
-            hints[n++] = (struct xmb_hint_item){ "B", "Cancel", 0, 0 };
-        } else {
-            hints[n++] = (struct xmb_hint_item){ "D-PAD", "Select", 1, 0 };
-            hints[n++] = (struct xmb_hint_item){ "A", "Change", 0, 1 };
-            hints[n++] = (struct xmb_hint_item){ "X", "Forget", 0, 0 };
-            hints[n++] = (struct xmb_hint_item){ "B", "Back", 0, 0 };
-        }
-        break;
-    default:
-        hints[n++] = (struct xmb_hint_item){ "B", "Back", 0, 1 };
-        break;
-    }
-    xmb_draw_hint_row(s, u, hints, n);
 
     if (s->power_confirm || s->update_restart_confirm)
         screen_system_draw_modal(s);

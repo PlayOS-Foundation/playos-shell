@@ -420,6 +420,7 @@ screen_media_enter(struct playos_shell *s)
 {
     struct shell_media_state *st = &s->media;
     if (!st->initialized) {
+        shell_media_state_reset(st);
         st->tile = 1;            /* Plex, like the Stitch design */
         st->tile_pos = (float)st->tile;
         st->focus = 0;

@@ -217,6 +217,7 @@ users_sign_in(struct playos_shell *s, const char *id, const char *name,
         snprintf(pid, sizeof(pid), "%s", canon);
 
         settings_load(s);
+        shell_home_state_reset(&s->home);
 
         snprintf(s->profile_id, sizeof(s->profile_id), "%s", pid);
         snprintf(s->profile_name, sizeof(s->profile_name), "%s",

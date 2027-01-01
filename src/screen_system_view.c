@@ -383,10 +383,6 @@ draw_item_card(struct playos_shell *s, float u, float x, float y, float w,
 void
 screen_system_view_draw(struct playos_shell *s)
 {
-    static const struct xmb_hint_item hints[2] = {
-        { "A", "Select", 0, 1 },
-        { "B", "Back", 0, 0 },
-    };
     struct system_layout L;
     float w = (float)s->output_width;
     float h = (float)s->output_height;
@@ -475,6 +471,5 @@ screen_system_view_draw(struct playos_shell *s)
     }
     render_end_scissor();
 
-    xmb_draw_hint_row(s, L.u, hints, 2);
     screen_system_draw_modal(s);
 }

@@ -258,10 +258,6 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
                          h * 0.45f, body_scale,
                          SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
                          SHELL_COLOR_DANGER_B, 1.0f);
-        {
-            struct ui_hint hints[1] = { { "A/B", "Back to the disk picker" } };
-            ui_hint_bar_draw(s, hints, 1);
-        }
         return;
     }
 
@@ -281,12 +277,6 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
                          h * 0.48f, body_scale,
                          t->text_r, t->text_g, t->text_b, 0.90f);
 
-        {
-            struct ui_hint hints[2] = {
-                { "A", "Reboot now" }, { "B", "Stay in the live session" }
-            };
-            ui_hint_bar_draw(s, hints, 2);
-        }
         return;
     }
 
@@ -311,12 +301,6 @@ installer_draw_stage(struct playos_shell *s, float w, float h)
                                                 body_scale)) * 0.5f,
                          bar_y + bar_h + meta_px * 1.2f, body_scale,
                          t->text_r, t->text_g, t->text_b, 1.0f);
-        {
-            struct ui_hint hints[1] = {
-                { "INFO", "Do not remove the USB stick" }
-            };
-            ui_hint_bar_draw(s, hints, 1);
-        }
     }
 }
 
@@ -356,10 +340,6 @@ screen_installer_draw(struct playos_shell *s)
         float mw = render_text_width(msg, body_scale);
         render_draw_text(msg, (w - mw) * 0.5f, h * 0.45f, body_scale,
                          t->text_r, t->text_g, t->text_b, 0.90f);
-        {
-            struct ui_hint hints[1] = { { "B", "Back" } };
-            ui_hint_bar_draw(s, hints, 1);
-        }
         return;
     }
 
@@ -369,10 +349,6 @@ screen_installer_draw(struct playos_shell *s)
         render_draw_text(msg, (w - mw) * 0.5f, h * 0.45f, body_scale,
                          SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
                          SHELL_COLOR_DANGER_B, 1.0f);
-        {
-            struct ui_hint hints[1] = { { "B", "Back" } };
-            ui_hint_bar_draw(s, hints, 1);
-        }
         return;
     }
 
@@ -434,10 +410,6 @@ screen_installer_draw(struct playos_shell *s)
                              meta_scale,
                              t->dim_r, t->dim_g, t->dim_b, 1.0f);
         }
-        {
-            struct ui_hint hints[1] = { { "B", "Cancel" } };
-            ui_hint_bar_draw(s, hints, 1);
-        }
         return;
     }
 
@@ -482,10 +454,4 @@ screen_installer_draw(struct playos_shell *s)
         }
     }
 
-    {
-        struct ui_hint hints[3] = {
-            { "D-PAD", "Select" }, { "A", "Continue" }, { "B", "Back" }
-        };
-        ui_hint_bar_draw(s, hints, 3);
-    }
 }

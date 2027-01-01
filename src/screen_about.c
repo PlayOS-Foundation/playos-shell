@@ -173,8 +173,4 @@ screen_about_draw(struct playos_shell *s)
     about_row(s, "Data storage", storage, row_x, value_x, row_y + step * 6.0f,
               scale, max_w);
 
-    {
-        struct ui_hint hints[1] = { { "B", "Back" } };
-        ui_hint_bar_draw(s, hints, 1);
-    }
 }

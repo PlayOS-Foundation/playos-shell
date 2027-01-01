@@ -18,7 +18,6 @@
 #include "shell_hud.h"
 #include "shell_icons.h"
 #include "icon_registry.h"
-#include "hud_model.h"
 #include "playos/playos_system.h"
 #include "playos/playos_logging.h"
 #include "raylib.h"

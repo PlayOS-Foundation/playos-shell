@@ -206,9 +206,4 @@ screen_storage_draw(struct playos_shell *s)
                              safe.w - fw * 0.12f, t->dim_r, t->dim_g, t->dim_b,
                              0.9f);
 
-    {
-        struct ui_hint hints[2] = { { "A", "Eject" }, { "B", "Back" } };
-
-        ui_hint_bar_draw(s, hints, 2);
-    }
 }

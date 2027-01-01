@@ -434,13 +434,4 @@ screen_game_detail_draw(struct playos_shell *s)
         }
     }
 
-    /* ── Bottom hint bar ──────────────────────────────────────────────── */
-    struct ui_hint hints[3];
-    int hn = 0;
-    hints[hn++] = (struct ui_hint){ "A",
-        cloud_rows > 0 ? "Select" : "Launch" };
-    hints[hn++] = (struct ui_hint){ "Y",
-        library_is_favorite(s, idx) ? "Unfavorite" : "Favorite" };
-    hints[hn++] = (struct ui_hint){ "B", "Back to Games" };
-    ui_hint_bar_draw(s, hints, hn);
 }

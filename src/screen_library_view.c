@@ -48,11 +48,15 @@ screen_library_view_set_filter(struct playos_shell *s, int filter)
 void
 screen_library_view_enter(struct playos_shell *s)
 {
-    screen_library_load(s, false);
-    s->library_view.filter = s->library_view.pending_filter;
+    int pending = s->library_view.pending_filter;
+
+    shell_library_view_state_reset(&s->library_view);
+    s->library_view.filter = pending;
     s->library_view.pending_filter = LIBRARY_FILTER_ALL;
-    s->library_view.cursor = 0;
-    s->library_view.sidebar_open = 0;
+    screen_library_load(s, false);
+    /* load(false) early-returns once scanned, so rebuild the live entries
+     * wiped by the reset. */
+    library_live_rebuild(s);
     library_storage_refresh(s);
 }
 

@@ -122,11 +122,8 @@ time_refresh(struct playos_shell *s)
 void
 screen_time_enter(struct playos_shell *s)
 {
+    shell_time_state_reset(&s->time);
     s->time.sel = TIME_ROW_SYNC;
-    s->time.busy = 0;
-    s->time.polls = 0;
-    s->time.editing = 0;
-    s->time.picking = 0;
     snprintf(s->time.zone, sizeof(s->time.zone), "%s", settings_time_zone());
     time_refresh(s);
 }
@@ -441,13 +438,6 @@ screen_time_draw(struct playos_shell *s)
         snprintf(line, sizeof(line), "Editing: %s", k_fields[s->time.field]);
         render_draw_text(line, (float)w * 0.12f, y + step * 2.0f, scale,
                          t->accent_r, t->accent_g, t->accent_b, 1.0f);
-        {
-            struct ui_hint hints[4] = {
-                { "D-PAD", "Change" }, { "L/R", "Field" },
-                { "A", "Apply" }, { "B", "Cancel" }
-            };
-            ui_hint_bar_draw(s, hints, 4);
-        }
         return;
     }
 
@@ -486,12 +476,6 @@ screen_time_draw(struct playos_shell *s)
                              ry, scale, t->dim_r, t->dim_g, t->dim_b, 1.0f);
         }
 
-        {
-            struct ui_hint hints[3] = {
-                { "A", "Select" }, { "B", "Cancel" }
-            };
-            ui_hint_bar_draw(s, hints, 2);
-        }
         return;
     }
 
@@ -519,10 +503,4 @@ screen_time_draw(struct playos_shell *s)
     render_draw_text("The zone changes the displayed time only; the system clock stays UTC.",
                      (float)w * 0.12f, (float)h * 0.78f, meta,
                      t->dim_r, t->dim_g, t->dim_b, 0.9f);
-    {
-        struct ui_hint hints[3] = {
-            { "A", "Select" }, { "B", "Back" }
-        };
-        ui_hint_bar_draw(s, hints, 2);
-    }
 }

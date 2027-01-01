@@ -6,7 +6,6 @@
 
 #include "shell.h"
 #include "xmb_ui.h"
-#include "xmb_layout.h"
 #include "ui_metrics.h"
 #include "shell_hud.h"
 #include "shell_bar.h"
@@ -176,71 +175,6 @@ xmb_draw_home_backdrop(struct playos_shell *s, float u)
     cfg.wave_g = XMB_GLOW_CYAN_G;
     cfg.wave_b = XMB_GLOW_CYAN_B;
     xmb_draw_backdrop(s, u, &cfg);
-}
-
-static float
-xmb_footer_badge_text_width(float u, const char *badge)
-{
-    return render_text_width_face(RENDER_FONT_MONO, badge ? badge : "",
-                                  xmb_font_scale(15.0f, u));
-}
-
-float
-xmb_footer_measure_badge(float u, const char *badge, int pill)
-{
-    return xmb_footer_badge_width(u, xmb_footer_badge_text_width(u, badge),
-                                  pill);
-}
-
-float
-xmb_footer_measure_label(float u, const char *label)
-{
-    return render_text_width_face(RENDER_FONT_BODY_MEDIUM,
-                                  label ? label : "",
-                                  xmb_font_scale(17.0f, u));
-}
-
-float
-xmb_footer_measure_item(float u, const char *badge, const char *label,
-                        int pill)
-{
-    return xmb_footer_item_width(u, xmb_footer_badge_text_width(u, badge),
-                                 xmb_footer_measure_label(u, label), pill);
-}
-
-void
-xmb_draw_footer_item(float x, float cy, float u,
-                     const char *badge, const char *label,
-                     const struct xmb_footer_item_cfg *cfg)
-{
-    float lscale, lpx, lab_scale, lab_px;
-    float badge_tw, label_tw, tw, bcx;
-    struct xmb_footer_item_layout lay;
-
-    if (!cfg)
-        return;
-    if (!badge) badge = "";
-    if (!label) label = "";
-
-    lscale = xmb_font_scale(15.0f, u);
-    lpx = (float)render_font_size(lscale);
-    lab_scale = xmb_font_scale(17.0f, u);
-    lab_px = (float)render_font_size(lab_scale);
-    badge_tw = xmb_footer_badge_text_width(u, badge);
-    label_tw = xmb_footer_measure_label(u, label);
-    lay = xmb_footer_layout_item(x, cy, u, badge_tw, label_tw, cfg->pill);
-    tw = badge_tw;
-    bcx = lay.badge_cx;
-    (void)lay.badge_w;
-
-    render_draw_text_face(RENDER_FONT_MONO, badge,
-                          bcx - tw * 0.5f, cy - lpx * 0.50f, lscale,
-                          cfg->primary ? XMB_FOCUS_R : XMB_ON_SURF_R,
-                          cfg->primary ? XMB_FOCUS_G : XMB_ON_SURF_G,
-                          cfg->primary ? XMB_FOCUS_B : XMB_ON_SURF_B, 1.0f);
-    render_draw_text_face(RENDER_FONT_BODY_MEDIUM, label,
-                          lay.label_x, cy - lab_px * 0.50f, lab_scale,
-                          cfg->label_r, cfg->label_g, cfg->label_b, 1.0f);
 }
 
 void
@@ -453,25 +387,4 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
                               0.98f);
     }
     (void)safe_y;
-}
-
-void
-xmb_draw_hint_row(struct playos_shell *s, float u,
-                  const struct xmb_hint_item *items, int count)
-{
-    (void)s;
-    (void)u;
-    (void)items;
-    (void)count;
-}
-
-void
-xmb_draw_home_footer(struct playos_shell *s, float u, const char *a_label,
-                      const char *y_label, const char *lr_label)
-{
-    (void)s;
-    (void)u;
-    (void)a_label;
-    (void)y_label;
-    (void)lr_label;
 }

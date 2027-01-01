@@ -721,8 +721,8 @@ network_spotlight_data(struct playos_shell *s, int card,
     } else if (card == 1) {
         int active = shell_downloads_active_count(&s->downloads);
         int paused = shell_downloads_paused_count(&s->downloads);
-        int completed = shell_downloads_completed_count(&s->downloads);
         int total = shell_downloads_count(&s->downloads);
+        int completed = shell_downloads_completed_count(&s->downloads);
 
         snprintf(d->tag, sizeof(d->tag), "%s  •  Downloads",
                  active > 0 ? "Downloading" :
@@ -1700,12 +1700,6 @@ screen_network_view_draw(struct playos_shell *s)
         float avail = footer_top - spot_y;
         float cards_h, cards_y;
         float cw = (content_w - gap * 3.0f) / 4.0f;
-        static const struct xmb_hint_item hints[4] = {
-            { "L1/R1", "Switch Tab", 1, 0 },
-            { "A", "Select", 0, 1 },
-            { "B", "Back", 0, 0 },
-            { "Y", "Refresh", 0, 0 }
-        };
         int card = n->view_card;
 
         if (card < 0 || card >= NET_CARD_COUNT)
@@ -1731,7 +1725,6 @@ screen_network_view_draw(struct playos_shell *s)
                     i, i == card && !s->topbar_focus);
             }
         }
-        xmb_draw_hint_row(s, u, hints, 4);
         return;
     }
 
@@ -1744,13 +1737,6 @@ screen_network_view_draw(struct playos_shell *s)
         float panel_y = spot_y + (NET_WIFI_HEAD_H + 8.0f) * u;
         float panel_h = footer_top - panel_y;
         float pad = 10.0f * u;
-        static const struct xmb_hint_item hints[5] = {
-            { "L1/R1", "Switch Tab", 1, 0 },
-            { "A", "Connect", 0, 1 },
-            { "B", "Back", 0, 0 },
-            { "Y", "Scan", 0, 0 },
-            { "X", "Disconnect", 0, 0 }
-        };
         int apc, rows, visible, row_top, row_last;
 
         draw_wifi_left_panel(s, u, safe_x, spot_y, left_w, footer_top,
@@ -1772,7 +1758,6 @@ screen_network_view_draw(struct playos_shell *s)
         }
 
         if (panel_h < 80.0f * u) {
-            xmb_draw_hint_row(s, u, hints, 5);
             return;
         }
         render_draw_rect_rounded(right_x, panel_y, right_w, panel_h,
@@ -1788,7 +1773,6 @@ screen_network_view_draw(struct playos_shell *s)
             if (panel_y + ph > footer_top)
                 ph = footer_top - panel_y;
             draw_passphrase_card(s, u, safe_x, panel_y, content_w, ph);
-            xmb_draw_hint_row(s, u, hints, 5);
             return;
         }
 
@@ -1824,7 +1808,6 @@ screen_network_view_draw(struct playos_shell *s)
                           right_w - 2.0f * pad, NET_WIFI_ROW_H * u,
                           r, apc, r == n->view_cursor && !s->topbar_focus);
         }
-        xmb_draw_hint_row(s, u, hints, 5);
         return;
     }
 
@@ -1834,7 +1817,6 @@ screen_network_view_draw(struct playos_shell *s)
         int total = shell_downloads_count(&s->downloads);
         int visible = network_downloads_visible(s, u);
         int top;
-        int completed = shell_downloads_completed_count(&s->downloads);
         char note[64];
 
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, "Download Queue",
@@ -1856,9 +1838,6 @@ screen_network_view_draw(struct playos_shell *s)
 
         if (total <= 0) {
             float empty_h = footer_top - list_y;
-            static const struct xmb_hint_item hints[1] = {
-                { "B", "Back", 0, 0 }
-            };
             if (empty_h > 180.0f * u)
                 empty_h = 180.0f * u;
             if (empty_h < 96.0f * u)
@@ -1868,7 +1847,6 @@ screen_network_view_draw(struct playos_shell *s)
                                   "Updates and future game downloads appear here in the order they start.",
                                   "Status", "Idle",
                                   "Queue", "Empty");
-            xmb_draw_hint_row(s, u, hints, 1);
             return;
         }
 
@@ -1895,23 +1873,6 @@ screen_network_view_draw(struct playos_shell *s)
                                       actions_open, n->dl_action);
         }
 
-        if (n->dl_actions && !s->topbar_focus) {
-            static const struct xmb_hint_item hints[3] = {
-                { "LEFT/RIGHT", "Change", 1, 0 },
-                { "A", "Confirm", 0, 1 },
-                { "B", "Close", 0, 0 }
-            };
-            xmb_draw_hint_row(s, u, hints, 3);
-        } else {
-            struct xmb_hint_item hints[4];
-            int hn = 0;
-            hints[hn++] = (struct xmb_hint_item){ "D-PAD", "Select", 1, 0 };
-            hints[hn++] = (struct xmb_hint_item){ "RIGHT", "Options", 0, 1 };
-            if (completed > 0)
-                hints[hn++] = (struct xmb_hint_item){ "X", "Clear Completed", 0, 0 };
-            hints[hn++] = (struct xmb_hint_item){ "B", "Back", 0, 0 };
-            xmb_draw_hint_row(s, u, hints, hn);
-        }
         return;
     }
 
@@ -1919,11 +1880,6 @@ screen_network_view_draw(struct playos_shell *s)
         float gap = 20.0f * u;
         float cw = (content_w - gap) * 0.5f;
         float card_h = footer_top - spot_y;
-        static const struct xmb_hint_item hints[3] = {
-            { "L1/R1", "Switch Tab", 1, 0 },
-            { "A", "Select", 0, 1 },
-            { "B", "Back", 0, 0 }
-        };
 
         network_draw_tab_card(s, u, safe_x, spot_y, cw, card_h, 2,
                               "Cloud Saves", "Soon",
@@ -1935,6 +1891,5 @@ screen_network_view_draw(struct playos_shell *s)
                               "Remote streaming is not available yet. Paired hosts will appear here later.",
                               "Status", "Coming soon",
                               "Hosts", "None");
-        xmb_draw_hint_row(s, u, hints, 3);
     }
 }

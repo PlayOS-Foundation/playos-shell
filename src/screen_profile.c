@@ -106,6 +106,7 @@ screen_profile_enter(struct playos_shell *s)
     long total = 0;
 
     if (!st->initialized) {
+        shell_profile_state_reset(st);
         st->toggles[0] = true;   /* Online status visibility */
         st->toggles[1] = true;   /* Cloud save auto-sync */
         st->toggles[2] = false;  /* Activity & trophy sharing */

@@ -465,7 +465,7 @@ shell_wait_for_events(struct playos_shell *s, int listener_fd, int timeout_ms)
     (void)poll(fds, (nfds_t)n, timeout_ms);
 }
 
-/* ── Power / thermal status (Sprint 9; HUD model in hud_model.c) ─────── */
+/* ── Power / thermal status (Sprint 9; HUD names in hud_model.c) ──────── */
 
 static void
 shell_status_refresh(struct playos_shell *s)

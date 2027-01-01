@@ -166,12 +166,6 @@ recovery_draw_log_list(struct playos_shell *s)
             snprintf(logdir, sizeof(logdir), "/data/log");
         ui_header_draw(s, "System logs", logdir);
     }
-    {
-        struct ui_hint hints[2] = {
-            { "A", "View" }, { "B", "Back" }
-        };
-        ui_hint_bar_draw(s, hints, 2);
-    }
 
     if (s->recovery_log_count == 0) {
         render_draw_text("No logs available", x, y, scale,
@@ -233,10 +227,6 @@ recovery_draw_log_content(struct playos_shell *s)
     float step = (float)render_font_size(scale) * 1.35f;
 
     ui_header_draw(s, s->recovery_log_path, "Log tail (last 8 KB)");
-    {
-        struct ui_hint hints[1] = { { "B", "Back to list" } };
-        ui_hint_bar_draw(s, hints, 1);
-    }
 
     /* P1-S1: lines are cached when the content view opens; draw never
      * touches the file. */
@@ -484,12 +474,6 @@ screen_recovery_draw(struct playos_shell *s)
                                      SHELL_COLOR_DANGER_B, 1.0f);
         }
 
-        {
-            struct ui_hint hints[2] = {
-                { "A", "Hold to confirm" }, { "B", "Cancel" }
-            };
-            ui_hint_row_draw(s, hints, 2, py + ph * 0.72f);
-        }
         return;
     }
 
@@ -520,10 +504,4 @@ screen_recovery_draw(struct playos_shell *s)
         }
     }
 
-    {
-        struct ui_hint hints[3] = {
-            { "D-PAD", "Navigate" }, { "A", "Select" }, { "B", "Back" }
-        };
-        ui_hint_bar_draw(s, hints, 3);
-    }
 }
