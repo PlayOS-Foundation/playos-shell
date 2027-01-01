@@ -21,6 +21,7 @@
 #include "bt_model.h"
 #include "io_util.h"
 #include "shell_probe.h"
+#include "fd_table.h"
 
 /* S14 P4 tunables */
 #define PLAYOS_INPUT_ACTIVE_S          0.6   /* keep full rate this long after input */
@@ -87,15 +88,10 @@ enum playos_settings_tab {
 
 /* ── Reserved-button evdev nodes ────────────────────────────────────────
  * The ROG Ally splits reserved keys (Home, Command Center, Armoury Crate,
- * volume) across several "Asus Keyboard" event nodes. Open all of them (each
- * exactly once) and drain them independently, instead of a single fd per role
- * that can double-open the same node and miss the real volume node. */
-#define SHELL_MAX_RESERVED_FDS 8
-
-struct shell_reserved_fd {
-    int  fd;
-    char name[16];   /* short diagnostic label: home/vendor/volume/asus */
-};
+ * volume) across several "Asus Keyboard" event nodes. Open each node exactly
+ * once (dedup by device path via fd_table.h) and drain them independently,
+ * instead of a single fd per role that can double-open the same node and miss
+ * the real volume node. */
 
 /* ── Central shell state ─────────────────────────────────────────────── */
 
@@ -154,6 +150,9 @@ struct playos_shell {
     int  input_inotify_fd;     /* inotify watch on /dev/input (hotplug) */
     int  input_inotify_wd;     /* watch descriptor for /dev/input */
     int  touch_fd;             /* touchscreen evdev wake fd (-1 if absent) */
+    char touch_path[SHELL_FD_PATH_MAX]; /* P1-S2: path for reopen after udev churn */
+    double input_reserved_retry_at; /* P1-S2: 2 s cadence for dead reserved fds */
+    double input_touch_retry_at;    /* P1-S2: 2 s cadence for a dead touch fd */
     bool touch_event;          /* raw touch event drained this loop */
     bool touch_down;           /* raylib touch state edge tracking */
     float touch_down_x, touch_down_y;
@@ -166,7 +165,7 @@ struct playos_shell {
     bool library_search_valid;
     bool topbar_focus;          /* top bar owns D-pad input (non-Home screens) */
     int  topbar_nav;            /* 0 Games, 1 Media, 2 Network, 3 User, 4 Settings */
-    struct shell_reserved_fd reserved_fds[SHELL_MAX_RESERVED_FDS];
+    struct shell_fd_entry reserved_fds[SHELL_FD_TABLE_MAX];
     int  reserved_fd_count;    /* Number of valid entries in reserved_fds[] */
     PlayOSControllerState controller;
     PlayOSControllerState controller_prev;  /* For edge detection */

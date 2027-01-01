@@ -195,6 +195,7 @@ set(SHELL_SOURCES
     src/json_util.c
     src/shell_screen_state.c
     src/io_util.c
+    src/fd_table.c
     src/shell_probe.c
     src/shell_probes.c
     src/library_model.c
@@ -686,11 +687,20 @@ if(BUILD_TESTS)
     target_link_libraries(test_shell_probe PRIVATE Threads::Threads)
     add_test(NAME shell_probe COMMAND test_shell_probe)
 
+    add_executable(test_fd_table
+        tests/test_fd_table.c
+        src/fd_table.c)
+    target_include_directories(test_fd_table PRIVATE src)
+    target_compile_definitions(test_fd_table PRIVATE
+        _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+    target_compile_options(test_fd_table PRIVATE -Wall -Wextra)
+    add_test(NAME fd_table COMMAND test_fd_table)
+
     # Tests must actually assert: the Release flags carry -DNDEBUG, which turns
     # every assert() into a no-op and made the whole suite vacuous (S49).
     foreach(t test_library_view test_theme test_timezone test_settings test_gallery
               test_update_flow test_shader_compat test_layout_math test_xmb_layout
-              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_svg test_perf_stats test_account_qr test_dev_model test_bt_model test_storage_model test_settings_hub test_cloud_models test_cloud_data test_cloud_worker test_shell_probe)
+              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_svg test_perf_stats test_account_qr test_dev_model test_bt_model test_storage_model test_settings_hub test_cloud_models test_cloud_data test_cloud_worker test_shell_probe test_fd_table)
         target_compile_options(${t} PRIVATE -UNDEBUG)
     endforeach()
 endif()

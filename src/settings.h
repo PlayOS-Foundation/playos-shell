@@ -48,6 +48,9 @@ void settings_init(const char *dir);          /* production: "/data/config" */
  * profile; then settings_load()/settings_apply() applies the new profile. */
 int  settings_set_profile(const char *profile_id);
 const char *settings_profile_id(void);
+/* P1-S2: select `requested` when it is a valid profile id, otherwise fall
+ * back to "default"; returns the canonical active id (settings_profile_id()). */
+const char *settings_canonical_profile_id(const char *requested);
 /* Test/diagnostics seam: where profile dirs live (production "/data/profiles"). */
 void settings_set_profiles_root(const char *root);
 

@@ -356,37 +356,42 @@ static int is_reserved_power_device(int fd)
            !TEST_BIT(BTN_MODE,  key_bits);
 }
 
-/* Append one reserved node fd to the shell's drain list. */
-static void
-shell_input_add_reserved_fd(struct playos_shell *s, int fd, const char *name)
+/* Append one reserved node fd to the shell's drain list (P1-S2: one entry per
+ * unique device path; the caller closes fd when it was not added). */
+static int
+shell_input_add_reserved_fd(struct playos_shell *s, int fd, const char *name,
+                            const char *path)
 {
-    if (s->reserved_fd_count >= SHELL_MAX_RESERVED_FDS) {
-        PLAYOS_LOG_W("input", "too many reserved nodes; dropping '%s'", name);
-        close(fd);
-        return;
-    }
+    int rc = shell_fd_table_add(s->reserved_fds, &s->reserved_fd_count,
+                                SHELL_FD_TABLE_MAX, fd, path, name);
 
-    s->reserved_fds[s->reserved_fd_count].fd = fd;
-    snprintf(s->reserved_fds[s->reserved_fd_count].name,
-             sizeof(s->reserved_fds[s->reserved_fd_count].name), "%s", name);
-    s->reserved_fd_count++;
+    if (rc == 1)
+        return 1;
+    if (rc == 0)
+        PLAYOS_LOG_W("input", "duplicate reserved node %s; skipping", path);
+    else
+        PLAYOS_LOG_W("input", "too many reserved nodes; dropping '%s'", name);
+    return 0;
 }
 
-/* Open ALL reserved Asus/vendor/home evdev nodes, each exactly once.
+/* Open ALL reserved Asus/vendor/home evdev nodes, one fd per unique device
+ * path.
  *
  * Sprint 9 input retest showed the ROG Ally exposes three "Asus Keyboard"
  * nodes (event6/7/8 in that build). The old per-role discovery opened
  * event8 twice — once as the vendor node and again as the volume node — and
  * never opened event6/event7, so KEY_VOLUMEUP/DOWN never reached the shell.
- * We now scan once, exclude the gamepad, and keep every node that is an Asus
- * node or matches the home/vendor capability matchers. Volume keys are then
- * decoded from whichever node actually emits them. */
+ * We now scan once, exclude the gamepad, dedup by device path via
+ * fd_table.h (P1-S2), and keep every node that is an Asus node or matches the
+ * home/vendor/power capability matchers. Volume keys are then decoded from
+ * whichever node actually emits them. */
 static void
 shell_input_open_reserved_nodes(struct playos_shell *s)
 {
     PLAYOS_LOG_I("input", "scanning /dev/input/event* for reserved nodes...");
 
-    s->reserved_fd_count = 0;
+    /* P1-S2: never leak fds when this runs again (re-init / rediscovery). */
+    shell_fd_table_close_all(s->reserved_fds, &s->reserved_fd_count);
 
     DIR *dir = opendir("/dev/input");
     if (!dir) {
@@ -436,9 +441,13 @@ shell_input_open_reserved_nodes(struct playos_shell *s)
             role = "power";
 
         if (role) {
-            PLAYOS_LOG_I("input", "opened reserved %s node: '%s' (%s) fd=%d",
-                         role, name, path, fd);
-            shell_input_add_reserved_fd(s, fd, role);
+            if (shell_input_add_reserved_fd(s, fd, role, path)) {
+                PLAYOS_LOG_I("input",
+                             "opened reserved %s node: '%s' (%s) fd=%d",
+                             role, name, path, fd);
+            } else {
+                close(fd);
+            }
         } else {
             PLAYOS_LOG_D("input", "skipping non-reserved node '%s' (%s)",
                          name, path);
@@ -735,12 +744,14 @@ is_touchscreen_device(int fd)
 }
 
 static int
-find_touch_device(void)
+find_touch_device(char *path_out, size_t outsz)
 {
     DIR *d = opendir("/dev/input");
     struct dirent *e;
     int found = -1;
 
+    if (path_out && outsz)
+        path_out[0] = '\0';
     if (!d)
         return -1;
     while ((e = readdir(d)) != NULL) {
@@ -756,6 +767,8 @@ find_touch_device(void)
             continue;
         if (is_touchscreen_device(fd)) {
             ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+            if (path_out && outsz)
+                snprintf(path_out, outsz, "%.*s", (int)(outsz - 1), path);
             PLAYOS_LOG_I("input", "touchscreen wake node '%s' (%s) fd=%d",
                          name, path, fd);
             found = fd;
@@ -805,7 +818,7 @@ int shell_input_init(struct playos_shell *s)
      * streams on the ROG Ally and must not block normal input when absent.
      * Open every Asus/vendor/home node exactly once. */
     shell_input_open_reserved_nodes(s);
-    s->touch_fd = find_touch_device();
+    s->touch_fd = find_touch_device(s->touch_path, sizeof(s->touch_path));
     s->touch_event = false;
 
     s->trigger_lt_calibrated = false;
@@ -1115,10 +1128,12 @@ static int shell_input_process_event(struct playos_shell *s,
     return 0;
 }
 
-static void shell_input_drain_fd(struct playos_shell *s, int fd, const char *name)
+/* Returns 1 when the fd reported ENODEV/EBADF/EIO (device gone); the caller
+ * closes it and marks it for reopening (P1-S2). */
+static int shell_input_drain_fd(struct playos_shell *s, int fd, const char *name)
 {
     if (fd < 0)
-        return;
+        return 0;
 
     /* ROG Ally face-swap quirk applies to the gamepad node only, and only
      * when no SDL_GameControllerDB entry matched (the entry already encodes
@@ -1206,17 +1221,12 @@ static void shell_input_drain_fd(struct playos_shell *s, int fd, const char *nam
                                   name && strcmp(name, "gamepad") == 0);
     }
 
-    /* S97: s2idle resets the internal USB controller and udev recreates the
-     * evdev node. The old fd stays readable-empty and reports ENODEV (it is
-     * shown as "(deleted)" in /proc/self/fd); drop it so the normal retry
-     * path below reopens the new event node. */
-    if (rn < 0 && (errno == ENODEV || errno == EBADF || errno == EIO)) {
-        if (name && strcmp(name, "gamepad") == 0 && s->evdev_fd == fd) {
-            PLAYOS_LOG_W("input", "gamepad device disappeared; reopening");
-            close(fd);
-            s->evdev_fd = -1;
-        }
-    }
+    /* S97/P1-S2: s2idle resets the internal USB controller and udev recreates
+     * the evdev node. The old fd stays readable-empty and reports ENODEV (it
+     * is shown as "(deleted)" in /proc/self/fd); the caller closes it and the
+     * per-device retry path reopens it. */
+    return (rn < 0 && (errno == ENODEV || errno == EBADF || errno == EIO))
+               ? 1 : 0;
 }
 
 /* A full /dev/input/event* scan (opendir + open + two ioctls per node) is far
@@ -1225,6 +1235,82 @@ static void shell_input_drain_fd(struct playos_shell *s, int fd, const char *nam
  * permanently-absent node (for example no BTN_MODE-only home node on this
  * hardware) does not throttle the shell. */
 #define SHELL_INPUT_RESCAN_INTERVAL_SECONDS 2.0
+
+/* P1-S2: re-open a reserved node whose fd died (ENODEV after s2idle udev
+ * churn) by its stored device path, at the same 2 s cadence as gamepad
+ * rediscovery. A missing path just retries next cadence. */
+static void shell_input_retry_reserved(struct playos_shell *s, double now)
+{
+    bool dead = false;
+
+    for (int i = 0; i < s->reserved_fd_count; i++) {
+        if (s->reserved_fds[i].fd < 0) {
+            dead = true;
+            break;
+        }
+    }
+    if (!dead || now < s->input_reserved_retry_at)
+        return;
+    s->input_reserved_retry_at = now + SHELL_INPUT_RESCAN_INTERVAL_SECONDS;
+
+    for (int i = 0; i < s->reserved_fd_count; i++) {
+        struct shell_fd_entry *e = &s->reserved_fds[i];
+        char name[128] = {0};
+        int fd, asus, home, vendor, power;
+
+        if (e->fd >= 0 || !e->path[0])
+            continue;
+        fd = open(e->path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0)
+            continue;
+        if (is_gamepad_device(fd)) {
+            close(fd);
+            continue;
+        }
+        ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+        asus = strstr(name, "Asus") || strstr(name, "asus") ||
+               strstr(name, "ASUS");
+        home = is_reserved_home_device(fd);
+        vendor = is_reserved_vendor_device(fd);
+        power = is_reserved_power_device(fd);
+        if (!(home || asus || vendor || power)) {
+            close(fd);
+            continue;
+        }
+        e->fd = fd;
+        PLAYOS_LOG_I("input", "reopened reserved %s node %s fd=%d",
+                     e->name, e->path, fd);
+    }
+}
+
+/* P1-S2: re-open the touchscreen wake fd after udev recreates the node; uses
+ * the stored path first and falls back to rediscovery if it was renumbered. */
+static void shell_input_touch_retry(struct playos_shell *s, double now)
+{
+    int fd;
+
+    if (s->touch_fd >= 0 || !s->touch_path[0])
+        return;
+    if (now < s->input_touch_retry_at)
+        return;
+    s->input_touch_retry_at = now + SHELL_INPUT_RESCAN_INTERVAL_SECONDS;
+
+    fd = open(s->touch_path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd >= 0 && is_touchscreen_device(fd)) {
+        s->touch_fd = fd;
+        PLAYOS_LOG_I("input", "reopened touch node %s fd=%d",
+                     s->touch_path, fd);
+        return;
+    }
+    if (fd >= 0)
+        close(fd);
+    fd = find_touch_device(s->touch_path, sizeof(s->touch_path));
+    if (fd >= 0) {
+        s->touch_fd = fd;
+        PLAYOS_LOG_I("input", "touch node rediscovered (%s) fd=%d",
+                     s->touch_path, fd);
+    }
+}
 
 void shell_input_poll(struct playos_shell *s)
 {
@@ -1241,7 +1327,13 @@ void shell_input_poll(struct playos_shell *s)
 
         while ((n = read(s->touch_fd, ev, sizeof(ev))) > 0)
             s->touch_event = true;
+        if (n < 0 && (errno == ENODEV || errno == EBADF || errno == EIO)) {
+            PLAYOS_LOG_W("input", "touch device disappeared; reopening");
+            close(s->touch_fd);
+            s->touch_fd = -1;
+        }
     }
+    shell_input_touch_retry(s, now);
 
     /* Hotplug: if /dev/input changed and we still have no gamepad, retry
      * discovery immediately instead of waiting out the 2s throttle. */
@@ -1296,14 +1388,27 @@ void shell_input_poll(struct playos_shell *s)
      * session; if it ever becomes a requirement, switch to inotify-based
      * discovery instead of polling. */
 
-    if (s->evdev_fd < 0 && s->reserved_fd_count == 0 && s->touch_fd < 0)
+    if (s->evdev_fd < 0 && s->reserved_fd_count == 0 && s->touch_fd < 0 &&
+        !s->touch_path[0])
         return;
 
-    shell_input_drain_fd(s, s->evdev_fd, "gamepad");
-    for (int i = 0; i < s->reserved_fd_count; i++) {
-        shell_input_drain_fd(s, s->reserved_fds[i].fd,
-                             s->reserved_fds[i].name);
+    if (s->evdev_fd >= 0 &&
+        shell_input_drain_fd(s, s->evdev_fd, "gamepad")) {
+        PLAYOS_LOG_W("input", "gamepad device disappeared; reopening");
+        close(s->evdev_fd);
+        s->evdev_fd = -1;
     }
+    for (int i = 0; i < s->reserved_fd_count; i++) {
+        if (s->reserved_fds[i].fd >= 0 &&
+            shell_input_drain_fd(s, s->reserved_fds[i].fd,
+                                 s->reserved_fds[i].name)) {
+            PLAYOS_LOG_W("input", "reserved %s device disappeared; reopening",
+                         s->reserved_fds[i].name);
+            close(s->reserved_fds[i].fd);
+            s->reserved_fds[i].fd = -1;
+        }
+    }
+    shell_input_retry_reserved(s, now);
 }
 
 int shell_input_button_pressed(const struct playos_shell *s,

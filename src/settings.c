@@ -1031,3 +1031,11 @@ settings_set_profile(const char *profile_id)
     make_paths();
     return 0;
 }
+
+const char *
+settings_canonical_profile_id(const char *requested)
+{
+    if (settings_set_profile(requested) != 0)
+        (void)settings_set_profile("default");
+    return settings_profile_id();
+}

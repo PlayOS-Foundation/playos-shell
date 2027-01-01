@@ -117,6 +117,10 @@ static struct playos_shell *g_shell = NULL;
 /* SIGUSR1 is a dev-only remote screenshot trigger (SSH: kill -USR1). */
 static volatile sig_atomic_t g_screenshot_request = 0;
 
+/* SIGINT/SIGTERM number, set by handle_signal() and observed after the loop
+ * exits (P1-S2: no logging or struct writes inside the handler). */
+static volatile sig_atomic_t g_exit_signal = 0;
+
 /* ── UI sounds (Sprint 8, polished in Sprint 32) ────────────────────────
  * Procedurally generated short tones; unavailable (and gracefully skipped)
  * when no audio device exists, e.g. under QEMU/CI. Each tone is enveloped to
@@ -388,10 +392,7 @@ shell_audio_reacquire(void)
 static void
 handle_signal(int sig)
 {
-    (void)sig;
-    PLAYOS_LOG_I("shell", "received signal %d, exiting", sig);
-    if (g_shell)
-        g_shell->running = false;
+    g_exit_signal = sig;
 }
 
 static void
@@ -407,7 +408,7 @@ handle_screenshot_signal(int sig)
 static void
 shell_wait_for_events(struct playos_shell *s, int listener_fd, int timeout_ms)
 {
-    struct pollfd fds[SHELL_MAX_RESERVED_FDS + 8];
+    struct pollfd fds[SHELL_FD_TABLE_MAX + 8];
     int n = 0;
 
     if (s->evdev_fd >= 0) {
@@ -1576,7 +1577,7 @@ main(int argc, char *argv[])
         perf_window_init(&perf_win, monotonic_ms(&perf_t0));
     }
 
-    while (s->running && !WindowShouldClose()) {
+    while (s->running && !g_exit_signal && !WindowShouldClose()) {
         struct timespec frame_start;
         clock_gettime(CLOCK_MONOTONIC, &frame_start);
         /* Refresh elapsed_time after any blocking wait so input/event
@@ -2244,6 +2245,11 @@ main(int argc, char *argv[])
     }
 
     /* ── Cleanup ── */
+    if (g_exit_signal) {
+        PLAYOS_LOG_I("shell", "received signal %d, exiting",
+                     (int)g_exit_signal);
+        s->running = false;
+    }
     PLAYOS_LOG_I("shell", "shutting down");
 
     shell_probes_shutdown(s);

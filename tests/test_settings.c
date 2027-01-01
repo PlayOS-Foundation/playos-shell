@@ -327,6 +327,14 @@ main(void)
 
         CHECK(settings_set_profile("../bad") != 0,
               "switch: invalid profile id rejected");
+        {
+            const char *canon = settings_canonical_profile_id("../bad");
+            CHECK(canon && strcmp(canon, "default") == 0,
+                  "canonical: invalid id falls back to default");
+            canon = settings_canonical_profile_id("u2");
+            CHECK(canon && strcmp(canon, "u2") == 0,
+                  "canonical: valid id kept");
+        }
         CHECK(settings_set_profile("guest") == 0, "switch: guest id valid");
         memset(&s, 0, sizeof(s));
         settings_load(&s);

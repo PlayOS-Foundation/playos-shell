@@ -206,21 +206,31 @@ users_sign_in(struct playos_shell *s, const char *id, const char *name,
         return;
     }
 #endif
-    if (settings_set_profile(id) != 0)
-        settings_set_profile("default");
-    settings_load(s);
+    /* P1-S2: validate once and use the canonical id everywhere (state and
+     * PLAYOS_PROFILE_ID); an invalid request falls back to "default". */
+    {
+        const char *canon = settings_canonical_profile_id(id);
+        char pid[33];
 
-    snprintf(s->profile_id, sizeof(s->profile_id), "%s", id);
-    snprintf(s->profile_name, sizeof(s->profile_name), "%s", name ? name : id);
-    snprintf(s->profile_color, sizeof(s->profile_color), "%s",
-             color ? color : "blue");
-    s->profile_signed_in = true;
-    setenv("PLAYOS_PROFILE_ID", id, 1);
+        if (!canon || !canon[0])
+            canon = "default";
+        snprintf(pid, sizeof(pid), "%s", canon);
 
-    /* Return to Home on sign-in / switch. */
-    s->users_from_switch = 0;
+        settings_load(s);
 
-    PLAYOS_LOG_I("users", "signed in as %s (%s)", s->profile_name, id);
+        snprintf(s->profile_id, sizeof(s->profile_id), "%s", pid);
+        snprintf(s->profile_name, sizeof(s->profile_name), "%s",
+                 (name && name[0]) ? name : pid);
+        snprintf(s->profile_color, sizeof(s->profile_color), "%s",
+                 (color && color[0]) ? color : "blue");
+        s->profile_signed_in = true;
+        setenv("PLAYOS_PROFILE_ID", pid, 1);
+
+        /* Return to Home on sign-in / switch. */
+        s->users_from_switch = 0;
+
+        PLAYOS_LOG_I("users", "signed in as %s (%s)", s->profile_name, pid);
+    }
     shell_switch_screen(s, SCREEN_HOME);
 }
 
