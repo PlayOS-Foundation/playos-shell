@@ -94,6 +94,27 @@ settings_hub_from_tab(int tab)
     }
 }
 
+/* P1-S1: cache the hub's storage line (enter + 5 s refresh); draw reads
+ * this instead of calling statvfs per frame. */
+static void
+settings_storage_refresh(struct playos_shell *s)
+{
+    struct statvfs st;
+
+    if (statvfs(shell_data_dir(), &st) == 0 && st.f_frsize > 0) {
+        unsigned long long gb = (unsigned long long)st.f_bavail *
+                                (unsigned long long)st.f_frsize /
+                                (1024ULL * 1024ULL * 1024ULL);
+        snprintf(s->settings_storage_summary,
+                 sizeof(s->settings_storage_summary),
+                 "%llu GB Free • /data", gb);
+    } else {
+        snprintf(s->settings_storage_summary,
+                 sizeof(s->settings_storage_summary), "Storage overview");
+    }
+    s->settings_storage_refresh_at = s->elapsed_time + 5.0;
+}
+
 static void
 settings_area_summary(struct playos_shell *s, int idx, char *out,
                       size_t out_sz)
@@ -177,15 +198,9 @@ settings_area_summary(struct playos_shell *s, int idx, char *out,
         break;
     }
     case 7: {
-        struct statvfs st;
-        if (statvfs(shell_data_dir(), &st) == 0 && st.f_frsize > 0) {
-            unsigned long long gb =
-                (unsigned long long)st.f_bavail *
-                (unsigned long long)st.f_frsize / (1024ULL * 1024ULL * 1024ULL);
-            snprintf(out, out_sz, "%llu GB Free • /data", gb);
-        } else {
-            snprintf(out, out_sz, "Storage overview");
-        }
+        snprintf(out, out_sz, "%s",
+                 s->settings_storage_summary[0]
+                     ? s->settings_storage_summary : "Storage overview");
         break;
     }
     default:
@@ -234,195 +249,6 @@ settings_adjust_brightness(struct playos_shell *s, int delta)
     s->display_brightness = -1;
     s->display_brightness_valid = false;
     return -1;
-}
-
-/* Scan /data/updates for exactly one *.playosb bundle. Returns true and
- * records its path in s->update_bundle_path when there is exactly one;
- * otherwise clears the found flag and returns false. */
-bool
-settings_scan_update_bundle(struct playos_shell *s)
-{
-    s->update_bundle_found = false;
-    s->update_bundle_path[0] = '\0';
-
-    char upd_dir[512];
-    if (shell_data_path(upd_dir, sizeof(upd_dir), "updates") != 0)
-        return false;
-    DIR *dir = opendir(upd_dir);
-    if (!dir)
-        return false;
-
-    struct dirent *de;
-    while ((de = readdir(dir)) != NULL) {
-        const char *name = de->d_name;
-        if (name[0] == '.')
-            continue;
-
-        size_t len = strlen(name);
-        if (len <= 8)
-            continue;
-        if (strcmp(name + len - 8, ".playosb") != 0)
-            continue;
-
-        if (s->update_bundle_found) {
-            /* More than one bundle: ambiguous, clear and bail. */
-            s->update_bundle_found = false;
-            s->update_bundle_path[0] = '\0';
-            closedir(dir);
-            return false;
-        }
-
-        snprintf(s->update_bundle_path, sizeof(s->update_bundle_path),
-                 "%s/updates/%s", shell_data_dir(), name);
-        s->update_bundle_found = true;
-    }
-
-    closedir(dir);
-    return s->update_bundle_found;
-}
-
-/* ── Enter ─────────────────────────────────────────────────────────────── */
-
-/* S13.7: detect the install payload on the boot medium. A live/installer USB
- * image carries rootfs.squashfs + BOOTX64.EFI on its playos-a partition; an
- * installed system has no such partition, so the Settings action is hidden.
- *
- * The internal NVMe of a previously-installed PlayOS also carries a partition
- * labeled playos-a (a raw squashfs slot), so we MUST only accept the payload
- * when it lives on a removable disk — otherwise booting the USB while an
- * installed system exists would resolve to the NVMe slot and hide the action. */
-
-static int
-settings_read_int_file(const char *path, int *out)
-{
-    FILE *f = fopen(path, "r");
-    if (!f)
-        return -1;
-    int r = fscanf(f, "%d", out) == 1 ? 0 : -1;
-    fclose(f);
-    return r;
-}
-
-/* /dev/sda2 -> /dev/sda; /dev/nvme0n1p2 -> /dev/nvme0n1. */
-static void
-settings_strip_partition_suffix(const char *dev, char *out, size_t out_sz)
-{
-    size_t len = strlen(dev);
-    while (len > 0 && isdigit((unsigned char)dev[len - 1]))
-        len--;
-    if (len > 0 && dev[len - 1] == 'p')
-        len--;
-    if (len >= out_sz)
-        len = out_sz - 1;
-    memcpy(out, dev, len);
-    out[len] = '\0';
-}
-
-/* True when the given whole-disk sysfs name reports removable=1. */
-static int
-settings_disk_removable(const char *disk_name)
-{
-    char rb[192];
-    snprintf(rb, sizeof(rb), "/sys/block/%s/removable", disk_name);
-    int removable = 0;
-    return settings_read_int_file(rb, &removable) == 0 && removable == 1;
-}
-
-/* Try one partition: mount it read-only and look for the payload files. */
-static bool
-settings_payload_on_device(const char *dev)
-{
-    char mnt_buf[512];
-    if (shell_runtime_path(mnt_buf, sizeof(mnt_buf), "payload-check") != 0)
-        return false;
-    const char *mnt = mnt_buf;
-
-    /* Mount under /run, never /mnt: on an installed system / is a read-only
-     * squashfs and mkdir("/mnt/...") fails there with EROFS. */
-    if (mkdir(mnt, 0755) != 0 && errno != EEXIST)
-        return false;
-
-    if (mount(dev, mnt, "ext2", MS_RDONLY, NULL) != 0 &&
-        mount(dev, mnt, "ext4", MS_RDONLY, NULL) != 0)
-        return false;
-
-    char squashfs[544], efi[544];
-    snprintf(squashfs, sizeof(squashfs), "%s/rootfs.squashfs", mnt);
-    snprintf(efi, sizeof(efi), "%s/BOOTX64.EFI", mnt);
-
-    bool ok = access(squashfs, R_OK) == 0 && access(efi, R_OK) == 0;
-    umount(mnt);
-
-    if (ok)
-        PLAYOS_LOG_I("shell", "install payload: found on %s", dev);
-    return ok;
-}
-
-/* S13.7 / S14-P1: detect the install payload on the boot medium.
- *
- * A live/installer USB carries rootfs.squashfs + BOOTX64.EFI on its playos-a
- * partition. Every *name*-based way of finding that partition is unreliable:
- *
- *   - partition and filesystem names ("playos-a", "playos-data", "ESP") are
- *     shared with the internal disk of an installed system, and
- *     /dev/disk/by-label/playos-a gets repointed between the two as udev sees
- *     them - measured on hardware, it alternates;
- *   - the sysfs `removable` flag is 0 for the stick behind a dock/hub (also
- *     measured), which silently hid the install action altogether.
- *
- * So: try every partition and accept only one whose *contents* look like the
- * payload. The internal disk's playos-a slot cannot pass - it is a squashfs
- * slot, not an ext2/ext4 filesystem with a rootfs.squashfs file in it. Removable
- * disks are tried first only to keep the common case fast. */
-bool
-settings_install_payload_present(struct playos_shell *s)
-{
-    s->installer_payload_dev[0] = '\0';
-
-    for (int pass = 0; pass < 2; pass++) {
-        DIR *d = opendir("/sys/class/block");
-        if (!d)
-            return false;
-
-        struct dirent *de;
-        while ((de = readdir(d)) != NULL) {
-            if (de->d_name[0] == '.')
-                continue;
-
-            char sysp[288];
-            snprintf(sysp, sizeof(sysp), "/sys/class/block/%s/partition",
-                     de->d_name);
-            if (access(sysp, F_OK) != 0)
-                continue;                     /* not a partition */
-
-            char dev[96], whole[96];
-            snprintf(dev, sizeof(dev), "/dev/%.*s",
-                     (int)(sizeof(dev) - sizeof("/dev/")), de->d_name);
-            settings_strip_partition_suffix(dev, whole, sizeof(whole));
-            const char *wn = strrchr(whole, '/');
-            wn = wn ? wn + 1 : whole;
-
-            /* Pass 0: removable media (the usual stick) first. Pass 1: the rest. */
-            bool removable = settings_disk_removable(wn);
-            if ((pass == 0) != removable)
-                continue;
-
-            if (settings_payload_on_device(dev)) {
-                /* Remember *which* partition it was: the installer must read the
-                 * payload from here, and every name-based way of finding it again
-                 * is ambiguous (the internal disk has a playos-a too). */
-                snprintf(s->installer_payload_dev, sizeof(s->installer_payload_dev),
-                         "%s", dev);
-                closedir(d);
-                return true;
-            }
-        }
-        closedir(d);
-    }
-
-    PLAYOS_LOG_W("shell", "install payload: no partition carries "
-                 "rootfs.squashfs + BOOTX64.EFI");
-    return false;
 }
 
 /* S14 P4: the Input tab hosts the Live Input Test, a diagnostic whose whole
@@ -586,6 +412,7 @@ screen_settings_enter(struct playos_shell *s)
     s->settings_pending_tab = -1;
     s->settings_font_open = 0;
     settings_refresh_hw_caps(s);
+    settings_storage_refresh(s);
     if (pending >= 0 && pending < TAB_COUNT) {
         settings_open_area(s, pending);
     } else {
@@ -602,6 +429,10 @@ screen_settings_enter(struct playos_shell *s)
 void
 screen_settings_update(struct playos_shell *s)
 {
+    if (s->settings_storage_summary[0] == '\0' ||
+        s->elapsed_time >= s->settings_storage_refresh_at)
+        settings_storage_refresh(s);
+
     if (s->power_confirm || s->update_restart_confirm) {
         screen_system_update_modal(s);
         return;

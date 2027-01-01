@@ -19,6 +19,8 @@
 #include "downloads.h"
 #include "shell_screen_state.h"
 #include "bt_model.h"
+#include "io_util.h"
+#include "shell_probe.h"
 
 /* S14 P4 tunables */
 #define PLAYOS_INPUT_ACTIVE_S          0.6   /* keep full rate this long after input */
@@ -286,6 +288,8 @@ struct playos_shell {
     double recovery_scroll_next;
     int    recovery_scroll_dir;
     char   recovery_log_path[256];  /* currently open log file */
+    char   recovery_log_lines[SHELL_TAIL_MAX_LINES][SHELL_TAIL_LINE_LEN];
+    int    recovery_log_line_count; /* cached tail lines for draw (P1-S1) */
     float  settings_tab_scroll;     /* horizontal tab-bar scroll offset (px) */
     float  settings_content_scroll; /* vertical content scroll offset (px) */
     int    settings_appearance_cursor; /* 0 = palette, 1 = accent, ... 12 = font */
@@ -328,6 +332,8 @@ struct playos_shell {
     char   hw_tdp_preset[16];          /* auto|low|balanced|performance */
     int    hw_panel_overdrive;         /* 0/1 */
     int    settings_hub_cursor;        /* Settings hub card 0..8 (S115: 9 cards) */
+    char   settings_storage_summary[48]; /* P1-S1: cached hub storage line */
+    double settings_storage_refresh_at;
     float  settings_hub_scroll;        /* S115: hub grid vertical scroll offset */
     int    settings_hub_open;          /* 1 = inside a settings area */
     int    text_scale;                 /* per-user typography percent 100..120 */
@@ -365,6 +371,22 @@ struct playos_shell {
     char   boot_slot_version[64];   /* active slot version, or "unknown" */
     bool   update_restart_confirm;  /* "Restart to apply update?" modal active */
     bool   install_payload_present; /* S13.7: playos-a payload found on boot medium */
+
+    /* ── P1-S1: async probes (no render-thread I/O or mount) ── */
+    struct shell_probe probe_update_bundle;
+    struct shell_probe probe_install_payload;
+    struct shell_probe probe_installer_disks;
+    unsigned update_bundle_gen;
+    unsigned install_payload_gen;
+    unsigned installer_disks_gen;
+    bool   update_bundle_scanning;
+    bool   install_payload_checking;
+    bool   install_payload_nav_pending;
+    bool   installer_scanning;
+    bool   offline_check_pending;
+    char   offline_check_version[64];
+    char   offline_check_reason[64];
+    long long offline_check_size;
 
     /* ── Installer front-end (S14-T10) ──────────────────────────────────
      * The shell shows the app-styled disk picker and the destructive confirm;
@@ -613,8 +635,15 @@ bool screen_settings_wants_full_rate(const struct playos_shell *s);
 
 /* Settings logic helpers (defined in screen_settings.c). */
 int  settings_adjust_brightness(struct playos_shell *s, int delta);
-bool settings_scan_update_bundle(struct playos_shell *s);
-bool settings_install_payload_present(struct playos_shell *s);
+
+/* P1-S1: async I/O probes (defined in shell_probes.c). */
+void shell_probes_init(struct playos_shell *s);
+void shell_probes_tick(struct playos_shell *s);
+bool shell_probes_busy(struct playos_shell *s);
+void shell_probes_shutdown(struct playos_shell *s);
+bool shell_probe_request_update_bundle(struct playos_shell *s);
+bool shell_probe_request_install_payload(struct playos_shell *s);
+bool shell_probe_request_installer_disks(struct playos_shell *s);
 
 /* ── Network logic layer (defined in screen_network.c, S71) ─────────────
  * State lives in s->network (shell_network_state); the OpenXMB Network view

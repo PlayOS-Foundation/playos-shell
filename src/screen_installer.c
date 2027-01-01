@@ -25,186 +25,10 @@
 #include "playos/playos_logging.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <dirent.h>
-#include <ctype.h>
 
 /* A destructive action needs a deliberate gesture, not a tap. */
 #define INSTALLER_HOLD_SECONDS 3.0
-
-/* ── Disk discovery ─────────────────────────────────────────────────────
- * The shell only needs enough to present the choice; the installer re-checks
- * the device and refuses anything it does not recognise. We read /sys/block
- * directly (as the installer's own enumerator does) and skip virtual devices
- * plus the medium we booted from, so the user cannot erase the running system
- * by accident. */
-
-static int
-installer_is_virtual(const char *name)
-{
-    static const char *const prefixes[] = {
-        "loop", "ram", "zram", "dm-", "md", "sr", "fd", "nbd", "rbd",
-    };
-    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
-        size_t n = strlen(prefixes[i]);
-        if (strncmp(name, prefixes[i], n) == 0)
-            return 1;
-    }
-    return 0;
-}
-
-static void
-installer_read_text(const char *path, char *out, size_t outsz)
-{
-    out[0] = '\0';
-    FILE *f = fopen(path, "r");
-    if (!f)
-        return;
-    if (fgets(out, (int)outsz, f)) {
-        size_t n = strlen(out);
-        while (n > 0 && (out[n - 1] == '\n' || out[n - 1] == ' '))
-            out[--n] = '\0';
-    }
-    fclose(f);
-}
-
-/* "nvme0n1p2" -> "nvme0n1", "sda3" -> "sda": strip the partition suffix and the
- * 'p' separator nvme/mmcblk use. */
-static void
-installer_base_name(const char *dev, char *out, size_t outsz)
-{
-    const char *base = strrchr(dev, '/');
-    base = base ? base + 1 : dev;
-
-    size_t len = strlen(base);
-    size_t digits = 0;
-    while (digits < len && isdigit((unsigned char)base[len - 1 - digits]))
-        digits++;
-    if (digits > 0) {
-        size_t cut = len - digits;
-        if (cut > 0 && base[cut - 1] == 'p')
-            cut--;
-        len = cut;
-    }
-    if (len == 0)
-        len = strlen(base);
-    if (len >= outsz)
-        len = outsz - 1;
-
-    snprintf(out, outsz, "%.*s", (int)len, base);
-}
-
-/* The medium we are running from: the disk carrying the live session's /data
- * and root filesystem.
- *
- * /EFI is deliberately NOT consulted. On a live USB the ESP of the previously
- * installed system is mounted there (init keeps it mounted to read/write
- * boot.json), so treating it as "the boot disk" hid the real install target:
- * on the Ally it excluded the internal NVMe and the picker reported "no
- * suitable internal disk" even though the USB was the boot medium. */
-static void
-installer_boot_disk(char *out, size_t outsz)
-{
-    static const char *const wanted[] = { "/data", "/" };
-
-    out[0] = '\0';
-
-    for (size_t i = 0; i < sizeof(wanted) / sizeof(wanted[0]) && !out[0]; i++) {
-        FILE *f = fopen("/proc/mounts", "r");
-        if (!f)
-            return;
-
-        char line[512];
-        while (fgets(line, sizeof(line), f)) {
-            char dev[128], mnt[256];
-            if (sscanf(line, "%127s %255s", dev, mnt) != 2)
-                continue;
-            if (strcmp(mnt, wanted[i]) != 0)
-                continue;
-            /* A live session's root is "rootfs" (squashfs, no /dev node) —
-             * only a real block device identifies the medium. */
-            if (strncmp(dev, "/dev/", 5) != 0)
-                continue;
-            installer_base_name(dev, out, outsz);
-            break;
-        }
-        fclose(f);
-    }
-}
-
-static void
-installer_scan_disks(struct playos_shell *s)
-{
-    s->installer_count = 0;
-    s->installer_cursor = 0;
-
-    char boot_disk[64];
-    installer_boot_disk(boot_disk, sizeof(boot_disk));
-
-    DIR *d = opendir("/sys/block");
-    if (!d) {
-        PLAYOS_LOG_W("shell", "installer: /sys/block unavailable");
-        return;
-    }
-
-    struct dirent *e;
-    while ((e = readdir(d)) != NULL &&
-           s->installer_count < SHELL_INSTALLER_MAX_DISKS) {
-        const char *name = e->d_name;
-        char dev_name[64];
-
-        if (name[0] == '.' || installer_is_virtual(name))
-            continue;
-        /* d_name can be up to NAME_MAX; /sys/block entries never are, but the
-         * compiler cannot know that, so bound it explicitly (memcpy, not
-         * snprintf, so no truncation warning). */
-        size_t name_len = strlen(name);
-        if (name_len >= sizeof(dev_name)) {
-            PLAYOS_LOG_W("shell", "installer: ignoring odd block name");
-            continue;
-        }
-        memcpy(dev_name, name, name_len + 1);
-
-        if (boot_disk[0] && strcmp(dev_name, boot_disk) == 0) {
-            PLAYOS_LOG_I("shell", "installer: skipping boot disk %s", dev_name);
-            continue;
-        }
-
-        char path[192];
-
-        char removable[8];
-        snprintf(path, sizeof(path), "/sys/block/%s/removable", dev_name);
-        installer_read_text(path, removable, sizeof(removable));
-        if (removable[0] == '1') {
-            PLAYOS_LOG_I("shell", "installer: skipping removable %s", dev_name);
-            continue;
-        }
-
-        char sectors[32];
-        snprintf(path, sizeof(path), "/sys/block/%s/size", dev_name);
-        installer_read_text(path, sectors, sizeof(sectors));
-        unsigned long long bytes =
-            strtoull(sectors, NULL, 10) * 512ULL;
-
-        char model[64];
-        snprintf(path, sizeof(path), "/sys/block/%s/device/model", dev_name);
-        installer_read_text(path, model, sizeof(model));
-        if (model[0] == '\0')
-            snprintf(model, sizeof(model), "disk");
-
-        int idx = s->installer_count++;
-        snprintf(s->installer_path[idx], sizeof(s->installer_path[idx]),
-                 "/dev/%s", dev_name);
-        snprintf(s->installer_label[idx], sizeof(s->installer_label[idx]),
-                 "%s - %llu GB", model, bytes / (1000ULL * 1000ULL * 1000ULL));
-
-        PLAYOS_LOG_I("shell", "installer: candidate %s (%s)",
-                     s->installer_path[idx], s->installer_label[idx]);
-    }
-
-    closedir(d);
-}
 
 /* ── Screen hooks ─────────────────────────────────────────────────────── */
 
@@ -256,9 +80,14 @@ screen_installer_enter(struct playos_shell *s)
     s->installer_confirm = false;
     s->install_stage = SHELL_INSTALL_IDLE;
     s->installer_hold_start = 0.0;
-    installer_scan_disks(s);
-    PLAYOS_LOG_I("shell", "installer front-end: %d candidate disk(s)",
-                 s->installer_count);
+    /* P1-S1: the /sys/block disk scan runs off the render thread; the screen
+     * shows "Scanning disks..." until the probe result arrives. */
+    s->installer_count = 0;
+    s->installer_cursor = 0;
+    if (!shell_probe_request_installer_disks(s)) {
+        s->installer_scanning = false;
+        PLAYOS_LOG_W("shell", "installer: disk scan could not start");
+    }
 }
 
 void
@@ -521,6 +350,18 @@ screen_installer_draw(struct playos_shell *s)
     float title_w = render_text_width("Install PlayOS", title_scale);
     render_draw_text("Install PlayOS", (w - title_w) * 0.5f, safe_top,
                      title_scale, t->text_r, t->text_g, t->text_b, 1.0f);
+
+    if (s->installer_scanning) {
+        const char *msg = "Scanning disks...";
+        float mw = render_text_width(msg, body_scale);
+        render_draw_text(msg, (w - mw) * 0.5f, h * 0.45f, body_scale,
+                         t->text_r, t->text_g, t->text_b, 0.90f);
+        {
+            struct ui_hint hints[1] = { { "B", "Back" } };
+            ui_hint_bar_draw(s, hints, 1);
+        }
+        return;
+    }
 
     if (s->installer_count <= 0) {
         const char *msg = "No suitable internal disk found.";

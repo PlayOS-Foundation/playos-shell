@@ -58,6 +58,8 @@ struct shell_library_view_state {
     int cursor;
     int pending_filter;
     int sidebar_open;
+    char storage_text[48];          /* cached free-space line (P1-S1) */
+    double storage_refresh_at;      /* elapsed_time of next refresh */
     struct library_entry live_entries[LIBRARY_MAX_ENTRIES];
     char live_sizes[LIBRARY_MAX_ENTRIES][20];
 };

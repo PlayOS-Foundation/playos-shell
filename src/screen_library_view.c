@@ -33,6 +33,8 @@ library_clampf(float v, float lo, float hi)
     return v;
 }
 
+static void library_storage_refresh(struct playos_shell *s);
+
 void
 screen_library_view_set_filter(struct playos_shell *s, int filter)
 {
@@ -51,6 +53,7 @@ screen_library_view_enter(struct playos_shell *s)
     s->library_view.pending_filter = LIBRARY_FILTER_ALL;
     s->library_view.cursor = 0;
     s->library_view.sidebar_open = 0;
+    library_storage_refresh(s);
 }
 
 bool
@@ -152,19 +155,24 @@ library_draw_drive_icon(float cx, float cy, float size,
                      r, g_out, b, a);
 }
 
+/* P1-S1: refresh the cached free-space line (enter + 5 s cadence while
+ * visible); the draw path only reads the cache. */
 static void
-library_storage_text(char *out, size_t outsz)
+library_storage_refresh(struct playos_shell *s)
 {
     struct statvfs st;
 
     if (statvfs(shell_data_dir(), &st) == 0 && st.f_frsize > 0) {
-        unsigned long long gb = (unsigned long long)st.f_bavail
-                              * (unsigned long long)st.f_frsize
-                              / (1024ULL * 1024ULL * 1024ULL);
-        snprintf(out, outsz, "%llu GB Free", gb);
+        unsigned long long bytes = (unsigned long long)st.f_bavail *
+                                   (unsigned long long)st.f_frsize;
+        shell_format_free_space_gb(bytes, s->library_view.storage_text,
+                                   sizeof(s->library_view.storage_text));
     } else {
-        snprintf(out, outsz, "428 GB Free");
+        snprintf(s->library_view.storage_text,
+                 sizeof(s->library_view.storage_text),
+                 "Storage unavailable");
     }
+    s->library_view.storage_refresh_at = s->elapsed_time + 5.0;
 }
 
 static void
@@ -321,13 +329,14 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
 
     /* Storage and page indicators anchored to the bottom. */
     {
-        char storage[48];
+        const char *storage = s->library_view.storage_text[0]
+                              ? s->library_view.storage_text
+                              : "Storage unavailable";
         float sscale = xmb_font_scale(13.0f, u);
         float spx = (float)render_font_size(sscale);
         float icon_sz = 18.0f * u;
         float sy;
 
-        library_storage_text(storage, sizeof(storage));
         sy = y + h - pad - spx;
         library_draw_drive_icon(inner_x + icon_sz * 0.5f,
                                 sy + spx * 0.5f, icon_sz,
@@ -570,6 +579,11 @@ screen_library_view_update(struct playos_shell *s)
     struct library_provider provider;
     int vis[LIBRARY_MAX_ENTRIES];
     int n;
+
+    if (s->library_view.storage_text[0] == '\0' ||
+        s->elapsed_time >= s->library_view.storage_refresh_at)
+        library_storage_refresh(s);
+
     library_live_provider_init(&provider, s);
     n = library_model_visible(&provider, s->library_view.filter, vis, 16);
     int cursor = s->library_view.cursor;

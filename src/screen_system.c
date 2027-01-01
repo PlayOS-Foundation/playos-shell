@@ -56,7 +56,7 @@ system_check_update(struct playos_shell *s)
         return;
 
     /* Keep the offline/USB bundle usable even when the network is down. */
-    settings_scan_update_bundle(s);
+    (void)shell_probe_request_update_bundle(s);
     shell_update_begin_check(&s->update_flow);
     system_send_check(s);
 }
@@ -217,7 +217,8 @@ screen_system_item_value(const struct playos_shell *s, int item,
         case SHELL_UPDATE_IDLE:
         default:
             snprintf(out, outsz, "%s",
-                     s->update_bundle_found ? "found" : "--");
+                     s->update_bundle_scanning ? "scanning"
+                         : (s->update_bundle_found ? "found" : "--"));
             break;
         }
     } else if (item == 1) {
@@ -231,12 +232,14 @@ screen_system_item_value(const struct playos_shell *s, int item,
             snprintf(out, outsz, "%s", f->error);
         else
             snprintf(out, outsz, "%s",
-                     s->update_bundle_found ? "ready" : "--");
+                     s->update_bundle_scanning ? "scanning"
+                         : (s->update_bundle_found ? "ready" : "--"));
     } else if (item == 2) {
         snprintf(out, outsz, "%s", f->applied ? "ready" : "--");
     } else if (item == 3) {
         snprintf(out, outsz, "%s",
-                 s->install_payload_present ? "USB" : "--");
+                 s->install_payload_checking ? "checking"
+                     : (s->install_payload_present ? "USB" : "--"));
     } else if (item == 4) {
         snprintf(out, outsz, "%s", s->screenshot_enabled ? "On" : "Off");
     } else if (item == 8) {
@@ -305,12 +308,17 @@ screen_system_activate(struct playos_shell *s, int item)
             shell_set_toast(s, "No update ready to apply");
         break;
     case 3: /* Install PlayOS */
-        if (!s->install_payload_present)
-            s->install_payload_present = settings_install_payload_present(s);
         if (s->install_payload_present) {
             shell_switch_screen(s, SCREEN_INSTALLER);
         } else {
-            shell_set_toast(s, "No install payload found");
+            s->install_payload_nav_pending = true;
+            if (!s->install_payload_checking &&
+                !shell_probe_request_install_payload(s)) {
+                s->install_payload_nav_pending = false;
+                shell_set_toast(s, "No install payload found");
+            } else {
+                shell_set_toast(s, "Checking for install payload...");
+            }
         }
         break;
     case 4: /* Screenshot toggle */

@@ -105,22 +105,8 @@ shell_perf_scene(enum playos_screen screen)
     }
 }
 
-/* /data/updates/<version>.playosb -> <version> (S23.4 offline offer). */
-static void
-bundle_version_from_path(const char *path, char *out, size_t outsz)
-{
-    const char *base = strrchr(path, '/');
-    size_t len;
-
-    base = base ? base + 1 : path;
-    len = strlen(base);
-    if (len > 8 && strcmp(base + len - 8, ".playosb") == 0)
-        len -= 8;
-    if (len >= outsz)
-        len = outsz - 1;
-    memcpy(out, base, len);
-    out[len] = '\0';
-}
+/* /data/updates/<version>.playosb -> <version> lives in io_util.c as
+ * shell_bundle_version_from_path() (P1-S1). */
 
 
 #endif
@@ -1428,6 +1414,7 @@ main(int argc, char *argv[])
     shell_downloads_init(&s->downloads);
     (void)shell_downloads_load(&s->downloads, shell_downloads_path());
     shell_store_init(s);
+    shell_probes_init(s);
     g_shell = s;
 
     clock_gettime(CLOCK_MONOTONIC, &s->start_time);
@@ -1867,11 +1854,24 @@ main(int argc, char *argv[])
                         s->update_bundle_found) {
                         /* Offline bundle first: keep the USB offer usable. */
                         char local_version[64] = {0};
-                        bundle_version_from_path(s->update_bundle_path,
-                                                 local_version,
-                                                 sizeof(local_version));
+                        shell_bundle_version_from_path(s->update_bundle_path,
+                                                       local_version,
+                                                       sizeof(local_version));
                         shell_update_check_result(&s->update_flow, "staged",
                                                   local_version, 0, NULL);
+                    } else if (strcmp(status, "error") == 0 &&
+                               strcmp(reason, "no_network") == 0 &&
+                               s->update_bundle_scanning) {
+                        /* P1-S1: the async bundle scan is still in flight;
+                         * decide once it completes (shell_probes_tick). */
+                        s->offline_check_pending = true;
+                        snprintf(s->offline_check_version,
+                                 sizeof(s->offline_check_version), "%s",
+                                 version);
+                        snprintf(s->offline_check_reason,
+                                 sizeof(s->offline_check_reason), "%s",
+                                 reason);
+                        s->offline_check_size = size;
                     } else {
                         shell_update_check_result(&s->update_flow, status,
                                                   version, size, reason);
@@ -1892,9 +1892,10 @@ main(int argc, char *argv[])
                              * bundle; the user must download this one. */
                             s->update_bundle_found = false;
                             s->update_bundle_path[0] = '\0';
+                            s->update_bundle_gen++; /* discard in-flight scan */
                             shell_set_toast(s, "Update available");
                         } else if (strcmp(status, "staged") == 0) {
-                            settings_scan_update_bundle(s);
+                            (void)shell_probe_request_update_bundle(s);
                             shell_set_toast(s, "Update already downloaded");
                         }
                     }
@@ -1976,6 +1977,10 @@ main(int argc, char *argv[])
          * even while the shell is suspended (Library refresh is deferred). */
         shell_store_tick(s);
 
+        /* P1-S1: consume finished async I/O probe results (bundle scan,
+         * install payload, installer disks) off the render path. */
+        shell_probes_tick(s);
+
         /* Update the current screen — but never while a game owns the screen.
          *
          * The shell stays suspended (not drawing) while a game is foreground,
@@ -2032,6 +2037,7 @@ main(int argc, char *argv[])
                 s->elapsed_time < s->screenshot_flash_until ||
                 shell_update_busy(&s->update_flow) ||
                 shell_store_busy(s) ||
+                shell_probes_busy(s) ||
                 s->touch_down ||
                 s->power_confirm ||
                 s->update_restart_confirm ||
@@ -2240,6 +2246,7 @@ main(int argc, char *argv[])
     /* ── Cleanup ── */
     PLAYOS_LOG_I("shell", "shutting down");
 
+    shell_probes_shutdown(s);
     shell_cloud_worker_shutdown(s);
     settings_flush_now(s);
     if (shell_downloads_dirty(&s->downloads))

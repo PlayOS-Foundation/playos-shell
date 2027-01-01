@@ -27,8 +27,6 @@
 
 #define RECOVERY_ITEMS 5
 #define RECOVERY_MAX_LOGS 24
-#define RECOVERY_CONTENT_LINES 16
-#define RECOVERY_CONTENT_LINE_LEN 200
 
 static const char *const recovery_items[RECOVERY_ITEMS] = {
     "Reboot",
@@ -79,68 +77,74 @@ recovery_log_load(struct playos_shell *s)
     closedir(d);
 }
 
+/* Read the last 8 KB of the given file into buf (NUL-terminated). */
+static int
+recovery_read_tail(const char *path, char *buf, size_t bufsz)
+{
+    FILE *f;
+    long size, start;
+    size_t n;
+
+    if (!path || !buf || bufsz < 2)
+        return -1;
+    f = fopen(path, "r");
+    if (!f)
+        return -1;
+    fseek(f, 0, SEEK_END);
+    size = ftell(f);
+    start = size > 8192 ? size - 8192 : 0;
+    fseek(f, start, SEEK_SET);
+    n = fread(buf, 1, bufsz - 1, f);
+    buf[n] = '\0';
+    fclose(f);
+    return 0;
+}
+
+/* P1-S1: load the tail of s->recovery_log_path into the shell's line cache
+ * once, when the content view opens. Draw never touches the file. */
+static int
+recovery_log_content_load(struct playos_shell *s)
+{
+    char buf[9000];
+
+    if (!s)
+        return -1;
+    s->recovery_log_line_count = 0;
+    if (recovery_read_tail(s->recovery_log_path, buf, sizeof(buf)) != 0)
+        return -1;
+    s->recovery_log_line_count =
+        shell_tail_parse(buf, s->recovery_log_lines, SHELL_TAIL_MAX_LINES);
+    return 0;
+}
+
 /* Read the tail of s->recovery_log_path into out (last 8KB, last 16 lines,
  * NUL-terminated) so the recovery log view can show it.
  * Returns 0 on success, -1 when the file cannot be opened. */
 int
 recovery_log_tail(struct playos_shell *s, char *out, size_t out_sz)
 {
-    FILE *f;
+    char buf[9000];
+    char lines[SHELL_TAIL_MAX_LINES][SHELL_TAIL_LINE_LEN];
+    int count;
 
     if (!s || !out || out_sz < 2)
         return -1;
-
-    f = fopen(s->recovery_log_path, "r");
-    if (!f) {
+    if (recovery_read_tail(s->recovery_log_path, buf, sizeof(buf)) != 0) {
         snprintf(out, out_sz, "Cannot open log");
         return -1;
     }
-
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    long start = size > 8192 ? size - 8192 : 0;
-    fseek(f, start, SEEK_SET);
-
-    char buf[9000];
-    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-
-    buf[n] = '\0';
-    fclose(f);
-
-    /* Keep the last RECOVERY_CONTENT_LINES lines. */
-    char lines[RECOVERY_CONTENT_LINES][RECOVERY_CONTENT_LINE_LEN];
-    int idx = 0, line_count = 0;
-    char *save = NULL;
-
-    for (char *tok = strtok_r(buf, "\n", &save); tok;
-         tok = strtok_r(NULL, "\n", &save)) {
-        size_t len = strlen(tok);
-
-        if (len >= RECOVERY_CONTENT_LINE_LEN)
-            len = RECOVERY_CONTENT_LINE_LEN - 1;
-        memcpy(lines[idx], tok, len);
-        lines[idx][len] = '\0';
-        idx = (idx + 1) % RECOVERY_CONTENT_LINES;
-        if (line_count < RECOVERY_CONTENT_LINES)
-            line_count++;
-    }
-
+    count = shell_tail_parse(buf, lines, SHELL_TAIL_MAX_LINES);
     out[0] = '\0';
     size_t used = 0;
-    int start_idx = line_count < RECOVERY_CONTENT_LINES ? 0 : idx;
-
-    for (int i = 0; i < line_count; i++) {
-        int pos = (start_idx + i) % RECOVERY_CONTENT_LINES;
-        size_t len = strlen(lines[pos]);
-
+    for (int i = 0; i < count; i++) {
+        size_t len = strlen(lines[i]);
         if (used + len + 2 >= out_sz)
             break;
-        memcpy(out + used, lines[pos], len);
+        memcpy(out + used, lines[i], len);
         used += len;
         out[used++] = '\n';
         out[used] = '\0';
     }
-
     return 0;
 }
 
@@ -234,44 +238,11 @@ recovery_draw_log_content(struct playos_shell *s)
         ui_hint_bar_draw(s, hints, 1);
     }
 
-    FILE *f = fopen(s->recovery_log_path, "r");
-    if (!f) {
-        render_draw_text("Cannot open log", x, y, scale,
-                         SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
-                         SHELL_COLOR_DANGER_B, 1.0f);
-        return;
-    }
-
-    /* Read the tail (last 8KB) so big logs stay responsive. */
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    long start = size > 8192 ? size - 8192 : 0;
-    fseek(f, start, SEEK_SET);
-    char buf[9000];
-    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-    buf[n] = '\0';
-    fclose(f);
-
-    /* Keep the last RECOVERY_CONTENT_LINES lines. */
-    char lines[RECOVERY_CONTENT_LINES][RECOVERY_CONTENT_LINE_LEN];
-    int idx = 0, line_count = 0;
-    char *save = NULL;
-    for (char *tok = strtok_r(buf, "\n", &save); tok;
-         tok = strtok_r(NULL, "\n", &save)) {
-        size_t len = strlen(tok);
-        if (len >= RECOVERY_CONTENT_LINE_LEN)
-            len = RECOVERY_CONTENT_LINE_LEN - 1;
-        memcpy(lines[idx], tok, len);
-        lines[idx][len] = '\0';
-        idx = (idx + 1) % RECOVERY_CONTENT_LINES;
-        if (line_count < RECOVERY_CONTENT_LINES)
-            line_count++;
-    }
-
-    int start_idx = line_count < RECOVERY_CONTENT_LINES ? 0 : idx;
-    for (int i = 0; i < line_count; i++) {
-        int pos = (start_idx + i) % RECOVERY_CONTENT_LINES;
-        render_draw_text(lines[pos], x, y, scale,
+    /* P1-S1: lines are cached when the content view opens; draw never
+     * touches the file. */
+    for (int i = 0; i < s->recovery_log_line_count &&
+                    i < SHELL_TAIL_MAX_LINES; i++) {
+        render_draw_text(s->recovery_log_lines[i], x, y, scale,
                          t->text_r, t->text_g, t->text_b, 0.90f);
         y += step;
     }
@@ -319,6 +290,7 @@ screen_recovery_enter(struct playos_shell *s)
     s->recovery_log_content = 0;
     s->recovery_log_count = 0;
     s->recovery_log_cursor = 0;
+    s->recovery_log_line_count = 0;
     s->recovery_hold_start = 0.0;
     s->recovery_hold_item = 0;
     s->recovery_scroll_next = 0.0;
@@ -374,7 +346,10 @@ screen_recovery_update(struct playos_shell *s)
             snprintf(s->recovery_log_path, sizeof(s->recovery_log_path),
                      "%s/log/%s", shell_data_dir(),
                      s->recovery_log_files[s->recovery_log_cursor]);
-            s->recovery_log_content = 1;
+            if (recovery_log_content_load(s) == 0)
+                s->recovery_log_content = 1;
+            else
+                shell_set_toast(s, "Cannot open log");
         }
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST))
             s->recovery_log_view = 0;
