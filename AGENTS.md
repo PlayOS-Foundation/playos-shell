@@ -113,6 +113,8 @@ assets/xmb/boot/playos-logo.svg  ← boot splash logo (rasterized via shell_svg;
 
 docs/stitch-screen-contract.md   ← Stitch → shell contract/checklist/gap register (S78)
 tools/check-screen-wiring.sh     ← screen contract guard (also ctest `screen_wiring`)
+tools/check-test-flags.sh        ← asserts every executable host test compiles with -UNDEBUG
+.github/workflows/shell-verify.yml ← CI: build + ctest + wiring + test-flags, -Werror and ASan/UBSan jobs
 
 include/
 └── shell.h             ← Screen enum, navigation stack, global state struct
@@ -213,7 +215,8 @@ CMakeLists.txt
   carousel with Guest → existing users → Add User, selected user centred and scaled with
   double glow rings, neighbours faded, and the persisted `last_active_at` pill under the
   centred profile.
-- Host tests (35 suites with `-DBUILD_TESTS=ON`): `library_view theme timezone settings
+- Host tests (35 suites with `-DBUILD_TESTS=ON`; register new ones with the
+  `add_shell_test()` CMake helper so `-UNDEBUG`/`-Werror`/sanitizers apply): `library_view theme timezone settings
   gallery update_flow transition downloads store_model store_icons shader_compat layout_math
   library_model shell_paths shell_probe fd_table render_math hold_confirm storage_model json_util
   shell_state home_model hud_model icons sdf_math svg screen_wiring dev_model bt_model
@@ -351,6 +354,11 @@ Button mappings:
 ```sh
 cmake -B build
 cmake --build build
+# Host tests + guards (add_shell_test() registers them with -UNDEBUG automatically)
+cmake -B build -DBUILD_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build build && ctest --test-dir build --output-on-failure
+bash tools/check-screen-wiring.sh && bash tools/check-test-flags.sh build/compile_commands.json
+# Optional: -DPLAYOS_WERROR=ON (CI `werror` job) and -DPLAYOS_SANITIZE=ON (CI `sanitize` job)
 # Dev: run inside a nested Wayland session (see playos-spec/src/dev-environment.md)
 WAYLAND_DISPLAY=wayland-1 ./build/playos-shell
 # Dev: start on a named screen for screenshots (no controller input needed)

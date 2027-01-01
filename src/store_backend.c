@@ -280,10 +280,12 @@ mock_poll(PlayOSStoreEvent *ev)
         } else if (g_mock_active_app[0]) {
             for (int i = 0; i < g_mock_item_count; i++) {
                 if (strcmp(g_mock_items[i].app_id, g_mock_active_app) == 0) {
+                    char ver[sizeof(g_mock_items[i].installed_version)];
                     g_mock_items[i].installed = 1;
-                    snprintf(g_mock_items[i].installed_version,
-                             sizeof(g_mock_items[i].installed_version), "%s",
+                    snprintf(ver, sizeof(ver), "%.31s",
                              g_mock_items[i].version);
+                    memcpy(g_mock_items[i].installed_version, ver,
+                           sizeof(ver));
                 }
             }
             g_mock_active_app[0] = '\0';

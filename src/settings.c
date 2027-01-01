@@ -389,7 +389,7 @@ migrate_legacy(struct shell_settings *st)
                     dup = 1;
             if (!dup)
                 snprintf(st->favorites[st->favorite_count++],
-                         SETTINGS_FAVORITE_LEN, "%s", line);
+                         SETTINGS_FAVORITE_LEN, "%.127s", line);
         }
         fclose(f);
     }
@@ -847,7 +847,7 @@ load_hw_policy(struct playos_shell *s)
     if (read_plain_line("tdp-preset", buf, sizeof(buf)) == 0) {
         if (strcmp(buf, "auto") == 0 || strcmp(buf, "low") == 0 ||
             strcmp(buf, "balanced") == 0 || strcmp(buf, "performance") == 0)
-            snprintf(s->hw_tdp_preset, sizeof(s->hw_tdp_preset), "%s", buf);
+            snprintf(s->hw_tdp_preset, sizeof(s->hw_tdp_preset), "%.15s", buf);
         else
             PLAYOS_LOG_W("settings", "invalid tdp-preset '%s' - using auto",
                          buf);

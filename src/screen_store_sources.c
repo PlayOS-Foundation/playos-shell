@@ -366,7 +366,7 @@ screen_store_sources_update(struct playos_shell *s)
             s->store.top = 0;
             shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
             shell_store_select_source(s, st->cursor, 1);
-            snprintf(st->message, sizeof(st->message), "Refreshing %s",
+            snprintf(st->message, sizeof(st->message), "Refreshing %.116s",
                      src->name);
             st->message_error = 0;
             st->message_at = s->elapsed_time;
@@ -391,7 +391,7 @@ screen_store_sources_update(struct playos_shell *s)
                 st->cursor = idx;
                 s->store.active_source = idx;
                 shell_store_select_source(s, idx, 1);
-                snprintf(st->message, sizeof(st->message), "Refreshing %s",
+                snprintf(st->message, sizeof(st->message), "Refreshing %.116s",
                          s->store.sources[idx].name);
                 st->message_error = 0;
                 st->message_at = s->elapsed_time;

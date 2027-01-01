@@ -68,7 +68,7 @@ update_bundle_run(void *arg)
             closedir(dir);
             return;
         }
-        snprintf(job->path, sizeof(job->path), "%s/updates/%s",
+        snprintf(job->path, sizeof(job->path), "%s/updates/%.247s",
                  job->data_dir, name);
         job->found = true;
     }
@@ -185,7 +185,7 @@ install_payload_run(void *arg)
                 continue;
 
             if (probe_payload_on_device(dev, job->mnt)) {
-                snprintf(job->dev, sizeof(job->dev), "%s", dev);
+                snprintf(job->dev, sizeof(job->dev), "%.63s", dev);
                 job->present = true;
                 closedir(d);
                 return;

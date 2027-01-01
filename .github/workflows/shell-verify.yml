@@ -1,0 +1,192 @@
+name: Shell verify
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout dependencies
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-platform-api
+          path: _deps/playos-platform-api
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-runtime
+          path: _deps/playos-runtime
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-refdistro
+          path: _deps/playos-refdistro
+          ref: main
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake pkg-config \
+            libwayland-dev wayland-protocols \
+            libegl1-mesa-dev libgles2-mesa-dev \
+            libasound2-dev libcurl4-openssl-dev
+
+      - name: Build playos-platform-api (stub)
+        run: |
+          cmake -S _deps/playos-platform-api -B _deps/playos-platform-api/build \
+            -DPLAYOS_BACKEND=stub \
+            -DCMAKE_INSTALL_PREFIX="$PWD/_deps/platform-api-install"
+          cmake --build _deps/playos-platform-api/build -j"$(nproc)"
+          cmake --install _deps/playos-platform-api/build
+
+      - name: Build playos-runtime
+        run: |
+          cmake -S _deps/playos-runtime -B _deps/playos-runtime/build \
+            -DPLAYOS_IPC_DIR="$PWD/_deps/playos-refdistro/src/playos-init/ipc"
+          cmake --build _deps/playos-runtime/build -j"$(nproc)"
+
+      - name: Configure and build shell
+        run: |
+          cmake -B build \
+            -DBUILD_TESTS=ON \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DCMAKE_PREFIX_PATH="$PWD/_deps/platform-api-install" \
+            -DPLAYOS_RUNTIME_DIR="$PWD/_deps/playos-runtime"
+          cmake --build build -j"$(nproc)"
+
+      - name: Run host tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Screen wiring guard
+        run: bash tools/check-screen-wiring.sh
+
+      - name: Assert test flags
+        run: bash tools/check-test-flags.sh build/compile_commands.json
+
+  werror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout dependencies
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-platform-api
+          path: _deps/playos-platform-api
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-runtime
+          path: _deps/playos-runtime
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-refdistro
+          path: _deps/playos-refdistro
+          ref: main
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake pkg-config \
+            libwayland-dev wayland-protocols \
+            libegl1-mesa-dev libgles2-mesa-dev \
+            libasound2-dev libcurl4-openssl-dev
+
+      - name: Build playos-platform-api (stub)
+        run: |
+          cmake -S _deps/playos-platform-api -B _deps/playos-platform-api/build \
+            -DPLAYOS_BACKEND=stub \
+            -DCMAKE_INSTALL_PREFIX="$PWD/_deps/platform-api-install"
+          cmake --build _deps/playos-platform-api/build -j"$(nproc)"
+          cmake --install _deps/playos-platform-api/build
+
+      - name: Build playos-runtime
+        run: |
+          cmake -S _deps/playos-runtime -B _deps/playos-runtime/build \
+            -DPLAYOS_IPC_DIR="$PWD/_deps/playos-refdistro/src/playos-init/ipc"
+          cmake --build _deps/playos-runtime/build -j"$(nproc)"
+
+      - name: Configure and build with -Werror
+        run: |
+          cmake -B build \
+            -DBUILD_TESTS=ON \
+            -DPLAYOS_WERROR=ON \
+            -DCMAKE_PREFIX_PATH="$PWD/_deps/platform-api-install" \
+            -DPLAYOS_RUNTIME_DIR="$PWD/_deps/playos-runtime"
+          cmake --build build -j"$(nproc)"
+
+      - name: Run host tests
+        run: ctest --test-dir build --output-on-failure
+
+  sanitize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout dependencies
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-platform-api
+          path: _deps/playos-platform-api
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-runtime
+          path: _deps/playos-runtime
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-refdistro
+          path: _deps/playos-refdistro
+          ref: main
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake pkg-config \
+            libwayland-dev wayland-protocols \
+            libegl1-mesa-dev libgles2-mesa-dev \
+            libasound2-dev libcurl4-openssl-dev
+
+      - name: Build playos-platform-api (stub)
+        run: |
+          cmake -S _deps/playos-platform-api -B _deps/playos-platform-api/build \
+            -DPLAYOS_BACKEND=stub \
+            -DCMAKE_INSTALL_PREFIX="$PWD/_deps/platform-api-install"
+          cmake --build _deps/playos-platform-api/build -j"$(nproc)"
+          cmake --install _deps/playos-platform-api/build
+
+      - name: Build playos-runtime
+        run: |
+          cmake -S _deps/playos-runtime -B _deps/playos-runtime/build \
+            -DPLAYOS_IPC_DIR="$PWD/_deps/playos-refdistro/src/playos-init/ipc"
+          cmake --build _deps/playos-runtime/build -j"$(nproc)"
+
+      - name: Configure and build with ASan/UBSan
+        run: |
+          cmake -B build \
+            -DBUILD_TESTS=ON \
+            -DPLAYOS_SANITIZE=ON \
+            -DCMAKE_PREFIX_PATH="$PWD/_deps/platform-api-install" \
+            -DPLAYOS_RUNTIME_DIR="$PWD/_deps/playos-runtime"
+          cmake --build build -j"$(nproc)"
+
+      - name: Run host tests
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build --output-on-failure

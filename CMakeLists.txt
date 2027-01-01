@@ -333,8 +333,18 @@ target_compile_definitions(playos-shell PRIVATE
 )
 
 # ── Compiler flags ─────────────────────────────────────────────────────
+option(PLAYOS_WERROR "Treat shell and host-test warnings as errors" OFF)
+option(PLAYOS_SANITIZE "Build shell and host tests with ASan+UBSan" OFF)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(playos-shell PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    if(PLAYOS_WERROR)
+        target_compile_options(playos-shell PRIVATE -Werror)
+    endif()
+endif()
+if(PLAYOS_SANITIZE)
+    target_compile_options(playos-shell PRIVATE
+        -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(playos-shell PRIVATE -fsanitize=address,undefined)
 endif()
 
 # ── Installation ───────────────────────────────────────────────────────
@@ -358,361 +368,255 @@ option(BUILD_TESTS "Build host tests" OFF)
 if(BUILD_TESTS)
     enable_testing()
 
-    add_executable(test_library_view
-        tests/test_library_view.c
-        src/library_view.c)
-    target_include_directories(test_library_view PRIVATE src)
-    add_test(NAME library_view COMMAND test_library_view)
+    # Tests must actually assert: Release flags carry -DNDEBUG, which turns
+    # every assert() into a no-op and made the suite vacuous (S49). Every
+    # executable test goes through this helper so -UNDEBUG (plus -Werror /
+    # sanitizers when enabled) applies automatically.
+    function(add_shell_test name)
+        cmake_parse_arguments(ARG "" ""
+            "SOURCES;INCLUDES;DEFINES;LIBS;OPTIONS;LINK_OPTIONS" ${ARGN})
+        if(NOT ARG_SOURCES)
+            message(FATAL_ERROR "add_shell_test(${name}): SOURCES required")
+        endif()
+        add_executable(test_${name} ${ARG_SOURCES})
+        target_include_directories(test_${name} PRIVATE src)
+        if(ARG_INCLUDES)
+            target_include_directories(test_${name} PRIVATE ${ARG_INCLUDES})
+        endif()
+        if(ARG_DEFINES)
+            target_compile_definitions(test_${name} PRIVATE ${ARG_DEFINES})
+        endif()
+        target_compile_options(test_${name} PRIVATE -Wall -Wextra -UNDEBUG)
+        if(PLAYOS_WERROR)
+            target_compile_options(test_${name} PRIVATE -Werror)
+        endif()
+        if(PLAYOS_SANITIZE)
+            target_compile_options(test_${name} PRIVATE
+                -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(test_${name} PRIVATE
+                -fsanitize=address,undefined)
+        endif()
+        if(ARG_OPTIONS)
+            target_compile_options(test_${name} PRIVATE ${ARG_OPTIONS})
+        endif()
+        if(ARG_LINK_OPTIONS)
+            target_link_options(test_${name} PRIVATE ${ARG_LINK_OPTIONS})
+        endif()
+        if(ARG_LIBS)
+            target_link_libraries(test_${name} PRIVATE ${ARG_LIBS})
+        endif()
+        add_test(NAME ${name} COMMAND test_${name})
+    endfunction()
 
-    add_executable(test_theme
-        tests/test_theme.c
-        src/ui_metrics.c
-        src/json_util.c
-    src/settings.c
-    src/gallery_scan.c
-    src/screen_gallery.c
-        src/shell_theme.c
-        src/shell_fonts.c)
-    target_include_directories(test_theme PRIVATE
-        src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src)
-    target_compile_definitions(test_theme PRIVATE
-        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
-    target_compile_options(test_theme PRIVATE -ffunction-sections -fdata-sections)
-    target_link_options(test_theme PRIVATE -Wl,--gc-sections)
     if(PLAYOS_STORE_LIB)
-        target_link_libraries(test_theme PRIVATE ${PLAYOS_STORE_LIB})
+        set(PLAYOS_STORE_TEST_LIBS ${PLAYOS_STORE_LIB})
+        set(PLAYOS_STORE_TEST_SOURCES)
     else()
-        target_sources(test_theme PRIVATE ${PLAYOS_RUNTIME_DIR}/src/store.c)
+        set(PLAYOS_STORE_TEST_LIBS)
+        set(PLAYOS_STORE_TEST_SOURCES ${PLAYOS_RUNTIME_DIR}/src/store.c)
     endif()
-    add_test(NAME theme COMMAND test_theme)
+
+    add_shell_test(library_view
+        SOURCES tests/test_library_view.c src/library_view.c)
+
+    add_shell_test(theme
+        SOURCES
+            tests/test_theme.c
+            src/ui_metrics.c
+            src/json_util.c
+            src/settings.c
+            src/gallery_scan.c
+            src/screen_gallery.c
+            src/shell_theme.c
+            src/shell_fonts.c
+            ${PLAYOS_STORE_TEST_SOURCES}
+        INCLUDES
+            ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
+            ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src
+        DEFINES _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE
+        LIBS ${PLAYOS_STORE_TEST_LIBS} m
+        OPTIONS -ffunction-sections -fdata-sections
+        LINK_OPTIONS -Wl,--gc-sections)
 
     # Sprint 49: DST comes from tzdata, so assert two dates in one zone
-    add_executable(test_timezone
-        tests/test_timezone.c
-        src/timezone.c)
-    target_include_directories(test_timezone PRIVATE src)
-    target_compile_definitions(test_timezone PRIVATE _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
-    target_compile_options(test_timezone PRIVATE -Wall -Wextra)
-    add_test(NAME timezone COMMAND test_timezone)
+    add_shell_test(timezone
+        SOURCES tests/test_timezone.c src/timezone.c
+        DEFINES _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
 
-    add_executable(test_settings
-        tests/test_settings.c
-        src/settings.c
-        src/timezone.c
-        src/json_util.c
-        src/ui_metrics.c
-    src/gallery_scan.c
-    src/screen_gallery.c
-        src/shell_theme.c
-        src/shell_fonts.c
-        src/icon_registry.c)
-    target_include_directories(test_settings PRIVATE
-        src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
-        ${PLAYOS_RUNTIME_DIR}/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src)
-    target_compile_definitions(test_settings PRIVATE
-        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
-    target_compile_options(test_settings PRIVATE -ffunction-sections -fdata-sections)
-    target_link_options(test_settings PRIVATE -Wl,--gc-sections)
-    target_link_libraries(test_settings PRIVATE ${PLAYOS_LIB})
-    if(PLAYOS_STORE_LIB)
-        target_link_libraries(test_settings PRIVATE ${PLAYOS_STORE_LIB})
-    else()
-        target_sources(test_settings PRIVATE ${PLAYOS_RUNTIME_DIR}/src/store.c)
-    endif()
-    add_test(NAME settings COMMAND test_settings)
+    add_shell_test(settings
+        SOURCES
+            tests/test_settings.c
+            src/settings.c
+            src/timezone.c
+            src/json_util.c
+            src/ui_metrics.c
+            src/gallery_scan.c
+            src/screen_gallery.c
+            src/shell_theme.c
+            src/shell_fonts.c
+            src/icon_registry.c
+            ${PLAYOS_STORE_TEST_SOURCES}
+        INCLUDES
+            ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
+            ${PLAYOS_RUNTIME_DIR}/include
+            ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src
+        DEFINES _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE
+        LIBS ${PLAYOS_LIB} ${PLAYOS_STORE_TEST_LIBS} m
+        OPTIONS -ffunction-sections -fdata-sections
+        LINK_OPTIONS -Wl,--gc-sections)
 
-    add_executable(test_gallery
-        tests/test_gallery.c
-        src/gallery_scan.c)
-    target_include_directories(test_gallery PRIVATE src)
-    add_test(NAME gallery COMMAND test_gallery)
+    add_shell_test(gallery
+        SOURCES tests/test_gallery.c src/gallery_scan.c)
 
     # Sprint 23.4: pure update-flow reducer, no raylib or IPC
-    add_executable(test_update_flow
-        tests/test_update_flow.c
-        src/update_flow.c)
-    target_include_directories(test_update_flow PRIVATE src)
-    target_compile_options(test_update_flow PRIVATE -Wall -Wextra)
-    add_test(NAME update_flow COMMAND test_update_flow)
+    add_shell_test(update_flow
+        SOURCES tests/test_update_flow.c src/update_flow.c)
 
     # Sprint 81: pure shell transition timing/easing state machine
-    add_executable(test_transition
-        tests/test_transition.c
-        src/shell_transition.c)
-    target_include_directories(test_transition PRIVATE src)
-    target_compile_options(test_transition PRIVATE -Wall -Wextra)
-    add_test(NAME transition COMMAND test_transition)
+    add_shell_test(transition
+        SOURCES tests/test_transition.c src/shell_transition.c)
 
-    add_executable(test_downloads
-        tests/test_downloads.c
-        src/downloads.c
-        src/json_util.c)
-    target_include_directories(test_downloads PRIVATE
-        src ${PLAYOS_RUNTIME_DIR}/include)
-    target_compile_options(test_downloads PRIVATE -Wall -Wextra)
-    if(PLAYOS_STORE_LIB)
-        target_link_libraries(test_downloads PRIVATE ${PLAYOS_STORE_LIB})
-    else()
-        target_sources(test_downloads PRIVATE ${PLAYOS_RUNTIME_DIR}/src/store.c)
-    endif()
-    add_test(NAME downloads COMMAND test_downloads)
+    add_shell_test(downloads
+        SOURCES
+            tests/test_downloads.c
+            src/downloads.c
+            src/json_util.c
+            ${PLAYOS_STORE_TEST_SOURCES}
+        INCLUDES ${PLAYOS_RUNTIME_DIR}/include
+        LIBS ${PLAYOS_STORE_TEST_LIBS})
 
-    add_executable(test_store_model
-        tests/test_store_model.c
-        src/store_model.c
-        src/downloads.c
-        src/json_util.c)
-    target_include_directories(test_store_model PRIVATE
-        src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR})
-    target_compile_definitions(test_store_model PRIVATE
-        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
-    target_compile_options(test_store_model PRIVATE -Wall -Wextra)
-    if(PLAYOS_STORE_LIB)
-        target_link_libraries(test_store_model PRIVATE ${PLAYOS_STORE_LIB})
-    else()
-        target_sources(test_store_model PRIVATE ${PLAYOS_RUNTIME_DIR}/src/store.c)
-    endif()
-    add_test(NAME store_model COMMAND test_store_model)
+    add_shell_test(store_model
+        SOURCES
+            tests/test_store_model.c
+            src/store_model.c
+            src/downloads.c
+            src/json_util.c
+            ${PLAYOS_STORE_TEST_SOURCES}
+        INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
+        DEFINES _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE
+        LIBS ${PLAYOS_STORE_TEST_LIBS})
 
-    add_executable(test_store_icons
-        tests/test_store_icons.c
-        src/store_icon_model.c)
-    target_include_directories(test_store_icons PRIVATE src)
-    target_compile_options(test_store_icons PRIVATE -Wall -Wextra)
-    add_test(NAME store_icons COMMAND test_store_icons)
+    add_shell_test(store_icons
+        SOURCES tests/test_store_icons.c src/store_icon_model.c)
 
     # Sprint 54: pure shader-source translator, no GL/raylib link dependency
-    add_executable(test_shader_compat tests/test_shader_compat.c)
-    target_include_directories(test_shader_compat PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src)
-    target_compile_options(test_shader_compat PRIVATE -Wall -Wextra)
-    add_test(NAME shader_compat COMMAND test_shader_compat)
+    add_shell_test(shader_compat
+        SOURCES tests/test_shader_compat.c
+        INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib/src)
 
-    add_executable(test_layout_math
-        tests/test_layout_math.c
-        src/layout_math.c)
-    target_include_directories(test_layout_math PRIVATE src)
-    target_compile_options(test_layout_math PRIVATE -Wall -Wextra)
-    target_link_libraries(test_layout_math PRIVATE m)
-    add_test(NAME layout_math COMMAND test_layout_math)
+    add_shell_test(layout_math
+        SOURCES tests/test_layout_math.c src/layout_math.c
+        LIBS m)
 
-    add_executable(test_library_model
-        tests/test_library_model.c
-        src/library_model.c)
-    target_include_directories(test_library_model PRIVATE src)
-    target_compile_options(test_library_model PRIVATE -Wall -Wextra)
-    add_test(NAME library_model COMMAND test_library_model)
+    add_shell_test(library_model
+        SOURCES tests/test_library_model.c src/library_model.c)
 
-    add_executable(test_json_util
-        tests/test_json_util.c
-        src/json_util.c)
-    target_include_directories(test_json_util PRIVATE src)
-    target_compile_options(test_json_util PRIVATE -Wall -Wextra)
-    add_test(NAME json_util COMMAND test_json_util)
+    add_shell_test(json_util
+        SOURCES tests/test_json_util.c src/json_util.c)
 
-    add_executable(test_shell_state
-        tests/test_shell_state.c
-        src/shell_screen_state.c
-        src/storage_model.c
-        src/json_util.c)
-    target_include_directories(test_shell_state PRIVATE
-        src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR})
-    target_compile_options(test_shell_state PRIVATE -Wall -Wextra)
-    add_test(NAME shell_state COMMAND test_shell_state)
+    add_shell_test(shell_state
+        SOURCES
+            tests/test_shell_state.c
+            src/shell_screen_state.c
+            src/storage_model.c
+            src/json_util.c
+        INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR})
 
-    add_executable(test_home_model
-        tests/test_home_model.c
-        src/home_model.c)
-    target_include_directories(test_home_model PRIVATE src)
-    target_compile_options(test_home_model PRIVATE -Wall -Wextra)
-    add_test(NAME home_model COMMAND test_home_model)
+    add_shell_test(home_model
+        SOURCES tests/test_home_model.c src/home_model.c)
 
-    add_executable(test_hud_model
-        tests/test_hud_model.c
-        src/hud_model.c)
-    target_include_directories(test_hud_model PRIVATE
-        src ${PLAYOS_INCLUDE_DIR})
-    target_compile_options(test_hud_model PRIVATE -Wall -Wextra)
-    add_test(NAME hud_model COMMAND test_hud_model)
+    add_shell_test(hud_model
+        SOURCES tests/test_hud_model.c src/hud_model.c
+        INCLUDES ${PLAYOS_INCLUDE_DIR})
 
-    add_executable(test_icons
-        tests/test_icons.c
-        src/icon_registry.c
-        src/shell_theme.c)
-    target_include_directories(test_icons PRIVATE src)
-    target_compile_definitions(test_icons PRIVATE
-        PLAYOS_ICON_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/icons")
-    target_compile_options(test_icons PRIVATE -Wall -Wextra)
-    add_test(NAME icons COMMAND test_icons)
+    add_shell_test(icons
+        SOURCES tests/test_icons.c src/icon_registry.c src/shell_theme.c
+        DEFINES PLAYOS_ICON_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/icons")
 
-    add_executable(test_sdf_math
-        tests/test_sdf_math.c
-        src/sdf_math.c)
-    target_include_directories(test_sdf_math PRIVATE src)
-    target_compile_options(test_sdf_math PRIVATE -Wall -Wextra)
-    target_link_libraries(test_sdf_math PRIVATE m)
-    add_test(NAME sdf_math COMMAND test_sdf_math)
+    add_shell_test(sdf_math
+        SOURCES tests/test_sdf_math.c src/sdf_math.c
+        LIBS m)
 
-    add_executable(test_svg
-        tests/test_svg.c
-        src/shell_svg.c)
-    target_include_directories(test_svg PRIVATE src)
-    target_compile_definitions(test_svg PRIVATE
-        PLAYOS_SVG_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
-        PLAYOS_ICON_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/icons"
-        PLAYOS_BOOT_LOGO_SVG="${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/boot/playos-logo.svg")
-    target_compile_options(test_svg PRIVATE -Wall -Wextra)
-    target_link_libraries(test_svg PRIVATE plutosvg)
-    add_test(NAME svg COMMAND test_svg)
+    add_shell_test(svg
+        SOURCES tests/test_svg.c src/shell_svg.c
+        DEFINES
+            PLAYOS_SVG_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+            PLAYOS_ICON_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/icons"
+            PLAYOS_BOOT_LOGO_SVG="${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/boot/playos-logo.svg"
+        LIBS plutosvg)
 
     # Sprint 135: session path-root overrides (PLAYOS_DATA_DIR/PLAYOS_RUNTIME_DIR)
-    add_executable(test_shell_paths
-        tests/test_shell_paths.c)
-    target_include_directories(test_shell_paths PRIVATE src)
-    target_compile_definitions(test_shell_paths PRIVATE
-        _POSIX_C_SOURCE=200809L
-        _DEFAULT_SOURCE)
-    target_compile_options(test_shell_paths PRIVATE -Wall -Wextra)
-    add_test(NAME shell_paths COMMAND test_shell_paths)
+    add_shell_test(shell_paths
+        SOURCES tests/test_shell_paths.c
+        DEFINES _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 
     add_test(NAME screen_wiring
              COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-screen-wiring.sh
                           ${CMAKE_CURRENT_SOURCE_DIR})
 
-    add_executable(test_dev_model
-        tests/test_dev_model.c
-        src/dev_model.c)
-    target_include_directories(test_dev_model PRIVATE src)
-    target_compile_options(test_dev_model PRIVATE -Wall -Wextra)
-    add_test(NAME dev_model COMMAND test_dev_model)
+    add_shell_test(dev_model
+        SOURCES tests/test_dev_model.c src/dev_model.c)
 
-    add_executable(test_bt_model
-        tests/test_bt_model.c
-        src/bt_model.c
-        src/json_util.c)
-    target_include_directories(test_bt_model PRIVATE src)
-    target_compile_options(test_bt_model PRIVATE -Wall -Wextra)
-    add_test(NAME bt_model COMMAND test_bt_model)
+    add_shell_test(bt_model
+        SOURCES tests/test_bt_model.c src/bt_model.c src/json_util.c)
 
-    add_executable(test_storage_model
-        tests/test_storage_model.c
-        src/storage_model.c
-        src/json_util.c)
-    target_include_directories(test_storage_model PRIVATE src)
-    target_compile_options(test_storage_model PRIVATE -Wall -Wextra)
-    add_test(NAME storage_model COMMAND test_storage_model)
+    add_shell_test(storage_model
+        SOURCES tests/test_storage_model.c src/storage_model.c src/json_util.c)
 
-    add_executable(test_settings_hub
-        tests/test_settings_hub.c
-        src/settings_hub_model.c)
-    target_include_directories(test_settings_hub PRIVATE src)
-    target_compile_options(test_settings_hub PRIVATE -Wall -Wextra)
-    add_test(NAME settings_hub COMMAND test_settings_hub)
+    add_shell_test(settings_hub
+        SOURCES tests/test_settings_hub.c src/settings_hub_model.c)
 
-    add_executable(test_cloud_models
-        tests/test_cloud_models.c
-        src/cloud_models.c
-        src/cloud_worker.c
-        src/json_util.c)
-    target_include_directories(test_cloud_models PRIVATE src ${PLAYOS_INCLUDE_DIR})
-    target_compile_options(test_cloud_models PRIVATE -Wall -Wextra)
-    target_link_libraries(test_cloud_models PRIVATE Threads::Threads m)
-    add_test(NAME cloud_models COMMAND test_cloud_models)
+    add_shell_test(cloud_models
+        SOURCES
+            tests/test_cloud_models.c
+            src/cloud_models.c
+            src/cloud_worker.c
+            src/json_util.c
+        INCLUDES ${PLAYOS_INCLUDE_DIR}
+        LIBS Threads::Threads m)
 
-    add_executable(test_cloud_data
-        tests/test_cloud_data.c
-        src/cloud_data.c
-        src/cloud_models.c
-        src/cloud_seen.c
-        src/json_util.c)
-    target_include_directories(test_cloud_data PRIVATE
-        src ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
-        ${PLAYOS_RUNTIME_DIR}/include)
-    target_compile_definitions(test_cloud_data PRIVATE
-        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
-    target_compile_options(test_cloud_data PRIVATE -Wall -Wextra)
-    target_link_libraries(test_cloud_data PRIVATE
-        ${PLAYOS_LIB} ${PLAYOS_STORE_LIB})
-    if(NOT PLAYOS_STORE_LIB)
-        target_sources(test_cloud_data PRIVATE ${PLAYOS_RUNTIME_DIR}/src/store.c)
-    endif()
-    add_test(NAME cloud_data COMMAND test_cloud_data)
+    add_shell_test(cloud_data
+        SOURCES
+            tests/test_cloud_data.c
+            src/cloud_data.c
+            src/cloud_models.c
+            src/cloud_seen.c
+            src/json_util.c
+            ${PLAYOS_STORE_TEST_SOURCES}
+        INCLUDES
+            ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
+            ${PLAYOS_RUNTIME_DIR}/include
+        DEFINES _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE
+        LIBS ${PLAYOS_LIB} ${PLAYOS_STORE_TEST_LIBS})
 
-    add_executable(test_cloud_worker
-        tests/test_cloud_worker.c
-        src/cloud_worker.c)
-    target_include_directories(test_cloud_worker PRIVATE src)
-    target_compile_definitions(test_cloud_worker PRIVATE
-        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
-    target_compile_options(test_cloud_worker PRIVATE -Wall -Wextra)
-    target_link_libraries(test_cloud_worker PRIVATE Threads::Threads)
-    add_test(NAME cloud_worker COMMAND test_cloud_worker)
+    add_shell_test(cloud_worker
+        SOURCES tests/test_cloud_worker.c src/cloud_worker.c
+        DEFINES _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE
+        LIBS Threads::Threads)
 
-    add_executable(test_perf_stats
-        tests/test_perf_stats.c
-        src/perf_stats.c)
-    target_include_directories(test_perf_stats PRIVATE src)
-    target_compile_definitions(test_perf_stats PRIVATE
-        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
-    target_compile_options(test_perf_stats PRIVATE -Wall -Wextra)
-    add_test(NAME perf_stats COMMAND test_perf_stats)
+    add_shell_test(perf_stats
+        SOURCES tests/test_perf_stats.c src/perf_stats.c
+        DEFINES _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
 
-    add_executable(test_account_qr
-        tests/test_account_qr.c
-        src/account_qr.c
-        src/qr_codegen.c)
-    target_include_directories(test_account_qr PRIVATE src)
-    target_compile_definitions(test_account_qr PRIVATE
-        _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
-    target_compile_options(test_account_qr PRIVATE -Wall -Wextra)
-    add_test(NAME account_qr COMMAND test_account_qr)
+    add_shell_test(account_qr
+        SOURCES tests/test_account_qr.c src/account_qr.c src/qr_codegen.c
+        DEFINES _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 
-    add_executable(test_shell_probe
-        tests/test_shell_probe.c
-        src/shell_probe.c
-        src/io_util.c)
-    target_include_directories(test_shell_probe PRIVATE src)
-    target_compile_definitions(test_shell_probe PRIVATE
-        _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE)
-    target_compile_options(test_shell_probe PRIVATE -Wall -Wextra)
-    target_link_libraries(test_shell_probe PRIVATE Threads::Threads)
-    add_test(NAME shell_probe COMMAND test_shell_probe)
+    add_shell_test(shell_probe
+        SOURCES tests/test_shell_probe.c src/shell_probe.c src/io_util.c
+        DEFINES _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE
+        LIBS Threads::Threads)
 
-    add_executable(test_fd_table
-        tests/test_fd_table.c
-        src/fd_table.c)
-    target_include_directories(test_fd_table PRIVATE src)
-    target_compile_definitions(test_fd_table PRIVATE
-        _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
-    target_compile_options(test_fd_table PRIVATE -Wall -Wextra)
-    add_test(NAME fd_table COMMAND test_fd_table)
+    add_shell_test(fd_table
+        SOURCES tests/test_fd_table.c src/fd_table.c
+        DEFINES _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 
-    add_executable(test_render_math
-        tests/test_render_math.c
-        src/render_math.c)
-    target_include_directories(test_render_math PRIVATE src)
-    target_compile_definitions(test_render_math PRIVATE
-        _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
-    target_compile_options(test_render_math PRIVATE -Wall -Wextra)
-    add_test(NAME render_math COMMAND test_render_math)
+    add_shell_test(render_math
+        SOURCES tests/test_render_math.c src/render_math.c
+        DEFINES _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 
     # P1-S5: pure hold-to-confirm timing model
-    add_executable(test_hold_confirm
-        tests/test_hold_confirm.c
-        src/hold_confirm.c)
-    target_include_directories(test_hold_confirm PRIVATE src)
-    target_compile_definitions(test_hold_confirm PRIVATE
-        _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
-    target_compile_options(test_hold_confirm PRIVATE -Wall -Wextra)
-    add_test(NAME hold_confirm COMMAND test_hold_confirm)
-
-    # Tests must actually assert: the Release flags carry -DNDEBUG, which turns
-    # every assert() into a no-op and made the whole suite vacuous (S49).
-    foreach(t test_library_view test_theme test_timezone test_settings test_gallery
-              test_update_flow test_shader_compat test_layout_math
-              test_library_model test_json_util test_shell_state test_home_model test_hud_model test_icons test_sdf_math test_svg test_perf_stats test_account_qr test_dev_model test_bt_model test_storage_model test_settings_hub test_cloud_models test_cloud_data test_cloud_worker test_shell_probe test_fd_table test_render_math test_hold_confirm)
-        target_compile_options(${t} PRIVATE -UNDEBUG)
-    endforeach()
+    add_shell_test(hold_confirm
+        SOURCES tests/test_hold_confirm.c src/hold_confirm.c
+        DEFINES _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 endif()
