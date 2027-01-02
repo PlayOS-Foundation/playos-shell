@@ -192,7 +192,7 @@ settings_area_summary(struct playos_shell *s, int idx, char *out,
         else if (st && strcmp(st, "failed") == 0)
             label = "Failed";
         if (strcmp(label, "Connected") == 0 && ssid && ssid[0])
-            snprintf(out, out_sz, "%s • %.42s", label, ssid);
+            snprintf(out, out_sz, "%s • %s", label, ssid);
         else
             snprintf(out, out_sz, "%s", label);
         break;
@@ -483,9 +483,6 @@ screen_settings_update(struct playos_shell *s)
                 shell_switch_screen(s, SCREEN_STORAGE);
             } else if (idx == 8) {
                 shell_switch_screen(s, SCREEN_SYSTEM);
-            } else {
-                shell_toast_push(s, "Storage & saves tools are coming soon",
-                                 2.5);
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             shell_switch_screen(s, SCREEN_HOME);
@@ -1614,7 +1611,7 @@ settings_bt_pair_selected(struct playos_shell *s,
     snprintf(reason, sizeof(reason), "%s", "unsupported");
 #endif
     if (rc == 0) {
-        snprintf(msg, sizeof(msg), "Pairing with %.20s...",
+        snprintf(msg, sizeof(msg), "Pairing with %s...",
                  d->name[0] ? d->name : d->address);
         shell_toast_push(s, msg, 2.2);
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);

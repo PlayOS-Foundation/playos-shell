@@ -12,6 +12,7 @@
 #include "shell.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
+#include "ui_chrome.h"
 #include "library_model.h"
 #include "library_live.h"
 #include "cover_registry.h"
@@ -199,17 +200,6 @@ library_draw_search_icon(float cx, float cy, float size, float r, float g,
 }
 
 static void
-library_draw_chevron(float cx, float cy, float size, float r, float g,
-                     float b, float a)
-{
-    float th = size * 0.10f;
-    render_draw_line(cx - size * 0.12f, cy - size * 0.28f,
-                     cx + size * 0.14f, cy, th, r, g, b, a);
-    render_draw_line(cx + size * 0.14f, cy,
-                     cx - size * 0.12f, cy + size * 0.28f, th, r, g, b, a);
-}
-
-static void
 library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
                      float w, float h, const int counts[3], int n, int page,
                      int pages)
@@ -235,7 +225,7 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
                                    XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
                                    XMB_OUTLINE_VAR_B, 0.80f);
 
-    /* Search placeholder field. */
+    /* Search field (touch opens the OSK). */
     s->library_search_x = inner_x;
     s->library_search_y = cursor_y;
     s->library_search_w = inner_w;
@@ -257,7 +247,7 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
                                   XMB_ON_SURF_VAR_B, 0.78f);
     cursor_y += search_h + 24.0f * u;
 
-    /* Filter placeholder list (shown active filter follows L1/R1). */
+    /* Filter list (active filter follows L1/R1). */
     render_draw_text_face(RENDER_FONT_MONO, "FILTERS", inner_x, cursor_y,
                           label_scale, XMB_PRIMARY_R, XMB_PRIMARY_G,
                           XMB_PRIMARY_B, 0.85f);
@@ -303,33 +293,24 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
                      XMB_OUTLINE_VAR_B, 0.60f);
     cursor_y += 18.0f * u;
 
-    /* Sort placeholder rows. */
+    /* Sort: entries are name-sorted; alternate sorts are parked. */
     render_draw_text_face(RENDER_FONT_MONO, "SORT", inner_x, cursor_y,
                           label_scale, XMB_PRIMARY_R, XMB_PRIMARY_G,
                           XMB_PRIMARY_B, 0.85f);
     cursor_y += label_px + 10.0f * u;
-    {
-        static const char *const sorts[2] = {
-            "Title (A-Z)", "Recently Played"
-        };
-        for (int i = 0; i < 2; i++) {
-            float ry = cursor_y + (float)i * row_h;
-
-            render_draw_text_face(RENDER_FONT_BODY_MEDIUM, sorts[i],
+    render_draw_text_face_clipped(RENDER_FONT_BODY_MEDIUM, "Title (A-Z)",
                                   inner_x + 14.0f * u,
-                                  ry + (row_h - row_px) * 0.5f, row_scale,
-                                  i == 0 ? XMB_ON_SURF_R
-                                         : XMB_ON_SURF_VAR_R,
-                                  i == 0 ? XMB_ON_SURF_G
-                                         : XMB_ON_SURF_VAR_G,
-                                  i == 0 ? XMB_ON_SURF_B
-                                         : XMB_ON_SURF_VAR_B, 0.90f);
-            library_draw_chevron(inner_x + inner_w - 8.0f * u,
-                                 ry + row_h * 0.5f, 14.0f * u,
-                                 XMB_OUTLINE_R, XMB_OUTLINE_G,
-                                 XMB_OUTLINE_B, 0.75f);
-        }
-    }
+                                  cursor_y + (row_h - row_px) * 0.5f,
+                                  row_scale, inner_w - 20.0f * u,
+                                  XMB_ON_SURF_R, XMB_ON_SURF_G,
+                                  XMB_ON_SURF_B, 0.90f);
+    cursor_y += row_h;
+    render_draw_text_face_clipped(RENDER_FONT_BODY, UI_UNAVAILABLE_LABEL,
+                                  inner_x + 14.0f * u,
+                                  cursor_y + (row_h - row_px) * 0.5f,
+                                  row_scale, inner_w - 20.0f * u,
+                                  XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                                  XMB_ON_SURF_VAR_B, 0.78f);
 
     /* Storage and page indicators anchored to the bottom. */
     {
@@ -612,7 +593,7 @@ screen_library_view_update(struct playos_shell *s)
         return;
     }
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
-        shell_toast_push(s, "Sort coming soon", 2.5);
+        ui_unavailable_toast(s, "Library sorting");
         return;
     }
     if (n <= 0) {

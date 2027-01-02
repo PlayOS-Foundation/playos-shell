@@ -771,11 +771,13 @@ account_draw_confirm(struct playos_shell *s, float x, float y, float w,
     char title[256];
 
     account_panel(x, y, w, h, radius, 1, u);
-    snprintf(title, sizeof(title), "Unlink %.64s from %.64s?",
+    snprintf(title, sizeof(title), "Unlink %s from %s?",
              a->account_name[0] ? a->account_name : "this account",
              s->profile_name[0] ? s->profile_name : "Player 1");
-    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, title, x + pad, yc,
-                          ts, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
+    render_draw_text_face_clipped(RENDER_FONT_DISPLAY_SEMIBOLD, title,
+                                  x + pad, yc, ts, w - 2.0f * pad,
+                                  XMB_ON_SURF_R, XMB_ON_SURF_G,
+                                  XMB_ON_SURF_B, 1.0f);
     yc += (float)render_font_size(ts) + 10.0f * u;
     render_draw_text_face_clipped(RENDER_FONT_BODY,
         "This removes the account from this profile and revokes its refresh token.",

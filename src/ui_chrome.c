@@ -181,3 +181,15 @@ ui_modal_begin(struct playos_shell *s, float wfrac, float hfrac, ui_rect *out)
     ui_glass_panel(out->x, out->y, out->w, out->h,
                    h * UI_CARD_RADIUS_FRAC * 1.8f, true, 1.0f);
 }
+
+void
+ui_unavailable_toast(struct playos_shell *s, const char *feature)
+{
+    char msg[160];
+
+    if (!s)
+        return;
+    snprintf(msg, sizeof(msg), "%s is not available yet",
+             (feature && feature[0]) ? feature : "This feature");
+    shell_toast_push(s, msg, 2.5);
+}

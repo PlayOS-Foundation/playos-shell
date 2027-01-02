@@ -6,12 +6,13 @@
  * Layout follows the Stitch "Network" screen: header + filter tabs + active
  * connection spotlight + four service cards; the Wi-Fi tab keeps the live AP
  * list/actions, while Downloads and Cloud & Remote are clearly marked
- * placeholders until their backends exist.
+ * not-available surfaces until their backends exist.
  *
  * SPDX-License-Identifier: MIT
  */
 
 #include "shell.h"
+#include "ui_chrome.h"
 #include "downloads_ui.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
@@ -209,12 +210,12 @@ screen_network_view_update(struct playos_shell *s)
                     n->view_tab = NET_TAB_CLOUD;
                     return;
                 }
-                shell_toast_push(s, "Remote Play is not available yet", 2.5);
+                ui_unavailable_toast(s, "Remote Play");
                 return;
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
             if (n->view_tab == NET_TAB_CLOUD) {
-                shell_toast_push(s, "Cloud & Remote is coming soon", 2.5);
+                ui_unavailable_toast(s, "Cloud & Remote");
                 shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
             }
             return;
@@ -433,7 +434,7 @@ draw_list_row(struct playos_shell *s, float u, float x, float y, float w,
             snprintf(meta, sizeof(meta), "Confirmation required");
             snprintf(pill, sizeof(pill), "A");
         } else {
-            snprintf(title, sizeof(title), "Forget %.40s", net_ssid(s));
+            snprintf(title, sizeof(title), "Forget %s", net_ssid(s));
             snprintf(meta, sizeof(meta), "Remove the stored profile");
             snprintf(pill, sizeof(pill), "A");
         }
@@ -647,12 +648,12 @@ draw_passphrase_card(struct playos_shell *s, float u, float x, float y,
                                    XMB_OUTLINE_R, XMB_OUTLINE_G,
                                    XMB_OUTLINE_B, 0.85f);
 
-    snprintf(title, sizeof(title), "Passphrase for %.48s",
+    snprintf(title, sizeof(title), "Passphrase for %s",
              s->network.pass_ap.ssid[0] ? s->network.pass_ap.ssid : "network");
-    render_draw_text_face(RENDER_FONT_BODY_MEDIUM, title, x + pad,
-                          y + 20.0f * u, label_scale,
-                          XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
-                          XMB_ON_SURF_VAR_B, 0.95f);
+    render_draw_text_face_clipped(RENDER_FONT_BODY_MEDIUM, title, x + pad,
+                                  y + 20.0f * u, label_scale, w - 2.0f * pad,
+                                  XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
+                                  XMB_ON_SURF_VAR_B, 0.95f);
     render_draw_text_face(RENDER_FONT_MONO, net_pass_masked(s), x + pad,
                           y + 52.0f * u, pass_scale,
                           XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
@@ -752,31 +753,36 @@ network_spotlight_data(struct playos_shell *s, int card,
         snprintf(d->values[1], sizeof(d->values[1]), "%d", active + paused);
         snprintf(d->values[2], sizeof(d->values[2]), "%d", completed);
     } else if (card == 2) {
-        snprintf(d->tag, sizeof(d->tag), "Coming soon  •  Cloud Saves");
+        snprintf(d->tag, sizeof(d->tag), "%s  •  Cloud Saves",
+                 UI_UNAVAILABLE_LABEL);
         snprintf(d->title, sizeof(d->title), "CLOUD SAVES");
         snprintf(d->desc, sizeof(d->desc),
                  "Cloud storage is not configured. Local saves continue to work normally.");
-        snprintf(d->button, sizeof(d->button), "Coming soon");
+        snprintf(d->button, sizeof(d->button), "%s", UI_UNAVAILABLE_LABEL);
         snprintf(d->meta, sizeof(d->meta), "Not configured");
         d->labels[0] = "Status";
         d->labels[1] = "Backend";
         d->labels[2] = "Last sync";
-        snprintf(d->values[0], sizeof(d->values[0]), "Coming soon");
+        snprintf(d->values[0], sizeof(d->values[0]), "%s",
+                 UI_UNAVAILABLE_LABEL);
         snprintf(d->values[1], sizeof(d->values[1]), "Not configured");
         snprintf(d->values[2], sizeof(d->values[2]), "None");
     } else {
-        snprintf(d->tag, sizeof(d->tag), "Coming soon  •  Remote Play");
+        snprintf(d->tag, sizeof(d->tag), "%s  •  Remote Play",
+                 UI_UNAVAILABLE_LABEL);
         snprintf(d->title, sizeof(d->title), "REMOTE PLAY");
         snprintf(d->desc, sizeof(d->desc),
-                 "Remote streaming is not available yet. This placeholder will connect to paired hosts later.");
-        snprintf(d->button, sizeof(d->button), "Coming soon");
+                 "Remote streaming will connect to paired hosts in a future update.");
+        snprintf(d->button, sizeof(d->button), "%s", UI_UNAVAILABLE_LABEL);
         snprintf(d->meta, sizeof(d->meta), "No hosts paired");
         d->labels[0] = "Status";
         d->labels[1] = "Hosts";
         d->labels[2] = "Streaming";
-        snprintf(d->values[0], sizeof(d->values[0]), "Coming soon");
+        snprintf(d->values[0], sizeof(d->values[0]), "%s",
+                 UI_UNAVAILABLE_LABEL);
         snprintf(d->values[1], sizeof(d->values[1]), "None");
-        snprintf(d->values[2], sizeof(d->values[2]), "Not available");
+        snprintf(d->values[2], sizeof(d->values[2]), "%s",
+                 UI_UNAVAILABLE_LABEL);
     }
 }
 
@@ -1002,7 +1008,7 @@ network_draw_service_card(struct playos_shell *s, float u, float x, float y,
 {
     struct net_spotlight d;
     const char *title;
-    char subtitle[96];
+    char subtitle[160];
     char badge[48];
     float radius = 16.0f * u;
     float pad = 18.0f * u;
@@ -1039,7 +1045,7 @@ network_draw_service_card(struct playos_shell *s, float u, float x, float y,
         if (active > 0) {
             act = shell_downloads_active_at(&s->downloads, 0);
             if (act)
-                snprintf(subtitle, sizeof(subtitle), "%.48s  •  %d%%",
+                snprintf(subtitle, sizeof(subtitle), "%s  •  %d%%",
                          act->title, act->percent);
             else
                 snprintf(subtitle, sizeof(subtitle), "%d active", active);
@@ -1058,11 +1064,11 @@ network_draw_service_card(struct playos_shell *s, float u, float x, float y,
     } else if (idx == 2) {
         title = "Cloud Saves";
         snprintf(subtitle, sizeof(subtitle), "Not configured");
-        snprintf(badge, sizeof(badge), "Soon");
+        snprintf(badge, sizeof(badge), "%s", UI_UNAVAILABLE_LABEL);
     } else {
         title = "Remote Play";
-        snprintf(subtitle, sizeof(subtitle), "Not available");
-        snprintf(badge, sizeof(badge), "Soon");
+        snprintf(subtitle, sizeof(subtitle), "%s", UI_UNAVAILABLE_LABEL);
+        snprintf(badge, sizeof(badge), "%s", UI_UNAVAILABLE_LABEL);
     }
 
     if (focused) {
@@ -1432,27 +1438,27 @@ network_draw_download_row(struct playos_shell *s, float u,
 
     network_format_bytes(it->size_bytes, size, sizeof(size));
     if (it->state == SHELL_DOWNLOAD_ACTIVE) {
-        snprintf(subtitle, sizeof(subtitle), "%.100s  •  %s",
+        snprintf(subtitle, sizeof(subtitle), "%s  •  %s",
                  it->subtitle[0] ? it->subtitle : it->title,
                  it->step[0] ? it->step : "download");
     } else if (it->state == SHELL_DOWNLOAD_PAUSED) {
-        snprintf(subtitle, sizeof(subtitle), "%.100s  •  paused",
+        snprintf(subtitle, sizeof(subtitle), "%s  •  paused",
                  it->subtitle[0] ? it->subtitle : it->title);
     } else if (it->state == SHELL_DOWNLOAD_FAILED) {
-        snprintf(subtitle, sizeof(subtitle), "Failed  •  %.100s",
+        snprintf(subtitle, sizeof(subtitle), "Failed  •  %s",
                  it->error[0] ? it->error : "Download error");
     } else if (it->state == SHELL_DOWNLOAD_STOPPED) {
-        snprintf(subtitle, sizeof(subtitle), "%.100s  •  stopped",
+        snprintf(subtitle, sizeof(subtitle), "%s  •  stopped",
                  it->subtitle[0] ? it->subtitle : it->title);
     } else {
-        snprintf(subtitle, sizeof(subtitle), "%.100s  •  %s",
+        snprintf(subtitle, sizeof(subtitle), "%s  •  %s",
                  it->subtitle[0] ? it->subtitle : it->title, size);
     }
 
-    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, it->title,
-                          left_x, y + pad - 2.0f * u, title_scale,
-                          XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
-                          1.0f);
+    render_draw_text_face_clipped(RENDER_FONT_DISPLAY_SEMIBOLD, it->title,
+                                  left_x, y + pad - 2.0f * u, title_scale,
+                                  left_w, XMB_ON_SURF_R, XMB_ON_SURF_G,
+                                  XMB_ON_SURF_B, 1.0f);
     if (actions_open && selected && !s->topbar_focus) {
         float pills_y = y + pad + (float)render_font_size(title_scale)
                       + 4.0f * u;
@@ -1882,14 +1888,14 @@ screen_network_view_draw(struct playos_shell *s)
         float card_h = footer_top - spot_y;
 
         network_draw_tab_card(s, u, safe_x, spot_y, cw, card_h, 2,
-                              "Cloud Saves", "Soon",
+                              "Cloud Saves", UI_UNAVAILABLE_LABEL,
                               "Cloud storage is not configured. Local saves continue to work normally.",
-                              "Status", "Coming soon",
+                              "Status", UI_UNAVAILABLE_LABEL,
                               "Last sync", "Never");
         network_draw_tab_card(s, u, safe_x + cw + gap, spot_y, cw, card_h, 3,
-                              "Remote Play", "Soon",
-                              "Remote streaming is not available yet. Paired hosts will appear here later.",
-                              "Status", "Coming soon",
+                              "Remote Play", UI_UNAVAILABLE_LABEL,
+                              "Remote streaming will connect to paired hosts in a future update.",
+                              "Status", UI_UNAVAILABLE_LABEL,
                               "Hosts", "None");
     }
 }

@@ -97,6 +97,15 @@ int main(void)
     CHECK(strcmp(score, "Player abcdefgh") == 0, "privacy-safe player label");
     cloud_player_label("Alice", "abcdefghijkl", score, sizeof(score));
     CHECK(strcmp(score, "Alice") == 0, "display name label");
+    {
+        char long_name[61];
+        memset(long_name, 'A', 60);
+        long_name[60] = '\0';
+        cloud_player_label(long_name, NULL, score, sizeof(score));
+        CHECK(strlen(score) == 60 &&
+              strncmp(score, long_name, 60) == 0,
+              "long display name kept in full");
+    }
 
     cloud_status_label(0, 0, 0, 0, score, sizeof(score));
     CHECK(strcmp(score, "Link account to sync") == 0, "unlinked label");

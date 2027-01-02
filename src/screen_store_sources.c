@@ -366,7 +366,7 @@ screen_store_sources_update(struct playos_shell *s)
             s->store.top = 0;
             shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
             shell_store_select_source(s, st->cursor, 1);
-            snprintf(st->message, sizeof(st->message), "Refreshing %.116s",
+            snprintf(st->message, sizeof(st->message), "Refreshing %s",
                      src->name);
             st->message_error = 0;
             st->message_at = s->elapsed_time;
@@ -391,7 +391,7 @@ screen_store_sources_update(struct playos_shell *s)
                 st->cursor = idx;
                 s->store.active_source = idx;
                 shell_store_select_source(s, idx, 1);
-                snprintf(st->message, sizeof(st->message), "Refreshing %.116s",
+                snprintf(st->message, sizeof(st->message), "Refreshing %s",
                          s->store.sources[idx].name);
                 st->message_error = 0;
                 st->message_at = s->elapsed_time;
@@ -411,7 +411,7 @@ screen_store_sources_draw(struct playos_shell *s)
     float u, safe_x, safe_y;
     int count = s->store.source_count;
     int vis;
-    char line[512];
+    char line[1024];
 
     if (w <= 0.0f || h <= 0.0f)
         return;
@@ -456,7 +456,6 @@ screen_store_sources_draw(struct playos_shell *s)
         float x, y, rw, rh;
         float pad = 18.0f * u;
         int focused;
-        char keypref[32];
 
         if (idx >= count)
             break;
@@ -489,12 +488,13 @@ screen_store_sources_draw(struct playos_shell *s)
                                       rw - pad * 2.0f - 26.0f * u,
                                       XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                                       XMB_ON_SURF_VAR_B, 0.95f);
-        snprintf(keypref, sizeof(keypref), "%.12s...", src->public_key);
-        snprintf(line, sizeof(line), "key %s", keypref);
-        render_draw_text_face(RENDER_FONT_MONO, line,
-                              x + pad + 26.0f * u, y + 66.0f * u,
-                              xmb_font_scale(10.0f, u),
-                              XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.95f);
+        snprintf(line, sizeof(line), "key %s", src->public_key);
+        render_draw_text_face_clipped(RENDER_FONT_MONO, line,
+                                      x + pad + 26.0f * u, y + 66.0f * u,
+                                      xmb_font_scale(10.0f, u),
+                                      rw - pad * 2.0f - 26.0f * u,
+                                      XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                      XMB_PRIMARY_B, 0.95f);
     }
 
     {
@@ -550,7 +550,7 @@ screen_store_sources_draw(struct playos_shell *s)
                                       XMB_ON_SURF_R, XMB_ON_SURF_G,
                                       XMB_ON_SURF_B, 1.0f);
         snprintf(line, sizeof(line),
-                 "ID: %.24s   Name: %.24s   URL: %.36s",
+                 "ID: %s   Name: %s   URL: %s",
                  st->add_id, st->add_name, st->add_url);
         render_draw_text_face_clipped(RENDER_FONT_MONO, line,
                                       mx + 28.0f * u, my + 178.0f * u,

@@ -1960,7 +1960,7 @@ main(int argc, char *argv[])
                         &s->downloads, "update",
                         shell_update_reason_text(reason[0] ? reason : "internal"),
                         s->elapsed_time);
-                    snprintf(toast, sizeof(toast), "Update failed: %.150s",
+                    snprintf(toast, sizeof(toast), "Update failed: %.127s",
                              s->update_flow.error);
                     shell_toast_push(s, toast, 5.0);
                     PLAYOS_LOG_W("shell", "async: update error (%s)",

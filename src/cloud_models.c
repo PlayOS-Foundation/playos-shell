@@ -381,7 +381,7 @@ void cloud_player_label(const char *display_name, const char *account_id,
 {
     if (!out || out_sz == 0) return;
     if (display_name && display_name[0]) {
-        snprintf(out, out_sz, "%.48s", display_name);
+        snprintf(out, out_sz, "%s", display_name);
         return;
     }
     if (account_id && account_id[0]) {

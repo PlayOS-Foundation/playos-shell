@@ -30,7 +30,7 @@ Stitch screen implementation; the memory-map recipe
 | Date & Time | `SCREEN_TIME` / `time` | `screen_time.c` | `time` | `shell_time_state_reset` | implemented, no dedicated Stitch design |
 | Recovery | `SCREEN_RECOVERY` / `recovery` | `screen_recovery.c` | `recovery` | n/a | implemented, no dedicated Stitch design |
 | Installer | `SCREEN_INSTALLER` / `installer` | `screen_installer.c` | `installer` | n/a | implemented, no dedicated Stitch design |
-| Cloud & Remote | folded into `SCREEN_NETWORK` Cloud & Remote tab | `screen_network_view.c` | `network` | `shell_network_state_reset` | placeholder tab (no backend) |
+| Cloud & Remote | folded into `SCREEN_NETWORK` Cloud & Remote tab | `screen_network_view.c` | `network` | `shell_network_state_reset` | Not available yet tab (no backend) |
 | Wi-Fi (standalone) | folded into `SCREEN_NETWORK` Wi-Fi tab | `screen_network_view.c` | `network` | `shell_network_state_reset` | mapped/merged (two-column parity) |
 | Downloads | `SCREEN_STORE_DOWNLOADS` / `store-downloads`; also `SCREEN_NETWORK` Downloads tab | `screen_store_downloads.c` + `screen_network_view.c` | `store_downloads` / `network` | `shell_store_downloads_state_reset` | implemented (S119 shared persisted queue; actions shared via `downloads_ui.c`) |
 | Login — Concentric Halo / Perspective Arc | — | — | — | — | alternate concepts, not implemented |
@@ -84,7 +84,7 @@ primitives are the preferred drawing API (`render_draw_rect_rounded*`,
    preserve existing names/aliases.
 3. **State**: add `struct shell_<name>_state` to `include/shell_screen_state.h` and a
    `shell_<name>_state_reset()` hook in `src/shell_screen_state.c` if the screen owns mutable
-   state (no state needed for purely static placeholders).
+   state (no state needed for purely static screens).
 4. **Render**: use `render_begin_frame(XMB_BG_DEEP_*)` + `xmb_draw_home_backdrop`/`xmb_draw_backdrop`
    + `xmb_draw_topbar`; keep all drawing in `render_*`/SDF helpers; no
    classic `ui_chrome`/`shell_background` calls on OpenXMB screens.
@@ -151,8 +151,8 @@ screen_NAME_draw(struct playos_shell *s)
 ## Gap register (after Sprint 78)
 
 - **Implemented with Stitch design**: Boot Splash, Login, Home, Game Library, Settings,
-  Store (catalog), Network (Overview, Wi-Fi, and structured Downloads / Cloud & Remote
-  placeholder tabs).
+  Store (catalog), Network (Overview, Wi-Fi, and structured Downloads; Cloud & Remote are
+  labelled Not available yet).
 - **Store family (S119, no dedicated Stitch design)**: Store, Store Detail, Store Sources
   and Store Downloads follow the OpenXMB Store language; dev mock is gated on
   `PLAYOS_STORE_MOCK=1` + `/etc/playos/devd.enable`. Store rows and Store Detail render
@@ -160,10 +160,12 @@ screen_NAME_draw(struct playos_shell *s)
   `store_ui_draw_icon`) with fallback cached Store icon → installed Library icon → Lucide
   `package`/`store` glyph; missing icons never block navigation or refresh.
 - **Mapped/merged**: Media → `SCREEN_GALLERY` (screenshot gallery/albums; full Media design
-  is future work); Wi-Fi, Downloads, Cloud & Remote → `SCREEN_NETWORK` tabs.
-- **Future only (no dead screens added)**: full Media library and the two remaining alternate
-  Login concepts; Cloud & Remote backend is pending. Add navigation and backends together
-  in a later sprint rather than creating non-navigable placeholders.
+  is future work); Wi-Fi, Downloads, Cloud & Remote → `SCREEN_NETWORK` tabs (Cloud/Remote
+  show the shared Not available yet presentation).
+- **Future only (no dead screens added)**: full Media library, Media search, Profile editing,
+  Library sort options and the two remaining alternate Login concepts; Cloud & Remote backend
+  is pending. Add navigation and backends together in a later sprint rather than creating
+  non-navigable surfaces.
 - **Shell-only utility screens** (no Stitch design): Game Detail, System & Power, About,
   Date & Time, Recovery, Installer; they remain in the classic panel family with shared
   tokens until dedicated Stitch designs exist.

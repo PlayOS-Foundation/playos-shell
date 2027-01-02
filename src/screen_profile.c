@@ -2,7 +2,7 @@
  * screen_profile.c — OpenXMB User Profile screen (Stitch User Profile)
  *
  * Displays the signed-in local profile: identity card with avatar, play
- * telemetry and actions; account details; placeholder privacy/cloud toggles.
+ * telemetry and actions; account details; local privacy/cloud toggles.
  * Opened by tapping the top-right user pill in the XMB top bar, or via the
  * `profile` debug route. Local-only: no account backend exists yet.
  *
@@ -10,6 +10,7 @@
  */
 
 #include "shell.h"
+#include "ui_chrome.h"
 #include "shell_tokens.h"
 #include "shell_icons.h"
 #include "icon_registry.h"
@@ -176,7 +177,7 @@ screen_profile_update(struct playos_shell *s)
         st->focus = (st->focus + 1) % 5;
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
         if (st->focus == 0) {
-            shell_toast_push(s, "Profile editing is coming soon", 2.5);
+            ui_unavailable_toast(s, "Profile editing");
         } else if (st->focus == 1) {
             s->users_from_switch = 1;
             shell_switch_screen(s, SCREEN_USERS);

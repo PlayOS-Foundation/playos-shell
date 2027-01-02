@@ -422,7 +422,7 @@ struct shell_store_sources_state {
     char   add_name[128];
     char   add_url[512];
     char   add_key[128];
-    char   message[128];
+    char   message[160];
     int    message_error;
     double message_at;
 };

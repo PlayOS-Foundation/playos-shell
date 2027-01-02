@@ -344,7 +344,7 @@ static void status_poll(struct shell_network_state *n)
         if (strcmp(n->state, "connected") == 0) {
             n->attempt_active = 0;
             n->attempt_failed = 0;
-            snprintf(n->message, sizeof(n->message), "Connected to %.40s",
+            snprintf(n->message, sizeof(n->message), "Connected to %s",
                      n->ssid[0] ? n->ssid : n->attempt_ssid);
         } else if (strcmp(n->state, "failed") == 0) {
             attempt_fail(n, "authentication rejected");
@@ -369,7 +369,7 @@ static void connect_to(struct shell_network_state *n,
                        const struct shell_net_ap *ap, const char *psk)
 {
     n->message_error = 0;
-    snprintf(n->message, sizeof(n->message), "Connecting to %.40s...",
+    snprintf(n->message, sizeof(n->message), "Connecting to %s...",
              ap->ssid);
 
 #ifdef PLAYOS_TRUSTED_IPC
@@ -396,7 +396,7 @@ static void connect_to(struct shell_network_state *n,
         n->message_error = 1;
         snprintf(n->message, sizeof(n->message), "Failed: %s",
                  reason[0] ? reason : "unknown");
-        PLAYOS_LOG_W("net", "connect '%.40s' refused: %s", ap->ssid,
+        PLAYOS_LOG_W("net", "connect '%s' refused: %s", ap->ssid,
                      reason[0] ? reason : "unknown");
         return;
     }
@@ -409,7 +409,7 @@ static void connect_to(struct shell_network_state *n,
     snprintf(n->attempt_ssid, sizeof(n->attempt_ssid), "%s", ap->ssid);
     n->next_status = 0.0;   /* poll the new state immediately */
 
-    PLAYOS_LOG_I("shell", "net: connecting to '%.40s' (%s)", ap->ssid,
+    PLAYOS_LOG_I("shell", "net: connecting to '%s' (%s)", ap->ssid,
                  ap->security);
 #endif
 }
@@ -454,7 +454,7 @@ static void pass_request(struct shell_network_state *n,
 
     n->osk_req = (playos_input_request_text(&req) == 0);
     if (n->osk_req) {
-        snprintf(n->message, sizeof(n->message), "Passphrase for %.40s",
+        snprintf(n->message, sizeof(n->message), "Passphrase for %s",
                  ap->ssid);
     } else {
         n->kb_open = 0;
@@ -541,8 +541,8 @@ net_forget(struct playos_shell *s, const char *ssid)
         n->forget_deadline = now_s() + 10.0;
         n->message_error = 0;
         snprintf(n->message, sizeof(n->message),
-                 "Confirm forget: %.32s", ssid);
-        PLAYOS_LOG_I("shell", "net: forget armed for '%.40s'", ssid);
+                 "Confirm forget: %s", ssid);
+        PLAYOS_LOG_I("shell", "net: forget armed for '%s'", ssid);
         return;
     }
     n->forget_pending[0] = '\0';
@@ -554,8 +554,8 @@ net_forget(struct playos_shell *s, const char *ssid)
         if (playos_trusted_forget_network(-1, ssid, buf, sizeof(buf)) == 0 &&
             !strstr(buf, "ForgetNetworkError")) {
             n->message_error = 0;
-            snprintf(n->message, sizeof(n->message), "Forgot %.40s", ssid);
-            PLAYOS_LOG_I("shell", "net: forgot '%.40s'", ssid);
+            snprintf(n->message, sizeof(n->message), "Forgot %s", ssid);
+            PLAYOS_LOG_I("shell", "net: forgot '%s'", ssid);
             /* Drop the marker immediately: the row (and its action) disappears
              * without waiting for the next scan, which otherwise let a second
              * press fire the same forget again. */
@@ -565,7 +565,7 @@ net_forget(struct playos_shell *s, const char *ssid)
             scan_start(n);
         } else {
             n->message_error = 1;
-            snprintf(n->message, sizeof(n->message), "Could not forget %.40s",
+            snprintf(n->message, sizeof(n->message), "Could not forget %s",
                      ssid);
         }
     }

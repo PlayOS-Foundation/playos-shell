@@ -531,7 +531,7 @@ screen_gallery_update(struct playos_shell *s)
                 const char *dest = s->gallery.albums[row];
                 if (move_entry_to(s, &e, dest)) {
                     char msg[96];
-                    snprintf(msg, sizeof(msg), "Moved to %.60s", dest);
+                    snprintf(msg, sizeof(msg), "Moved to %s", dest);
                     show_message(s, msg, 3.0);
                 }
                 s->gallery.modal = GK_NONE;
@@ -764,7 +764,7 @@ draw_confirm(struct playos_shell *s)
     float bw = box.w, bh = box.h;
     float bx = box.x, by = box.y;
     if (s->gallery.confirm_kind == 2) {
-        snprintf(line, sizeof(line), "Delete album %.60s?", s->gallery.album_target);
+        snprintf(line, sizeof(line), "Delete album %s?", s->gallery.album_target);
         render_draw_text_bold_clipped(line, bx + bw * 0.07f, by + bh * 0.20f,
                                       ts, bw * 0.86f,
                                       t->text_r, t->text_g, t->text_b, 1.0f);
@@ -774,7 +774,7 @@ draw_confirm(struct playos_shell *s)
             t->dim_r, t->dim_g, t->dim_b, 0.9f);
     } else {
         if (s->gallery.count > 0)
-            snprintf(line, sizeof(line), "Delete %.60s?",
+            snprintf(line, sizeof(line), "Delete %s?",
                      s->gallery.entries[s->gallery.cursor].name);
         else
             snprintf(line, sizeof(line), "Delete screenshot?");

@@ -4,13 +4,14 @@
  * Media & Entertainment app strip (All Media, Plex, YouTube, Spotify, Twitch,
  * Jellyfin, Captures), hero subtitle/title for the selected tile, and three
  * quick-launch subcards (Resume, Watchlist, Audio & HDR). Media apps are
- * placeholders: A shows a coming-soon toast; Captures opens the screenshot
+ * parked tiles: A shows a not-available toast; Captures opens the screenshot
  * Gallery. B returns to Home.
  *
  * SPDX-License-Identifier: MIT
  */
 
 #include "shell.h"
+#include "ui_chrome.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 #include "shell_icons.h"
@@ -467,7 +468,7 @@ screen_media_update(struct playos_shell *s)
         return;
     }
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST)) {
-        shell_toast_push(s, "Media search is coming soon", 2.0);
+        ui_unavailable_toast(s, "Media search");
         return;
     }
 
@@ -489,12 +490,7 @@ screen_media_update(struct playos_shell *s)
                 shell_switch_screen(s, SCREEN_GALLERY);
                 return;
             }
-            {
-                char msg[96];
-                snprintf(msg, sizeof(msg), "%s is coming soon",
-                         k_tiles[st->tile].label);
-                shell_toast_push(s, msg, 2.2);
-            }
+            ui_unavailable_toast(s, k_tiles[st->tile].label);
         }
     } else {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
@@ -505,12 +501,14 @@ screen_media_update(struct playos_shell *s)
                    shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             st->focus = 0;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            static const char *const toasts[3] = {
+            static const char *const toasts[2] = {
                 "Nothing to resume",
-                "Watchlist is empty",
-                "Audio & HDR settings are coming soon"
+                "Watchlist is empty"
             };
-            shell_toast_push(s, toasts[st->sub], 2.2);
+            if (st->sub == 2)
+                ui_unavailable_toast(s, "Audio & HDR configuration");
+            else
+                shell_toast_push(s, toasts[st->sub], 2.2);
         }
     }
 }

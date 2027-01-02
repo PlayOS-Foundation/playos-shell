@@ -197,7 +197,7 @@ CMakeLists.txt
   `shell_icons_draw_category_icon()` resolves through this registry;
   `assets/media_bar/icons/` remains only as its last-resort PNG fallback.
   `CMakeLists.txt` installs `*.svg`, `LICENSE*`, `README` and vendored license files.
-- OpenXMB input: Home D-pad left/right = tiles, up = top nav (Games/Media/Network/Settings),
+- OpenXMB input: Home D-pad left/right = tiles, up = top nav (Games/Media/Network/User/Settings),
   down = quick cards, A select (Store tile opens `SCREEN_STORE`), X/SELECT search, B user picker
   (Y does not open System since the S140 follow-up). Store (S119): source pill focus Left/Right or L1/R1 switch
   source, D-pad list, A opens Store Detail, X opens Store Downloads, Y opens Store Sources,
@@ -205,14 +205,15 @@ CMakeLists.txt
   Downloads / Retry), X Uninstall confirm, B back to Store. Store Sources: D-pad list,
   A select+refresh, X add (four OSK fields), Y remove confirm, B Store. Store Downloads:
   D-pad list, A/Right action menu, X clear completed, B returns to origin.
-  Settings: 4×2 hub grid (D-pad, A opens an area, Network/System cards jump to
-  those screens, Storage placeholder toast, B Home); inside an area L1/R1 cycles
+  Settings: 4-column 9-card hub grid (D-pad, A opens an area, Network/Storage/System
+  cards jump to those screens, B Home); inside an area L1/R1 cycles
   areas, D-pad/L/R change values, B returns to the hub.
   Library: L1/R1 filter tabs, D-pad grid, A opens Game Detail, B Home (real provider from
   /data/games; Demos is empty because entries are installed/local). Network: L1/R1 switch tabs
   (Overview / Wi-Fi / Downloads / Cloud & Remote); Overview D-pad left/right picks the four
-  service cards, A opens Wi-Fi or a coming-soon toast; Wi-Fi D-pad list, A connect, Y scan,
-  X disconnect, B Home; Downloads uses the shared queue; Cloud is an honest placeholder tab.
+  service cards, A opens Wi-Fi/Downloads/Cloud or the shared Not available yet toast; Wi-Fi
+  D-pad list, A connect, Y scan, X disconnect, B Home; Downloads uses the shared queue;
+  Cloud & Remote show the shared Not available yet presentation.
   System/Power: 2-column grid (D-pad), A activate, B Home;
   modals own input while active. Login uses the Spotlight Strip (S78): circular avatar
   carousel with Guest → existing users → Add User, selected user centred and scaled with

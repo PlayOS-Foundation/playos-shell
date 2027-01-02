@@ -11,6 +11,8 @@
 
 #include "layout_math.h"
 
+#define UI_UNAVAILABLE_LABEL "Not available yet"
+
 struct playos_shell;
 struct shell_hold_confirm;
 
@@ -37,4 +39,5 @@ void ui_hold_gauge_draw(const struct shell_hold_confirm *hc, double now,
                         const struct ui_bar_colors *c);
 void ui_modal_begin(struct playos_shell *s, float wfrac, float hfrac,
                     ui_rect *out);
+void ui_unavailable_toast(struct playos_shell *s, const char *feature);
 #endif /* PLAYOS_UI_CHROME_H */
