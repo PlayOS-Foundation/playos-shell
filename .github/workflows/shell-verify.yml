@@ -29,6 +29,13 @@ jobs:
           path: _deps/playos-refdistro
           ref: main
 
+      - name: Checkout playos-init
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-init
+          path: _deps/playos-init
+          ref: main
+
       - name: Install host dependencies
         run: |
           sudo apt-get update
@@ -97,6 +104,13 @@ jobs:
           path: _deps/playos-refdistro
           ref: main
 
+      - name: Checkout playos-init
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-init
+          path: _deps/playos-init
+          ref: main
+
       - name: Install host dependencies
         run: |
           sudo apt-get update
@@ -154,6 +168,13 @@ jobs:
         with:
           repository: PlayOS-Foundation/playos-refdistro
           path: _deps/playos-refdistro
+          ref: main
+
+      - name: Checkout playos-init
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-init
+          path: _deps/playos-init
           ref: main
 
       - name: Install host dependencies
@@ -253,14 +274,14 @@ jobs:
             libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdecor-0-dev \
             libdisplay-info-dev libliftoff-dev hwdata \
             libasound2-dev libcurl4-openssl-dev \
-            weston
+            glslang-tools weston
 
       - name: Cache host dependency stack
         id: deps-cache
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/playos-deps
-          key: playos-host-deps-${{ hashFiles('_deps/playos-refdistro/versions.lock') }}
+          key: playos-host-deps-v2-${{ hashFiles('_deps/playos-refdistro/versions.lock') }}
 
       - name: Build host dependency stack
         if: steps.deps-cache.outputs.cache-hit != 'true'
