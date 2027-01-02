@@ -65,6 +65,7 @@ enum playos_screen {
     SCREEN_LEADERBOARD,   /* S113: per-game leaderboards */
     SCREEN_DEVELOPER,     /* S114: dev-image Developer Companion */
     SCREEN_STORAGE,       /* S140: Storage & Saves — internal storage + microSD */
+    SCREEN_COUNT          /* count sentinel; not a screen */
 };
 
 /* S33: persisted status-bar styles. */

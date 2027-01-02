@@ -1,0 +1,48 @@
+/* Shell screen registry rows (P2-S4).
+ *
+ * Included by shell_screens.c (full descriptors + alias table) and by
+ * tests/test_screen_registry.c (pure metadata).
+ *
+ *   SHELL_SCREEN(<enum id>, "<name>", <topbar section>,
+ *                <enter>, <update>, <draw>, <hud_owns|NULL>, <busy|NULL>)
+ *   SHELL_SCREEN_ALIAS("<debug alias>", <enum id>)
+ *
+ * <name> is the canonical PERF scene name and debug screen name. Keep
+ * SHELL_SCREEN rows in enum order (one per enum playos_screen value).
+ */
+SHELL_SCREEN(SCREEN_HOME, "home", 0, screen_home_enter, screen_home_update, screen_home_draw, screen_home_hud_owns, screen_home_busy)
+SHELL_SCREEN(SCREEN_GAME_DETAIL, "game_detail", 0, screen_game_detail_enter, screen_game_detail_update, screen_game_detail_draw, NULL, NULL)
+SHELL_SCREEN(SCREEN_SETTINGS, "settings", 4, screen_settings_enter, screen_settings_update, screen_settings_draw, screen_settings_hud_owns, screen_settings_wants_full_rate)
+SHELL_SCREEN(SCREEN_ABOUT, "about", 0, screen_about_enter, screen_about_update, screen_about_draw, NULL, NULL)
+SHELL_SCREEN(SCREEN_TIME, "time", 0, screen_time_enter, screen_time_update, screen_time_draw, NULL, NULL)
+SHELL_SCREEN(SCREEN_GALLERY, "gallery", 0, screen_gallery_enter, screen_gallery_update, screen_gallery_draw, NULL, NULL)
+SHELL_SCREEN(SCREEN_RECOVERY, "recovery", 0, screen_recovery_enter, screen_recovery_update, screen_recovery_draw, NULL, NULL)
+SHELL_SCREEN(SCREEN_INSTALLER, "installer", 0, screen_installer_enter, screen_installer_update, screen_installer_draw, NULL, NULL)
+SHELL_SCREEN(SCREEN_USERS, "users", 0, screen_users_enter, screen_users_update, screen_users_draw, NULL, screen_users_busy)
+SHELL_SCREEN(SCREEN_LIBRARY, "library", 0, screen_library_view_enter, screen_library_view_update, screen_library_view_draw, screen_library_view_hud_owns, NULL)
+SHELL_SCREEN(SCREEN_NETWORK, "network", 2, screen_network_view_enter, screen_network_view_update, screen_network_view_draw, screen_network_view_hud_owns, NULL)
+SHELL_SCREEN(SCREEN_SYSTEM, "system", -1, screen_system_view_enter, screen_system_view_update, screen_system_view_draw, screen_system_view_hud_owns, NULL)
+SHELL_SCREEN(SCREEN_STORE, "store", 0, screen_store_enter, screen_store_update, screen_store_draw, screen_store_hud_owns, NULL)
+SHELL_SCREEN(SCREEN_STORE_DETAIL, "store_detail", 0, screen_store_detail_enter, screen_store_detail_update, screen_store_detail_draw, screen_store_detail_hud_owns, NULL)
+SHELL_SCREEN(SCREEN_STORE_SOURCES, "store_sources", 0, screen_store_sources_enter, screen_store_sources_update, screen_store_sources_draw, screen_store_sources_hud_owns, NULL)
+SHELL_SCREEN(SCREEN_STORE_DOWNLOADS, "store_downloads", 0, screen_store_downloads_enter, screen_store_downloads_update, screen_store_downloads_draw, screen_store_downloads_hud_owns, NULL)
+SHELL_SCREEN(SCREEN_PROFILE, "profile", 3, screen_profile_enter, screen_profile_update, screen_profile_draw, screen_profile_hud_owns, NULL)
+SHELL_SCREEN(SCREEN_MEDIA, "media", 1, screen_media_enter, screen_media_update, screen_media_draw, screen_media_hud_owns, screen_media_busy)
+SHELL_SCREEN(SCREEN_ACCOUNT, "account", 0, screen_account_enter, screen_account_update, screen_account_draw, screen_account_hud_owns, NULL)
+SHELL_SCREEN(SCREEN_ACCOUNT_REGISTER, "account_register", 0, screen_account_register_enter, screen_account_register_update, screen_account_register_draw, screen_account_register_hud_owns, NULL)
+SHELL_SCREEN(SCREEN_TROPHIES, "trophies", 0, screen_trophies_enter, screen_trophies_update, screen_trophies_draw, screen_trophies_hud_owns, screen_trophies_busy)
+SHELL_SCREEN(SCREEN_LEADERBOARD, "leaderboard", 0, screen_leaderboard_enter, screen_leaderboard_update, screen_leaderboard_draw, screen_leaderboard_hud_owns, screen_leaderboard_busy)
+SHELL_SCREEN(SCREEN_DEVELOPER, "developer", 0, screen_developer_enter, screen_developer_update, screen_developer_draw, screen_developer_hud_owns, NULL)
+SHELL_SCREEN(SCREEN_STORAGE, "storage", 0, screen_storage_enter, screen_storage_update, screen_storage_draw, NULL, NULL)
+
+/* Plain debug aliases (stateful debug presets stay in main.c). */
+SHELL_SCREEN_ALIAS("game-library", SCREEN_LIBRARY)
+SHELL_SCREEN_ALIAS("game_library", SCREEN_LIBRARY)
+SHELL_SCREEN_ALIAS("store-sources", SCREEN_STORE_SOURCES)
+SHELL_SCREEN_ALIAS("identity", SCREEN_ACCOUNT)
+SHELL_SCREEN_ALIAS("account-register", SCREEN_ACCOUNT_REGISTER)
+SHELL_SCREEN_ALIAS("achievements", SCREEN_TROPHIES)
+SHELL_SCREEN_ALIAS("leaderboards", SCREEN_LEADERBOARD)
+SHELL_SCREEN_ALIAS("dev", SCREEN_DEVELOPER)
+SHELL_SCREEN_ALIAS("sdcard", SCREEN_STORAGE)
+SHELL_SCREEN_ALIAS("captures", SCREEN_GALLERY)

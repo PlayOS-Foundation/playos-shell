@@ -265,6 +265,7 @@ set(SHELL_SOURCES
     src/layout_math.c
     src/hold_confirm.c
     src/motion.c
+    src/shell_screens.c
     src/hud_model.c
     src/shell_hud.c
     src/shell_bar.c
@@ -627,4 +628,9 @@ if(BUILD_TESTS)
     add_shell_test(motion
         SOURCES tests/test_motion.c src/motion.c
         LIBS m)
+
+    # P2-S4: pure screen registry metadata (expands shell_screens.def)
+    add_shell_test(screen_registry
+        SOURCES tests/test_screen_registry.c
+        INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR})
 endif()

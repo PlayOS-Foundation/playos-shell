@@ -53,6 +53,7 @@ monotonic_ms(const struct timespec *ts)
     return (long long)ts->tv_sec * 1000LL + (long long)(ts->tv_nsec / 1000000L);
 }
 #include "shell.h"
+#include "shell_screens.h"
 #include "shell_hud.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
@@ -71,39 +72,6 @@ monotonic_ms(const struct timespec *ts)
 /* S14.5-T4: event payload fields are read with the shared tolerant
  * json_util helpers (Sprint 70). */
 
-
-/* Sprint 73: stable per-screen scene name for shell PERF records. */
-static const char *
-shell_perf_scene(enum playos_screen screen)
-{
-    switch (screen) {
-    case SCREEN_USERS:       return "users";
-    case SCREEN_HOME:        return "home";
-    case SCREEN_LIBRARY:     return "library";
-    case SCREEN_SETTINGS:    return "settings";
-    case SCREEN_GALLERY:     return "gallery";
-    case SCREEN_GAME_DETAIL: return "game_detail";
-    case SCREEN_NETWORK:     return "network";
-    case SCREEN_SYSTEM:      return "system";
-    case SCREEN_RECOVERY:    return "recovery";
-    case SCREEN_INSTALLER:   return "installer";
-    case SCREEN_ABOUT:       return "about";
-    case SCREEN_TIME:        return "time";
-    case SCREEN_STORE:       return "store";
-    case SCREEN_STORE_DETAIL: return "store_detail";
-    case SCREEN_STORE_SOURCES: return "store_sources";
-    case SCREEN_STORE_DOWNLOADS: return "store_downloads";
-    case SCREEN_PROFILE:     return "profile";
-    case SCREEN_MEDIA:       return "media";
-    case SCREEN_ACCOUNT:     return "account";
-    case SCREEN_ACCOUNT_REGISTER: return "account_register";
-    case SCREEN_TROPHIES:    return "trophies";
-    case SCREEN_LEADERBOARD: return "leaderboard";
-    case SCREEN_DEVELOPER:   return "developer";
-    case SCREEN_STORAGE:     return "storage";
-    default:                 return NULL;
-    }
-}
 
 /* /data/updates/<version>.playosb -> <version> lives in io_util.c as
  * shell_bundle_version_from_path() (P1-S1). */
@@ -994,26 +962,13 @@ shell_refresh_elapsed(struct playos_shell *s)
                     + (double)(now.tv_nsec - s->start_time.tv_nsec) / 1e9;
 }
 
-static int
-topbar_section_for_screen(enum playos_screen sc)
-{
-    switch (sc) {
-    case SCREEN_MEDIA:    return 1;
-    case SCREEN_NETWORK:  return 2;
-    case SCREEN_PROFILE:  return 3;
-    case SCREEN_SETTINGS: return 4;
-    case SCREEN_SYSTEM:   return -1;
-    default:              return 0;
-    }
-}
-
 void
 shell_topbar_focus_enter(struct playos_shell *s)
 {
     if (!s)
         return;
     s->topbar_focus = true;
-    s->topbar_nav = topbar_section_for_screen(s->current_screen);
+    s->topbar_nav = shell_screen_topbar_section(s->current_screen);
     if (s->topbar_nav < 0)
         s->topbar_nav = 0;
     shell_ui_tone_play(s, SHELL_TONE_MOVE);
@@ -1043,7 +998,7 @@ shell_topbar_update(struct playos_shell *s)
         shell_ui_tone_play(s, SHELL_TONE_BACK);
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
         int nav = s->topbar_nav;
-        int section = topbar_section_for_screen(s->current_screen);
+        int section = shell_screen_topbar_section(s->current_screen);
 
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
         s->topbar_focus = false;
@@ -1089,32 +1044,7 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
                              PLAYOS_SCREEN_CHANGE_FULL_RATE_S;
     s->topbar_user_valid = false;
 
-    switch (screen) {
-    case SCREEN_HOME:        screen_home_enter(s);        break;
-    case SCREEN_LIBRARY:     screen_library_view_enter(s); break;
-    case SCREEN_GAME_DETAIL: screen_game_detail_enter(s); break;
-    case SCREEN_SETTINGS:    screen_settings_enter(s);    break;
-    case SCREEN_ABOUT:       screen_about_enter(s);       break;
-    case SCREEN_TIME:        screen_time_enter(s);        break;
-    case SCREEN_GALLERY:     screen_gallery_enter(s);     break;
-    case SCREEN_RECOVERY:    screen_recovery_enter(s);    break;
-    case SCREEN_INSTALLER:   screen_installer_enter(s);   break;
-    case SCREEN_USERS:       screen_users_enter(s);       break;
-    case SCREEN_NETWORK:     screen_network_view_enter(s); break;
-    case SCREEN_SYSTEM:      screen_system_view_enter(s); break;
-    case SCREEN_STORE:       screen_store_enter(s); break;
-    case SCREEN_STORE_DETAIL: screen_store_detail_enter(s); break;
-    case SCREEN_STORE_SOURCES: screen_store_sources_enter(s); break;
-    case SCREEN_STORE_DOWNLOADS: screen_store_downloads_enter(s); break;
-    case SCREEN_PROFILE:     screen_profile_enter(s); break;
-    case SCREEN_MEDIA:       screen_media_enter(s); break;
-    case SCREEN_ACCOUNT:     screen_account_enter(s); break;
-    case SCREEN_ACCOUNT_REGISTER: screen_account_register_enter(s); break;
-    case SCREEN_TROPHIES:    screen_trophies_enter(s); break;
-    case SCREEN_LEADERBOARD: screen_leaderboard_enter(s); break;
-    case SCREEN_DEVELOPER:   screen_developer_enter(s); break;
-    case SCREEN_STORAGE:     screen_storage_enter(s); break;
-    }
+    shell_screen_enter(s);
 }
 
 /* Case-insensitive substring check for the DPI detection below. Only the
@@ -1193,12 +1123,12 @@ shell_debug_screen_present(void)
 /* Dev-only: start on a named screen so a screenshot run can cover panels
  * without controller input. Set PLAYOS_DEBUG_SCREEN, or write the name to
  * /data/config/shell-debug-screen (absent on production units).
- * Values: boot-splash skips via override; home, library/game-library,
- * users/login, settings (+ display/audio/power/input/appearance tab aliases),
- * time, network, system, store, about, gallery/media, detail/game_detail,
- * recovery, installer, plus test-only games_search/games_nomatch,
- * installer_confirm, recovery_logs/recovery_confirm. Unknown names log a
- * warning and leave the initial screen unchanged. */
+ * Canonical screen names and plain aliases resolve through shell_screens.def;
+ * stateful presets (users/login, downloads, store-detail/store-downloads,
+ * settings + tab aliases, recovery, detail/game_detail, games_search/
+ * games_nomatch, installer_confirm, recovery_logs/recovery_confirm) are
+ * handled before the lookup. Unknown names log a warning and leave the
+ * initial screen unchanged. */
 static void
 shell_debug_screen_override(struct playos_shell *s)
 {
@@ -1227,40 +1157,15 @@ shell_debug_screen_override(struct playos_shell *s)
     if (!wanted || !wanted[0])
         return;
 
-    if (strcmp(wanted, "home") == 0) {
-        shell_switch_screen(s, SCREEN_HOME);
-        return;
-    }
+    /* Stateful preset routes run before the plain registry lookup. */
     if (strcmp(wanted, "users") == 0 || strcmp(wanted, "login") == 0) {
         s->users_from_switch = 0;
         shell_switch_screen(s, SCREEN_USERS);
-        return;
-    }
-    if (strcmp(wanted, "library") == 0 ||
-        strcmp(wanted, "game-library") == 0 ||
-        strcmp(wanted, "game_library") == 0) {
-        shell_switch_screen(s, SCREEN_LIBRARY);
-        return;
-    }
-    if (strcmp(wanted, "network") == 0) {
-        shell_switch_screen(s, SCREEN_NETWORK);
-        return;
-    }
-    if (strcmp(wanted, "downloads") == 0) {
+    } else if (strcmp(wanted, "downloads") == 0) {
         shell_switch_screen(s, SCREEN_NETWORK);
         s->network.view_tab = 2;   /* NET_TAB_DOWNLOADS */
-        return;
-    }
-    if (strcmp(wanted, "system") == 0) {
-        shell_switch_screen(s, SCREEN_SYSTEM);
-        return;
-    }
-    if (strcmp(wanted, "store") == 0) {
-        shell_switch_screen(s, SCREEN_STORE);
-        return;
-    }
-    if (strcmp(wanted, "store-detail") == 0 ||
-        strcmp(wanted, "store_detail") == 0) {
+    } else if (strcmp(wanted, "store-detail") == 0 ||
+               strcmp(wanted, "store_detail") == 0) {
         shell_switch_screen(s, SCREEN_STORE);
         shell_store_enter(s);
         if (s->store.item_count > 0) {
@@ -1268,75 +1173,16 @@ shell_debug_screen_override(struct playos_shell *s)
         } else {
             shell_switch_screen(s, SCREEN_STORE_DETAIL);
         }
-        return;
-    }
-    if (strcmp(wanted, "store-sources") == 0 ||
-        strcmp(wanted, "store_sources") == 0) {
-        shell_switch_screen(s, SCREEN_STORE_SOURCES);
-        return;
-    }
-    if (strcmp(wanted, "store-downloads") == 0 ||
-        strcmp(wanted, "store_downloads") == 0) {
+    } else if (strcmp(wanted, "store-downloads") == 0 ||
+               strcmp(wanted, "store_downloads") == 0) {
         s->store_downloads.origin = SCREEN_STORE;
         shell_switch_screen(s, SCREEN_STORE_DOWNLOADS);
-        return;
-    }
-    if (strcmp(wanted, "profile") == 0) {
-        shell_switch_screen(s, SCREEN_PROFILE);
-        return;
-    }
-    if (strcmp(wanted, "time") == 0) {
-        shell_switch_screen(s, SCREEN_TIME);
-        return;
-    }
-    if (strcmp(wanted, "account") == 0 || strcmp(wanted, "identity") == 0) {
-        shell_switch_screen(s, SCREEN_ACCOUNT);
-        return;
-    }
-    if (strcmp(wanted, "account-register") == 0 ||
-        strcmp(wanted, "account_register") == 0) {
-        shell_switch_screen(s, SCREEN_ACCOUNT_REGISTER);
-        return;
-    }
-    if (strcmp(wanted, "trophies") == 0 ||
-        strcmp(wanted, "achievements") == 0) {
-        shell_switch_screen(s, SCREEN_TROPHIES);
-        return;
-    }
-    if (strcmp(wanted, "leaderboard") == 0 ||
-        strcmp(wanted, "leaderboards") == 0) {
-        shell_switch_screen(s, SCREEN_LEADERBOARD);
-        return;
-    }
-    if (strcmp(wanted, "developer") == 0 ||
-        strcmp(wanted, "dev") == 0) {
-        shell_switch_screen(s, SCREEN_DEVELOPER);
-        return;
-    }
-    if (strcmp(wanted, "storage") == 0 || strcmp(wanted, "sdcard") == 0) {
-        shell_switch_screen(s, SCREEN_STORAGE);
-        return;
-    }
-    if (strcmp(wanted, "settings") == 0) {
+    } else if (strcmp(wanted, "settings") == 0) {
         s->settings_pending_tab = -1;
         shell_switch_screen(s, SCREEN_SETTINGS);
-        return;
-    }
-    if (strcmp(wanted, "gallery") == 0 || strcmp(wanted, "captures") == 0) {
-        shell_switch_screen(s, SCREEN_GALLERY);
-        return;
-    }
-    if (strcmp(wanted, "media") == 0) {
-        shell_switch_screen(s, SCREEN_MEDIA);
-        return;
-    }
-    if (strcmp(wanted, "recovery") == 0) {
+    } else if (strcmp(wanted, "recovery") == 0) {
         s->recovery_mode = 1;
         shell_switch_screen(s, SCREEN_RECOVERY);
-    } else if (strcmp(wanted, "installer") == 0) {
-        shell_switch_screen(s, SCREEN_INSTALLER);
-    } else if (strcmp(wanted, "about") == 0) {
-        shell_switch_screen(s, SCREEN_ABOUT);
     } else if (strcmp(wanted, "detail") == 0 ||
                strcmp(wanted, "game_detail") == 0) {
         screen_library_load(s, false);
@@ -1386,8 +1232,13 @@ shell_debug_screen_override(struct playos_shell *s)
         s->settings_pending_tab = tab;
         shell_switch_screen(s, SCREEN_SETTINGS);
     } else {
-        PLAYOS_LOG_W("shell", "unknown debug screen override: %s", wanted);
-        return;
+        const struct shell_screen_desc *d = shell_screen_lookup_debug(wanted);
+
+        if (!d) {
+            PLAYOS_LOG_W("shell", "unknown debug screen override: %s", wanted);
+            return;
+        }
+        shell_switch_screen(s, d->id);
     }
 
     PLAYOS_LOG_I("shell", "debug screen override: %s", wanted);
@@ -1996,31 +1847,8 @@ main(int argc, char *argv[])
                 screen_splash_update(s);
             } else if (s->topbar_focus) {
                 shell_topbar_update(s);
-            } else switch (s->current_screen) {
-            case SCREEN_HOME:        screen_home_update(s);        break;
-            case SCREEN_LIBRARY:     screen_library_view_update(s); break;
-            case SCREEN_GAME_DETAIL: screen_game_detail_update(s); break;
-            case SCREEN_SETTINGS:    screen_settings_update(s);    break;
-            case SCREEN_ABOUT:       screen_about_update(s);       break;
-            case SCREEN_TIME:        screen_time_update(s);        break;
-            case SCREEN_GALLERY:     screen_gallery_update(s);     break;
-            case SCREEN_RECOVERY:    screen_recovery_update(s);    break;
-            case SCREEN_INSTALLER:   screen_installer_update(s);   break;
-            case SCREEN_USERS:       screen_users_update(s);       break;
-            case SCREEN_NETWORK:     screen_network_view_update(s); break;
-            case SCREEN_SYSTEM:      screen_system_view_update(s); break;
-            case SCREEN_STORE:       screen_store_update(s); break;
-            case SCREEN_STORE_DETAIL: screen_store_detail_update(s); break;
-            case SCREEN_STORE_SOURCES: screen_store_sources_update(s); break;
-            case SCREEN_STORE_DOWNLOADS: screen_store_downloads_update(s); break;
-            case SCREEN_PROFILE:     screen_profile_update(s); break;
-            case SCREEN_MEDIA:       screen_media_update(s); break;
-            case SCREEN_ACCOUNT:     screen_account_update(s); break;
-            case SCREEN_ACCOUNT_REGISTER: screen_account_register_update(s); break;
-            case SCREEN_TROPHIES:    screen_trophies_update(s); break;
-            case SCREEN_LEADERBOARD: screen_leaderboard_update(s); break;
-            case SCREEN_DEVELOPER:   screen_developer_update(s); break;
-            case SCREEN_STORAGE:     screen_storage_update(s); break;
+            } else {
+                shell_screen_update(s);
             }
         }
 
@@ -2048,19 +1876,7 @@ main(int argc, char *argv[])
                 s->installer_confirm ||
                 s->installer_hold.started_at > 0.0 ||
                 screen_splash_busy(s) ||
-                (s->current_screen == SCREEN_TROPHIES &&
-                 screen_trophies_busy(s)) ||
-                (s->current_screen == SCREEN_LEADERBOARD &&
-                 screen_leaderboard_busy(s)) ||
-                (s->current_screen == SCREEN_HOME &&
-                 screen_home_busy(s)) ||
-                (s->current_screen == SCREEN_MEDIA &&
-                 screen_media_busy(s)) ||
-                (s->current_screen == SCREEN_USERS &&
-                 screen_users_busy(s)) ||
-                /* Diagnostics that must update live (stick/trigger readouts) */
-                (s->current_screen == SCREEN_SETTINGS &&
-                 screen_settings_wants_full_rate(s));
+                shell_screen_busy(s);
 
             /* S60: advance background wave phase only while busy; frozen idle
              * and under reduce-motion so idle stays low-power. */
@@ -2088,68 +1904,11 @@ main(int argc, char *argv[])
                 s->last_draw_time = s->elapsed_time;
                 shell_status_refresh(s);
 
-                switch (s->current_screen) {
-                case SCREEN_HOME:        screen_home_draw(s);        break;
-                case SCREEN_LIBRARY:     screen_library_view_draw(s); break;
-                case SCREEN_GAME_DETAIL: screen_game_detail_draw(s); break;
-                case SCREEN_SETTINGS:    screen_settings_draw(s);    break;
-                case SCREEN_ABOUT:       screen_about_draw(s);       break;
-                case SCREEN_TIME:        screen_time_draw(s);         break;
-                case SCREEN_GALLERY:     screen_gallery_draw(s);     break;
-                case SCREEN_RECOVERY:    screen_recovery_draw(s);    break;
-                case SCREEN_INSTALLER:   screen_installer_draw(s);     break;
-                case SCREEN_USERS:       screen_users_draw(s);       break;
-                case SCREEN_NETWORK:     screen_network_view_draw(s); break;
-                case SCREEN_SYSTEM:      screen_system_view_draw(s); break;
-                case SCREEN_STORE:       screen_store_draw(s); break;
-                case SCREEN_STORE_DETAIL: screen_store_detail_draw(s); break;
-                case SCREEN_STORE_SOURCES: screen_store_sources_draw(s); break;
-                case SCREEN_STORE_DOWNLOADS: screen_store_downloads_draw(s); break;
-                case SCREEN_PROFILE:     screen_profile_draw(s); break;
-                case SCREEN_MEDIA:       screen_media_draw(s); break;
-                case SCREEN_ACCOUNT:     screen_account_draw(s); break;
-                case SCREEN_ACCOUNT_REGISTER: screen_account_register_draw(s); break;
-                case SCREEN_TROPHIES:    screen_trophies_draw(s); break;
-                case SCREEN_LEADERBOARD: screen_leaderboard_draw(s); break;
-                case SCREEN_DEVELOPER:   screen_developer_draw(s); break;
-                case SCREEN_STORAGE:     screen_storage_draw(s); break;
-                }
+                shell_screen_draw(s);
                 if (s->splash.active)
                     screen_splash_draw(s);
                 net_link_tick(s);
-                bool hud_owned =
-                    (s->current_screen == SCREEN_HOME &&
-                     screen_home_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_LIBRARY &&
-                     screen_library_view_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_NETWORK &&
-                     screen_network_view_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_SYSTEM &&
-                     screen_system_view_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_SETTINGS &&
-                     screen_settings_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_STORE &&
-                     screen_store_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_STORE_DETAIL &&
-                     screen_store_detail_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_STORE_SOURCES &&
-                     screen_store_sources_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_STORE_DOWNLOADS &&
-                     screen_store_downloads_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_PROFILE &&
-                     screen_profile_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_MEDIA &&
-                     screen_media_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_ACCOUNT &&
-                     screen_account_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_ACCOUNT_REGISTER &&
-                     screen_account_register_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_TROPHIES &&
-                     screen_trophies_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_LEADERBOARD &&
-                     screen_leaderboard_hud_owns(s)) ||
-                    (s->current_screen == SCREEN_DEVELOPER &&
-                     screen_developer_hud_owns(s));
+                bool hud_owned = shell_screen_hud_owns(s);
                 if (s->status_bar_mode != SHELL_STATUS_BAR_OFF &&
                     s->current_screen != SCREEN_USERS && !hud_owned)
                     shell_status_bar_draw(s);
@@ -2190,7 +1949,7 @@ main(int argc, char *argv[])
 
         if (perf_on) {
             long long now_ms = monotonic_ms(&frame_end);
-            const char *scene = shell_perf_scene(s->current_screen);
+            const char *scene = shell_screen_scene(s->current_screen);
             const char *new_scene = scene ? scene : "";
 
             if (strcmp(new_scene, perf_scene) != 0) {
