@@ -10,6 +10,7 @@
  */
 
 #include "shell.h"
+#include "motion.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 #include "home_model.h"
@@ -211,7 +212,7 @@ home_update_scroll(struct playos_shell *s)
             target = 0.0f;
     }
     s->home.scroll_target = target;
-    if (s->reduce_motion) {
+    if (!shell_motion_enabled(s)) {
         s->home.scroll = target;
         s->home.tile_pos = (float)s->home.tile;
     }
@@ -401,7 +402,7 @@ home_tiles_settled(const struct playos_shell *s)
 {
     if (!s)
         return true;
-    if (s->reduce_motion)
+    if (!shell_motion_enabled(s))
         return true;
     if (fabsf(s->home.tile_pos - (float)s->home.tile) > 0.002f)
         return false;
@@ -415,7 +416,7 @@ home_title_ready(const struct playos_shell *s)
 {
     if (!s)
         return true;
-    if (s->reduce_motion)
+    if (!shell_motion_enabled(s))
         return true;
     if (fabsf(s->home.tile_pos - (float)s->home.tile) > HOME_TITLE_TILE_EPS)
         return false;
@@ -427,7 +428,7 @@ home_title_ready(const struct playos_shell *s)
 bool
 screen_home_busy(const struct playos_shell *s)
 {
-    if (s && s->reduce_motion)
+    if (!shell_motion_enabled(s))
         return false;
     if (!home_tiles_settled(s))
         return true;
@@ -460,12 +461,9 @@ screen_home_update(struct playos_shell *s)
     dt = (float)s->frame_time;
     if (!(dt > 0.0f) || dt > 0.1f)
         dt = 1.0f / 60.0f;
-    if (s->reduce_motion) {
-        s->home.tile_pos = (float)s->home.tile;
-    } else {
-        s->home.tile_pos += ((float)s->home.tile - s->home.tile_pos)
-                    * (1.0f - expf(-dt / 0.09f));
-    }
+    s->home.tile_pos = shell_motion_ease(s->home.tile_pos,
+                                         (float)s->home.tile, dt, 0.09f,
+                                         shell_motion_enabled(s));
     {
         int total = home_item_count(s);
         if (s->home.tile < 0)
@@ -474,11 +472,8 @@ screen_home_update(struct playos_shell *s)
             s->home.tile = 0;
     }
     home_update_scroll(s);
-    if (!s->reduce_motion)
-        s->home.scroll += (s->home.scroll_target - s->home.scroll)
-                  * (1.0f - expf(-dt / 0.09f));
-    else
-        s->home.scroll = s->home.scroll_target;
+    s->home.scroll = shell_motion_ease(s->home.scroll, s->home.scroll_target,
+                                       dt, 0.09f, shell_motion_enabled(s));
 
     gi = home_selected_game(s);
     if (gi >= 0)
@@ -559,7 +554,7 @@ screen_home_update(struct playos_shell *s)
     }
     if (!home_title_ready(s))
         s->home.title_alpha = 0.0f;
-    else if (s->reduce_motion)
+    else if (!shell_motion_enabled(s))
         s->home.title_alpha = 1.0f;
     else if (s->home.title_alpha < 1.0f) {
         s->home.title_alpha += dt / HOME_TITLE_FADE_SECONDS;

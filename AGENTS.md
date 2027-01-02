@@ -3,7 +3,7 @@
 > **Implementation status:** Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). The OpenXMB UI family is live: `screen_home.c` owns Home (PS5 carousel/hero/quick cards), `SCREEN_LIBRARY` (`screen_library_view.c`) owns the Game Library using `library_model.c`, the real `library_live.c` provider over the `/data/games` scan and `cover_registry.c`, `SCREEN_NETWORK` (`screen_network_view.c`) owns Wi-Fi over the `screen_network.c` model, and `SCREEN_SYSTEM` (`screen_system_view.c`) owns the System (11, plus Developer on dev images) + Power (3) grid over `screen_system.c`, `SCREEN_STORE` (`screen_store.c`, S119) is the OpenXMB Store catalog opened from Home over the S24 `playos_store_*` API (S121 catalog icons), with `SCREEN_STORE_DETAIL` (`screen_store_detail.c`) and real worker-cached catalog icons with cached
 Library/Lucide fallback (S121), `SCREEN_STORE_SOURCES` (`screen_store_sources.c`) and `SCREEN_STORE_DOWNLOADS` (`screen_store_downloads.c`) sharing one queue/runtime (`store_model`, `store_backend`, `store_runtime`, `store_ui`), and the shared Downloads queue (`downloads.c`, `downloads_ui.c`) persisting `/data/config/downloads.json`, and `SCREEN_PROFILE` (`screen_profile.c`) is the OpenXMB User Profile screen opened by selecting/tapping the top-right user pill in the XMB top bar, and `SCREEN_ACCOUNT` (`screen_account.c`) is the Sprint 25 PlayOSUniverse account panel (System → Account), with the device-code link state showing a scannable QR for the activation URL + user code (`account_qr.c` / vendored Nayuki MIT `qr_codegen.c`) alongside the code fallback, `SCREEN_TROPHIES` (`screen_trophies.c`) is the S113 OpenXMB Trophies screen (System → Trophies, Game Detail → Trophies; per-game definitions, hidden/locked masking, progress/points, offline/unlinked states and link CTA to Account), `SCREEN_LEADERBOARD` (`screen_leaderboard.c`) is the S113 per-game Leaderboards screen (Game Detail → Leaderboards; manifest board selector, top-N/personal rank, local best, refresh), and `SCREEN_MEDIA` (`screen_media.c`) is the OpenXMB Media launcher (Stitch Media: app tile strip, hero, quick subcards; Captures opens `SCREEN_GALLERY`). Sprint 71 retired the classic Media Bar presentation; `shell_theme.c/.h` owns the blue/dark/high-contrast/oled/midnight palettes and accent slots, and `shell_background.c/.h` owns the shared classic backdrop. `SCREEN_SETTINGS` is the Stitch 8-card Settings hub opening five detail areas (Display, Appearance, Audio, Input, Power), rendered in the OpenXMB Kit (S78/S79) and including the per-user Text size row; `screen_system.c` owns update/install/screenshot/about/time actions, row labels/values and `screen_power_activate()`; the internet update flow (check → download → stage → apply) is a pure reducer in `update_flow.c` with host tests (S23.4); `SCREEN_TIME` owns clock status, sync, the display offset and manual time (the system clock itself is init's, see ADR-0017); Recovery and Installer are restyled rail-less scenes. Direct evdev input covers all controller buttons including reserved SYSTEM/QUICK_MENU (auto-retry on device discovery failure). Manifest JSON parsing provides names/versions/descriptions; `screen_library.c` is the loader and icon accessor only.
 
-**Sprint 135 (desktop-hosted session):** `src/shell_paths.h` overrides the device roots (`PLAYOS_DATA_DIR` default `/data`, `PLAYOS_RUNTIME_DIR` default `/run/playos`; `shell_profile_subdir` honours `PLAYOS_DATA_DIR`) and the shell enters session mode from `StatusReport` `"session": true` or `PLAYOS_SESSION=1` — About shows `PlayOS Session` / `desktop session (no sandbox)`, hardware capability rows are zeroed, System update/install rows show `unavailable`, Store/Network/Account render honest offline states. Host test `test_shell_paths` (ctest 35/35).
+**Sprint 135 (desktop-hosted session):** `src/shell_paths.h` overrides the device roots (`PLAYOS_DATA_DIR` default `/data`, `PLAYOS_RUNTIME_DIR` default `/run/playos`; `shell_profile_subdir` honours `PLAYOS_DATA_DIR`) and the shell enters session mode from `StatusReport` `"session": true` or `PLAYOS_SESSION=1` — About shows `PlayOS Session` / `desktop session (no sandbox)`, hardware capability rows are zeroed, System update/install rows show `unavailable`, Store/Network/Account render honest offline states. Host test `test_shell_paths` (ctest 36/36).
 
 This repository implements the **PlayOS shell** — a controller-first, fullscreen Raylib 6.0 application that runs permanently as a Wayland client (EGL/GLES2 driven by the vendored Raylib PlayOS backend). It is the UI the user sees at boot and between games: the home screen, game library, settings, and system overlay trigger.
 
@@ -90,6 +90,7 @@ store_icon_cache.c/.h ← bounded Store icon Texture2D cache via playos_store_ic
 ├── screen_network_view.c/.h ← OpenXMB Network screen (SCREEN_NETWORK)
 ├── shell_screen_state.c/.h ← owned plain-C screen/controller state + reset hooks (S70)
 ├── hold_confirm.c/.h   ← pure hold-to-confirm timing model (P1-S5)
+├── motion.c/.h         ← pure reduce-motion easing helper (P2-S3)
 ├── json_util.c/.h      ← shared tolerant JSON field/object/array reader (S70)
 ├── screen_splash.c     ← PS5-style boot splash overlay (logo SVG + waves + fade)
 ├── screen_store.c      ← OpenXMB Store catalog (SCREEN_STORE, S119)
@@ -219,10 +220,10 @@ CMakeLists.txt
   carousel with Guest → existing users → Add User, selected user centred and scaled with
   double glow rings, neighbours faded, and the persisted `last_active_at` pill under the
   centred profile.
-- Host tests (35 suites with `-DBUILD_TESTS=ON`; register new ones with the
+- Host tests (36 suites with `-DBUILD_TESTS=ON`; register new ones with the
   `add_shell_test()` CMake helper so `-UNDEBUG`/`-Werror`/sanitizers apply): `library_view theme timezone settings
   gallery update_flow transition downloads store_model store_icons shader_compat layout_math
-  library_model shell_paths shell_probe fd_table render_math hold_confirm storage_model json_util
+  library_model shell_paths shell_probe fd_table render_math hold_confirm motion storage_model json_util
   shell_state home_model hud_model icons sdf_math svg screen_wiring dev_model bt_model
   settings_hub cloud_models cloud_data cloud_worker perf_stats account_qr`. Run
   `tools/check-screen-wiring.sh` before adding/changing screens; it
@@ -236,7 +237,9 @@ CMakeLists.txt
   picker is already entered so the fade reveals it. While `s->splash.active`, main routes
   update to `screen_splash_update()` (A starts fade), marks the loop busy, and draws the
   splash after the current screen. `shell_debug_screen_present()` skips splash for debug
-  runs; recovery and normal picker flow are unchanged. Logo is `assets/xmb/boot/playos-logo.svg`.
+  runs; recovery and normal picker flow are unchanged. Under reduce-motion
+  `screen_splash_enter()` leaves `active=false` (splash skipped) and
+  `shell_effects_draw_splash()` freezes its phase. Logo is `assets/xmb/boot/playos-logo.svg`.
 - **State ownership (S70/S71):** screen/input controller state lives in plain-C structs in
   `include/shell_screen_state.h` embedded in `struct playos_shell` (`home`, `library_view`,
   `system_view`, `network`, `users`, `gallery`, `about`, `time`, `input`) with reset hooks in
@@ -294,7 +297,12 @@ draw over `shell_background.c` with `shell_theme` colours, `UI_FONT_*` roles and
 - **Power → Performance** is adjustable with D-pad Left/Right or A (Balanced → Performance → Power Save). It calls `playos_power_request_profile()`; the shell applies the `PerfProfileChanged` event immediately and shows the active profile in the status bar. Battery and temperatures stay read-only.
 - Appearance (Settings tab) edits them with the controller: Up/Down selects a row, Left/Right or A changes it. The `Text size` row cycles Compact/Standard/Large (100/110/120%) and applies immediately through `ui_metrics_set_text_scale()`.
 - UI sounds synthesise four tones at runtime (`shell_make_tone`): move 880 Hz, confirm 1320 Hz, back 660 Hz, error 220 Hz, each with a 2 ms attack/release and a −16..−20 dBFS peak. They play through Raylib's audio device, which is **closed before a game starts** and re-acquired afterwards (ADR-0007). Do not add a second playback path.
-- Reduce motion disables easing and the focus scale while keeping focus alpha and glow.
+- **Motion policy (P2-S3):** `shell_motion_enabled()` (`include/shell.h`) gates animation and
+  `shell_motion_ease()` (`src/motion.c`, pure, host-tested) does the exponential easing.
+  Home/Media/Users ease through it (busy helpers return false when disabled); the shared
+  background phase is frozen in `main.c:2067`; the boot splash is skipped. Bars, modals and
+  toasts stay immediate. Reduce motion disables easing and the focus scale while keeping
+  focus alpha and glow.
 - Screenshots show a bottom-right thumbnail for ~3 s; the toast sits top-centre so it clears screen headings.
 
 ## Frame Callback Vsync

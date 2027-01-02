@@ -264,6 +264,7 @@ set(SHELL_SOURCES
     src/xmb_ui.c
     src/layout_math.c
     src/hold_confirm.c
+    src/motion.c
     src/hud_model.c
     src/shell_hud.c
     src/shell_bar.c
@@ -619,4 +620,9 @@ if(BUILD_TESTS)
     add_shell_test(hold_confirm
         SOURCES tests/test_hold_confirm.c src/hold_confirm.c
         DEFINES _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+
+    # P2-S3: pure motion-easing helper (reduce-motion aware)
+    add_shell_test(motion
+        SOURCES tests/test_motion.c src/motion.c
+        LIBS m)
 endif()

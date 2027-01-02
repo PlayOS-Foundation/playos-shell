@@ -27,6 +27,26 @@ near(float a, float b)
     return fabsf(a - b) < 0.02f;
 }
 
+static float
+contrast_channel(float c)
+{
+    if (c <= 0.03928f)
+        return c / 12.92f;
+    return powf((c + 0.055f) / 1.055f, 2.4f);
+}
+
+static float
+contrast_ratio(float r1, float g1, float b1, float r2, float g2, float b2)
+{
+    float l1 = 0.2126f * contrast_channel(r1) + 0.7152f * contrast_channel(g1)
+             + 0.0722f * contrast_channel(b1);
+    float l2 = 0.2126f * contrast_channel(r2) + 0.7152f * contrast_channel(g2)
+             + 0.0722f * contrast_channel(b2);
+    float hi = l1 > l2 ? l1 : l2;
+    float lo = l1 > l2 ? l2 : l1;
+    return (hi + 0.05f) / (lo + 0.05f);
+}
+
 int
 main(void)
 {
@@ -279,6 +299,52 @@ main(void)
         CHECK(shell_accent_apply("auto") == 0, "matrix: reset auto accent");
         CHECK(shell_theme_apply("blue") == 0, "matrix: reset blue palette");
     }
+
+    /* P2-S3: WCAG contrast thresholds across the palette × accent matrix. */
+    for (int pi = 0; pi < shell_palette_count(); pi++) {
+        const struct shell_palette_desc *pd = shell_palette_at(pi);
+        const struct shell_theme *th;
+
+        CHECK(pd != NULL, "contrast: palette desc");
+        if (!pd)
+            continue;
+        CHECK(shell_theme_apply(pd->id) == 0, "contrast: apply palette");
+        th = shell_theme_get();
+        for (int ai = 0; ai < shell_accent_count(); ai++) {
+            const struct shell_accent_desc *ad = shell_accent_at(ai);
+            const struct xmb_colors *xc;
+
+            CHECK(ad != NULL, "contrast: accent desc");
+            if (!ad)
+                continue;
+            CHECK(shell_accent_apply(ad->id) == 0, "contrast: apply accent");
+            xc = xmb_colors();
+            CHECK(contrast_ratio(xc->on_surf_r, xc->on_surf_g, xc->on_surf_b,
+                                 xc->bg_deep_r, xc->bg_deep_g,
+                                 xc->bg_deep_b) >= 7.0f,
+                  "contrast: on_surf vs bg >= 7:1");
+            CHECK(contrast_ratio(xc->on_surf_var_r, xc->on_surf_var_g,
+                                 xc->on_surf_var_b, xc->surf_cont_r,
+                                 xc->surf_cont_g, xc->surf_cont_b) >= 4.5f,
+                  "contrast: on_surf_var vs surface >= 4.5:1");
+            CHECK(contrast_ratio(xc->outline_r, xc->outline_g, xc->outline_b,
+                                 xc->surf_cont_r, xc->surf_cont_g,
+                                 xc->surf_cont_b) >= 3.0f,
+                  "contrast: outline vs surface >= 3:1");
+            CHECK(contrast_ratio(xc->focus_r, xc->focus_g, xc->focus_b,
+                                 xc->surf_cont_r, xc->surf_cont_g,
+                                 xc->surf_cont_b) >= 3.0f,
+                  "contrast: focus vs surface >= 3:1");
+            CHECK(contrast_ratio(th->text_r, th->text_g, th->text_b,
+                                 th->bg_r, th->bg_g, th->bg_b) >= 4.5f,
+                  "contrast: classic text vs bg >= 4.5:1");
+            CHECK(contrast_ratio(th->dim_r, th->dim_g, th->dim_b,
+                                 th->bg_r, th->bg_g, th->bg_b) >= 4.5f,
+                  "contrast: classic dim vs bg >= 4.5:1");
+        }
+    }
+    CHECK(shell_accent_apply("auto") == 0, "contrast: reset auto accent");
+    CHECK(shell_theme_apply("blue") == 0, "contrast: reset blue palette");
 
     /* S79: nearest-even quantization with a 16 px floor + text scale. */
     ui_metrics_set_text_scale(1.0f);

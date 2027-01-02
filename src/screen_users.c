@@ -9,6 +9,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "shell.h"
+#include "motion.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
 #include "ui_chrome.h"
@@ -477,7 +478,7 @@ users_anim_tick(struct playos_shell *s)
     float diff = target - s->users.pos;
     float dt;
 
-    if (s->reduce_motion || fabsf(diff) < 0.0015f) {
+    if (!shell_motion_enabled(s) || fabsf(diff) < 0.0015f) {
         s->users.pos = target;
         return;
     }
@@ -486,7 +487,8 @@ users_anim_tick(struct playos_shell *s)
         dt = 1.0f / 60.0f;
     if (dt > 0.1f)
         dt = 0.1f;
-    s->users.pos += diff * (1.0f - expf(-dt / 0.085f));
+    s->users.pos = shell_motion_ease(s->users.pos, target, dt, 0.085f,
+                                     shell_motion_enabled(s));
 }
 
 void
@@ -1266,7 +1268,7 @@ screen_users_busy(const struct playos_shell *s)
 {
     if (s->users.osk_open || s->users.mode != UM_PICKER)
         return true;
-    if (s && !s->reduce_motion &&
+    if (shell_motion_enabled(s) &&
         fabsf(s->users.pos - (float)s->users.cursor) > 0.002f)
         return true;
     return false;

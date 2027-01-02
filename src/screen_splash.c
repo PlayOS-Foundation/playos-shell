@@ -84,6 +84,8 @@ screen_splash_enter(struct playos_shell *s)
     if (!s)
         return;
     shell_splash_state_reset(&s->splash);
+    if (!shell_motion_enabled(s))
+        return;
     s->splash.active = true;
     s->splash.started_at = s->elapsed_time;
 }

@@ -430,6 +430,13 @@ struct playos_shell {
     /* ── (ipc_fd removed — per-call connect/launch/disconnect pattern) ── */
 };
 
+/* P2-S3: single motion gate for easing/animation (NULL is disabled). */
+static inline bool
+shell_motion_enabled(const struct playos_shell *s)
+{
+    return s && !s->reduce_motion;
+}
+
 /* ── Lifecycle (defined in main.c) ──────────────────────────────────── */
 
 void shell_handle_lifecycle(struct playos_shell *s);

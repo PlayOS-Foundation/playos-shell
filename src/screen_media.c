@@ -11,6 +11,7 @@
  */
 
 #include "shell.h"
+#include "motion.h"
 #include "ui_chrome.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
@@ -433,7 +434,7 @@ screen_media_enter(struct playos_shell *s)
 bool
 screen_media_busy(const struct playos_shell *s)
 {
-    if (!s || s->reduce_motion)
+    if (!shell_motion_enabled(s))
         return false;
     return fabsf(s->media.tile_pos - (float)s->media.tile) > 0.002f;
 }
@@ -457,11 +458,8 @@ screen_media_update(struct playos_shell *s)
     dt = (float)s->frame_time;
     if (!(dt > 0.0f) || dt > 0.1f)
         dt = 1.0f / 60.0f;
-    if (s->reduce_motion)
-        st->tile_pos = (float)st->tile;
-    else
-        st->tile_pos += ((float)st->tile - st->tile_pos)
-                        * (1.0f - expf(-dt / 0.09f));
+    st->tile_pos = shell_motion_ease(st->tile_pos, (float)st->tile, dt, 0.09f,
+                                     shell_motion_enabled(s));
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
         shell_switch_screen(s, SCREEN_HOME);

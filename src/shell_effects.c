@@ -158,7 +158,9 @@ shell_effects_draw_splash(struct playos_shell *s, float u, float alpha)
     h = (float)s->output_height;
     dw = w / u;
     dh = h / u;
-    t = (float)(s->elapsed_time - s->splash.started_at) * 0.48f;
+    t = shell_motion_enabled(s)
+        ? (float)(s->elapsed_time - s->splash.started_at) * 0.48f
+        : 0.0f;
 
     for (int r = 0; r < 3; r++) {
         float ybase = dh * ribbons[r].ybase;
