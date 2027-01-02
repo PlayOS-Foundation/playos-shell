@@ -11,6 +11,7 @@
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 #include "store_model.h"
+#include "shell_strings.h"
 #include "store_ui.h"
 #include "shell_icons.h"
 #include "icon_registry.h"
@@ -100,7 +101,7 @@ store_cycle_source(struct playos_shell *s, int delta)
     if (st->source_count <= 0)
         return;
     if (st->source_count == 1) {
-        shell_set_toast(s, "Only one store source");
+        shell_set_toast(s, shell_str(SHELL_STR_STORE_ONLY_ONE_SOURCE));
         return;
     }
     st->active_source = store_model_cycle_source(st->active_source, delta,
@@ -190,7 +191,7 @@ screen_store_update(struct playos_shell *s)
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
             if (st->op_active) {
-                shell_set_toast(s, "Store operation in progress");
+                shell_set_toast(s, shell_str(SHELL_STR_STORE_OP_IN_PROGRESS));
             } else if (st->item_count == 0 || st->error_code[0]) {
                 shell_store_retry(s);
             } else {
@@ -327,7 +328,7 @@ store_draw_item_row(struct playos_shell *s, float u, int slot, int idx)
                                   XMB_ON_SURF_B, 1.0f);
     store_model_format_size(view.size, size, sizeof(size));
     snprintf(sub, sizeof(sub), "%s  •  %s%s%s", view.version, size,
-             view.installed_version[0] ? "  •  Installed " : "",
+             view.installed_version[0] ? shell_str(SHELL_STR_STORE_INSTALLED_SUFFIX) : "",
              view.installed_version[0] ? view.installed_version : "");
     render_draw_text_face_clipped(RENDER_FONT_BODY, sub,
                                   x + pad + icon + 16.0f * u,
@@ -384,19 +385,20 @@ screen_store_draw(struct playos_shell *s)
     xmb_draw_home_backdrop(s, u);
     xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
 
-    render_draw_text_face(RENDER_FONT_DISPLAY, "PlayOS Store",
+    render_draw_text_face(RENDER_FONT_DISPLAY, shell_str(SHELL_STR_STORE_TITLE),
                           safe_x, safe_y + 76.0f * u,
                           xmb_font_scale(34.0f, u),
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     render_draw_text_face(RENDER_FONT_BODY,
-                          "Browse and install games from your stores",
+                          shell_str(SHELL_STR_STORE_SUBTITLE),
                           safe_x, safe_y + 76.0f * u + 46.0f * u,
                           xmb_font_scale(14.0f, u),
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                           XMB_ON_SURF_VAR_B, 0.95f);
     if (st->loading || st->op_active) {
-        const char *msg = st->op == SHELL_STORE_OP_REFRESH ||
-                          st->op == SHELL_STORE_OP_NONE ? "Refreshing..." : "";
+        const char *msg = (st->op == SHELL_STORE_OP_REFRESH ||
+                           st->op == SHELL_STORE_OP_NONE)
+                              ? shell_str(SHELL_STR_STORE_REFRESHING) : "";
         if (msg[0]) {
             float tw = render_text_width_face(RENDER_FONT_MONO, msg,
                                               xmb_font_scale(11.0f, u));
@@ -416,10 +418,11 @@ screen_store_draw(struct playos_shell *s)
         int focused = (st->focus == 0 && !s->topbar_focus);
         store_ui_panel(px, py, pw, ph, ph * 0.5f, u, focused);
         if (src) {
-            snprintf(line, sizeof(line), "<   %s  (%s)   >",
+            snprintf(line, sizeof(line), shell_str(SHELL_STR_STORE_SOURCE_LINE_FMT),
                      src->name, src->store_id);
         } else {
-            snprintf(line, sizeof(line), "No store sources — Y to add");
+            snprintf(line, sizeof(line), "%s",
+                     shell_str(SHELL_STR_STORE_NO_SOURCES_HINT));
         }
         render_draw_text_face_clipped(RENDER_FONT_BODY_MEDIUM, line,
                                       px + 22.0f * u,
@@ -435,7 +438,8 @@ screen_store_draw(struct playos_shell *s)
     /* Error banner when cached items are shown. */
     if (st->error_code[0] && st->item_count > 0) {
         char banner[200];
-        snprintf(banner, sizeof(banner), "Refresh failed: %s  (Y to retry in Sources)",
+        snprintf(banner, sizeof(banner),
+                 shell_str(SHELL_STR_STORE_REFRESH_FAILED_FMT),
                  store_model_error_text(st->error_code));
         render_draw_text_face_clipped(RENDER_FONT_MONO, banner,
                                       safe_x, (XMB_SAFE_Y + STORE_PILL_Y +
@@ -447,12 +451,12 @@ screen_store_draw(struct playos_shell *s)
 
     if (st->source_count <= 0) {
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
-                              "No store sources configured",
+                              shell_str(SHELL_STR_STORE_NO_SOURCES_TITLE),
                               safe_x, (XMB_SAFE_Y + STORE_LIST_TOP + 20.0f) * u,
                               xmb_font_scale(22.0f, u),
                               XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
         render_draw_text_face(RENDER_FONT_BODY,
-                              "Press A or Y to open Sources and add a store.",
+                              shell_str(SHELL_STR_STORE_NO_SOURCES_DETAIL),
                               safe_x, (XMB_SAFE_Y + STORE_LIST_TOP + 60.0f) * u,
                               xmb_font_scale(14.0f, u),
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
@@ -460,13 +464,15 @@ screen_store_draw(struct playos_shell *s)
     } else if (st->item_count == 0) {
         char big[128];
         if (st->loading || st->op_active) {
-            snprintf(big, sizeof(big), "Loading catalog...");
+            snprintf(big, sizeof(big), "%s",
+                     shell_str(SHELL_STR_STORE_LOADING));
             render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, big,
                                   safe_x, (XMB_SAFE_Y + STORE_LIST_TOP + 20.0f) * u,
                                   xmb_font_scale(22.0f, u),
                                   XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
         } else if (st->error_code[0]) {
-            snprintf(big, sizeof(big), "Could not load store catalog");
+            snprintf(big, sizeof(big), "%s",
+                     shell_str(SHELL_STR_STORE_LOAD_FAILED));
             render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, big,
                                   safe_x, (XMB_SAFE_Y + STORE_LIST_TOP + 20.0f) * u,
                                   xmb_font_scale(22.0f, u),
@@ -477,18 +483,19 @@ screen_store_draw(struct playos_shell *s)
                 xmb_font_scale(14.0f, u), w - 2.0f * safe_x,
                 XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.95f);
             render_draw_text_face(RENDER_FONT_MONO,
-                                  "A Retry   Y Sources   B Back",
+                                  shell_str(SHELL_STR_STORE_FOOTER_RETRY),
                                   safe_x, (XMB_SAFE_Y + STORE_LIST_TOP + 102.0f) * u,
                                   xmb_font_scale(12.0f, u),
                                   XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.95f);
         } else {
-            snprintf(big, sizeof(big), "No games in this catalog yet");
+            snprintf(big, sizeof(big), "%s",
+                     shell_str(SHELL_STR_STORE_EMPTY_CATALOG));
             render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, big,
                                   safe_x, (XMB_SAFE_Y + STORE_LIST_TOP + 20.0f) * u,
                                   xmb_font_scale(22.0f, u),
                                   XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
             render_draw_text_face(RENDER_FONT_BODY,
-                                  "A Refresh   Y Sources",
+                                  shell_str(SHELL_STR_STORE_FOOTER_REFRESH),
                                   safe_x, (XMB_SAFE_Y + STORE_LIST_TOP + 62.0f) * u,
                                   xmb_font_scale(14.0f, u),
                                   XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
@@ -505,5 +512,5 @@ screen_store_draw(struct playos_shell *s)
     }
 
     store_ui_hints(s, u, h - safe_y - 26.0f * u,
-                   "A Detail   B Back   X Downloads   Y Sources   L/R Switch Store");
+                   shell_str(SHELL_STR_STORE_FOOTER_LIST));
 }

@@ -67,8 +67,9 @@ Navigation is controller-only; mouse/keyboard are not used in production.
 # Host dependencies and the libplayos/playos-runtime build order are in CONTRIBUTING.md
 cmake -B build -DBUILD_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 cmake --build build -j"$(nproc)"
-ctest --test-dir build --output-on-failure          # 41 host suites
+ctest --test-dir build --output-on-failure          # 42 host suites
 bash tools/check-screen-wiring.sh
+bash tools/check-strings.sh
 bash tools/check-test-flags.sh build/compile_commands.json
 ```
 
@@ -110,6 +111,17 @@ python3 tools/soak-session.py --duration 120 --out soak-artifacts \
 The CI `smoke` job builds the host deps + session payload, runs the 10-screen smoke, the
 resume-sim capture and a 120 s soak, and uploads `smoke-artifacts/` + `soak-artifacts/`
 (screenshots, logs, `report.json`). Both artifact dirs are gitignored.
+
+### Localization seam (P3-S5)
+
+Audited modules and screens fetch user-visible text via `shell_str()` (`src/shell_strings.h`,
+English defaults); `tools/check-strings.sh` guards the audited set against literal UI text and
+lists pending screens in `tools/check-strings.allowlist`. The per-profile `language` setting
+defaults to `en` and falls back to English for unsupported ids. `PLAYOS_PSEUDO_LOCALE=1`
+(dev/session only) expands strings with accented glyphs (`2` = extra-wide overflow stress;
+the `_clipped` renderer logs `pseudo-locale clip:`); run the smoke harness with it to capture
+pseudo-locale screenshots. Shipped fonts cover 291 codepoints (`tools/font-codepoints.txt`,
+`src/shell_font_codepoints.h`), regenerated with `tools/subset-fonts.sh --update`.
 
 ## Documentation
 

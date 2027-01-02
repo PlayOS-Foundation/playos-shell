@@ -13,6 +13,8 @@
 #include "ui_metrics.h"
 #include "render_math.h"
 #include "shell_fonts.h"
+#include "shell_strings.h"
+#include "shell_font_codepoints.h"
 #include "shell_tokens.h"
 #include "raylib.h"
 #include "rlgl.h"
@@ -514,6 +516,17 @@ draw_text_clipped_with(Font font, const char *text, float x, float y,
         return;
     }
 
+    /* P3-S5: pseudo-locale overflow check (dev-only). */
+    if (shell_strings_pseudo_enabled()) {
+        static int clip_logs;
+        if (clip_logs < 40) {
+            clip_logs++;
+            PLAYOS_LOG_W("shell",
+                         "pseudo-locale clip: %.1f > %.1f",
+                         (double)sz.x, (double)max_w);
+        }
+    }
+
     char buf[192];
     size_t len = strlen(text);
     if (len >= sizeof(buf) - 4)
@@ -756,18 +769,10 @@ render_text_width_bold(const char *text, float scale)
 static Font
 load_first_font(const char *const *paths, size_t count)
 {
-    static int codepoints[96];
-    static int codepoints_init = 0;
-
-    if (!codepoints_init) {
-        for (int i = 0; i < 95; i++)
-            codepoints[i] = 32 + i;
-        codepoints[95] = 0x2022; /* bullet • */
-        codepoints_init = 1;
-    }
     for (size_t i = 0; i < count; i++) {
         if (FileExists(paths[i])) {
-            Font f = LoadFontEx(paths[i], 96, codepoints, 96);
+            Font f = LoadFontEx(paths[i], 96, k_shell_font_codepoints,
+                                SHELL_FONT_CODEPOINT_COUNT);
             if (f.texture.id != 0)
                 PLAYOS_LOG_I("shell", "loaded font: %s", paths[i]);
             return f;

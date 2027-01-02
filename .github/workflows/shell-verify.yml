@@ -67,6 +67,9 @@ jobs:
       - name: Screen wiring guard
         run: bash tools/check-screen-wiring.sh
 
+      - name: String seam coverage guard
+        run: bash tools/check-strings.sh
+
       - name: Assert test flags
         run: bash tools/check-test-flags.sh build/compile_commands.json
 

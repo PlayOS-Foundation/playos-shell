@@ -266,6 +266,7 @@ set(SHELL_SOURCES
     src/hold_confirm.c
     src/motion.c
     src/time_policy.c
+    src/shell_strings.c
     src/shell_screens.c
     src/installer_model.c
     src/user_name.c
@@ -437,6 +438,7 @@ if(BUILD_TESTS)
             src/screen_gallery.c
             src/shell_theme.c
             src/shell_fonts.c
+            src/shell_strings.c
             ${PLAYOS_STORE_TEST_SOURCES}
         INCLUDES
             ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
@@ -462,6 +464,7 @@ if(BUILD_TESTS)
             src/screen_gallery.c
             src/shell_theme.c
             src/shell_fonts.c
+            src/shell_strings.c
             src/icon_registry.c
             ${PLAYOS_STORE_TEST_SOURCES}
         INCLUDES
@@ -527,6 +530,7 @@ if(BUILD_TESTS)
             tests/test_shell_state.c
             src/shell_screen_state.c
             src/storage_model.c
+            src/shell_strings.c
             src/json_util.c
         INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR})
 
@@ -569,7 +573,8 @@ if(BUILD_TESTS)
         SOURCES tests/test_bt_model.c src/bt_model.c src/json_util.c)
 
     add_shell_test(storage_model
-        SOURCES tests/test_storage_model.c src/storage_model.c src/json_util.c)
+        SOURCES tests/test_storage_model.c src/storage_model.c src/json_util.c
+                src/shell_strings.c)
 
     add_shell_test(settings_hub
         SOURCES tests/test_settings_hub.c src/settings_hub_model.c)
@@ -638,6 +643,10 @@ if(BUILD_TESTS)
         SOURCES tests/test_time_policy.c src/time_policy.c
         LIBS m)
 
+    # P3-S5: localization string seam (lookup/fallback/pseudo/codepoints)
+    add_shell_test(strings
+        SOURCES tests/test_strings.c src/shell_strings.c)
+
     # P2-S4: pure screen registry metadata (expands shell_screens.def)
     add_shell_test(screen_registry
         SOURCES tests/test_screen_registry.c
@@ -645,9 +654,11 @@ if(BUILD_TESTS)
 
     # P3-S1: pure installer/user/system models
     add_shell_test(installer_model
-        SOURCES tests/test_installer_model.c src/installer_model.c)
+        SOURCES tests/test_installer_model.c src/installer_model.c
+                src/shell_strings.c)
     add_shell_test(user_name
         SOURCES tests/test_user_name.c src/user_name.c)
     add_shell_test(system_model
-        SOURCES tests/test_system_model.c src/system_model.c)
+        SOURCES tests/test_system_model.c src/system_model.c
+                src/shell_strings.c)
 endif()

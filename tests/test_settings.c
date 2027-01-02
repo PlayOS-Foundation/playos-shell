@@ -8,6 +8,7 @@
 #include "shell.h"
 #include "shell_theme.h"
 #include "shell_fonts.h"
+#include "shell_strings.h"
 #include "icon_registry.h"
 #include "ui_metrics.h"
 
@@ -201,6 +202,8 @@ main(void)
               "text scale persisted per profile");
         CHECK(strstr(profj, "\"font\":\"plex\"") != NULL,
               "font family persisted per profile");
+        CHECK(strstr(profj, "\"language\":\"en\"") != NULL,
+              "language persisted per profile");
         CHECK(strstr(profj, "\"icon_pack\":\"playos\"") != NULL,
               "icon pack persisted per profile");
         CHECK(strstr(profj, "\"status_wifi\":false") != NULL &&
@@ -214,6 +217,8 @@ main(void)
         CHECK(s.text_scale == 120, "text scale restored on load");
         CHECK(strcmp(shell_font_id(), "plex") == 0,
               "font family restored on load");
+        CHECK(strcmp(shell_strings_locale(), "en") == 0,
+              "language restored on load");
         CHECK(icon_registry_pack() == SHELL_ICON_PACK_PLAYOS,
               "icon pack restored on load");
         CHECK(!s.status_wifi && !s.status_hz && s.status_time &&

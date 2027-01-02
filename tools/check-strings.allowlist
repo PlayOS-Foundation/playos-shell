@@ -1,0 +1,36 @@
+# User-facing text sites not yet routed through shell_str() (P3-S5 allowlist).
+# Audited first slice: shell_fonts, system_model, installer_model,
+# storage_model, screen_about, screen_storage, screen_home,
+# screen_library_view, screen_store. Extract the remaining screens in a
+# follow-up pass and remove them from this list.
+src/downloads_ui.c
+src/main.c
+src/render_util.c
+src/screen_account.c
+src/screen_account_register.c
+src/screen_developer.c
+src/screen_gallery.c
+src/screen_game_detail.c
+src/screen_installer.c
+src/screen_leaderboard.c
+src/screen_library.c
+src/screen_media.c
+src/screen_network_view.c
+src/screen_profile.c
+src/screen_recovery.c
+src/screen_settings.c
+src/screen_splash.c
+src/screen_store_detail.c
+src/screen_store_downloads.c
+src/screen_store_sources.c
+src/screen_system.c
+src/screen_system_view.c
+src/screen_time.c
+src/screen_trophies.c
+src/screen_users.c
+src/shell_bar.c
+src/shell_probes.c
+src/store_runtime.c
+src/store_ui.c
+src/ui_chrome.c
+src/xmb_ui.c

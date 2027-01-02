@@ -5,6 +5,7 @@
  */
 
 #include "storage_model.h"
+#include "shell_strings.h"
 #include "json_util.h"
 
 #include <stdio.h>
@@ -82,12 +83,12 @@ const char *
 storage_model_state_label(int state)
 {
     switch (state) {
-    case SHELL_STORAGE_CARD_MOUNTED:     return "Mounted";
-    case SHELL_STORAGE_CARD_EJECTED:     return "Ejected";
-    case SHELL_STORAGE_CARD_UNSUPPORTED: return "Unsupported format";
-    case SHELL_STORAGE_CARD_ERROR:       return "Mount failed";
-    case SHELL_STORAGE_CARD_EMPTY:       return "No card";
-    default:                             return "Unavailable";
+    case SHELL_STORAGE_CARD_MOUNTED:     return shell_str(SHELL_STR_STOR_MOUNTED);
+    case SHELL_STORAGE_CARD_EJECTED:     return shell_str(SHELL_STR_STOR_EJECTED);
+    case SHELL_STORAGE_CARD_UNSUPPORTED: return shell_str(SHELL_STR_STOR_UNSUPPORTED);
+    case SHELL_STORAGE_CARD_ERROR:       return shell_str(SHELL_STR_STOR_MOUNT_FAILED);
+    case SHELL_STORAGE_CARD_EMPTY:       return shell_str(SHELL_STR_STOR_NO_CARD);
+    default:                             return shell_str(SHELL_STR_STOR_UNAVAILABLE);
     }
 }
 
@@ -96,17 +97,17 @@ storage_model_state_detail(int state)
 {
     switch (state) {
     case SHELL_STORAGE_CARD_MOUNTED:
-        return "Read-only. Safe eject before removing the card.";
+        return shell_str(SHELL_STR_STOR_DETAIL_MOUNTED);
     case SHELL_STORAGE_CARD_EJECTED:
-        return "Remove the card. Re-insert it to mount again.";
+        return shell_str(SHELL_STR_STOR_DETAIL_EJECTED);
     case SHELL_STORAGE_CARD_UNSUPPORTED:
-        return "Supported formats: FAT32, exFAT and ext4.";
+        return shell_str(SHELL_STR_STOR_DETAIL_UNSUPPORTED);
     case SHELL_STORAGE_CARD_ERROR:
-        return "The card could not be mounted.";
+        return shell_str(SHELL_STR_STOR_DETAIL_ERROR);
     case SHELL_STORAGE_CARD_EMPTY:
-        return "Insert a microSD card into the slot.";
+        return shell_str(SHELL_STR_STOR_DETAIL_EMPTY);
     default:
-        return "Card status is unavailable.";
+        return shell_str(SHELL_STR_STOR_DETAIL_UNAVAILABLE);
     }
 }
 
@@ -148,5 +149,5 @@ storage_model_format_space(const struct shell_storage_card *card,
     }
     storage_model_format_bytes(card->free_bytes, free_s, sizeof(free_s));
     storage_model_format_bytes(card->total_bytes, total_s, sizeof(total_s));
-    snprintf(out, out_sz, "%s free of %s", free_s, total_s);
+    snprintf(out, out_sz, shell_str(SHELL_STR_FREE_OF_FMT), free_s, total_s);
 }

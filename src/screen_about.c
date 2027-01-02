@@ -15,6 +15,7 @@
 #include "shell_tokens.h"
 #include "ui_chrome.h"
 #include "layout_math.h"
+#include "shell_strings.h"
 
 #include "playos/playos_system.h"
 
@@ -49,17 +50,17 @@ about_collect(struct shell_about_state *st)
 {
     memset(st, 0, sizeof(*st));
 
-    snprintf(st->version, sizeof(st->version), "unknown");
-    snprintf(st->spec, sizeof(st->spec), "unknown");
-    snprintf(st->shell, sizeof(st->shell), "unknown");
+    snprintf(st->version, sizeof(st->version), "%s", shell_str(SHELL_STR_UNKNOWN));
+    snprintf(st->spec, sizeof(st->spec), "%s", shell_str(SHELL_STR_UNKNOWN));
+    snprintf(st->shell, sizeof(st->shell), "%s", shell_str(SHELL_STR_UNKNOWN));
     snprintf(st->model, sizeof(st->model), "%s", playos_system_device_model());
     snprintf(st->os, sizeof(st->os), "%s", playos_system_os_version());
-    snprintf(st->kernel, sizeof(st->kernel), "unknown");
+    snprintf(st->kernel, sizeof(st->kernel), "%s", shell_str(SHELL_STR_UNKNOWN));
 
     if (!st->model[0])
-        snprintf(st->model, sizeof(st->model), "unknown");
+        snprintf(st->model, sizeof(st->model), "%s", shell_str(SHELL_STR_UNKNOWN));
     if (!st->os[0])
-        snprintf(st->os, sizeof(st->os), "unknown");
+        snprintf(st->os, sizeof(st->os), "%s", shell_str(SHELL_STR_UNKNOWN));
 
     build_info_read_key("/etc/playos/build-info", "PLAYOS_VERSION",
                         st->version, sizeof(st->version));
@@ -92,9 +93,10 @@ screen_about_enter(struct playos_shell *s)
     if (s->session_mode) {
         /* Sprint 135: hosted desktop session — be explicit about the fidelity
          * limit (no Landlock/seccomp/uid sandbox in a dev session). */
-        snprintf(s->about.model, sizeof(s->about.model), "%s", "PlayOS Session");
+        snprintf(s->about.model, sizeof(s->about.model), "%s",
+                 shell_str(SHELL_STR_ABOUT_SESSION_MODEL));
         snprintf(s->about.os, sizeof(s->about.os), "%s",
-                 "desktop session (no sandbox)");
+                 shell_str(SHELL_STR_ABOUT_SESSION_OS));
     }
 }
 
@@ -140,7 +142,8 @@ screen_about_draw(struct playos_shell *s)
 
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
     shell_background_draw(s);
-    ui_header_draw(s, "About", "Build and device information");
+    ui_header_draw(s, shell_str(SHELL_STR_ABOUT_TITLE),
+                   shell_str(SHELL_STR_ABOUT_SUBTITLE));
 
     layout_safe_area(fw, fh, s->status_bar_mode, &safe);
     panel_y = safe.y;
@@ -155,23 +158,30 @@ screen_about_draw(struct playos_shell *s)
     row_y = panel_y + panel_h * 0.12f;
     step = panel_h * 0.76f / 6.0f;
 
-    about_row(s, "Version", st->version, row_x, value_x, row_y, scale, max_w);
-    about_row(s, "Spec commit", st->spec, row_x, value_x, row_y + step,
+    about_row(s, shell_str(SHELL_STR_ABOUT_VERSION), st->version, row_x,
+              value_x, row_y, scale, max_w);
+    about_row(s, shell_str(SHELL_STR_ABOUT_SPEC_COMMIT), st->spec,
+              row_x, value_x, row_y + step,
               scale, max_w);
-    about_row(s, "Shell commit", st->shell, row_x, value_x, row_y + step * 2.0f,
+    about_row(s, shell_str(SHELL_STR_ABOUT_SHELL_COMMIT), st->shell,
+              row_x, value_x, row_y + step * 2.0f,
               scale, max_w);
-    about_row(s, "Device", st->model, row_x, value_x, row_y + step * 3.0f,
+    about_row(s, shell_str(SHELL_STR_ABOUT_DEVICE), st->model, row_x,
+              value_x, row_y + step * 3.0f,
               scale, max_w);
-    about_row(s, "OS", st->os, row_x, value_x, row_y + step * 4.0f, scale, max_w);
-    about_row(s, "Kernel", st->kernel, row_x, value_x, row_y + step * 5.0f,
+    about_row(s, shell_str(SHELL_STR_ABOUT_OS), st->os, row_x, value_x,
+              row_y + step * 4.0f, scale, max_w);
+    about_row(s, shell_str(SHELL_STR_ABOUT_KERNEL), st->kernel,
+              row_x, value_x, row_y + step * 5.0f,
               scale, max_w);
 
     if (st->total_mb > 0)
-        snprintf(storage, sizeof(storage), "%llu MB free of %llu MB",
+        snprintf(storage, sizeof(storage), shell_str(SHELL_STR_ABOUT_STORAGE_FMT),
                  st->free_mb, st->total_mb);
     else
-        snprintf(storage, sizeof(storage), "unknown");
-    about_row(s, "Data storage", storage, row_x, value_x, row_y + step * 6.0f,
+        snprintf(storage, sizeof(storage), "%s", shell_str(SHELL_STR_UNKNOWN));
+    about_row(s, shell_str(SHELL_STR_ABOUT_DATA_STORAGE), storage, row_x,
+              value_x, row_y + step * 6.0f,
               scale, max_w);
 
 }

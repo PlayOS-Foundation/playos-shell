@@ -21,6 +21,7 @@ struct shell_settings {
     char theme[16];
     char accent[16];
     char font[16];
+    char language[16];     /* P3-S5: UI language (en default) */
     char icon_pack[16];     /* S116: "playos" | "lucide" */
     char status_bar[8];
     char hdmi_mode[16];

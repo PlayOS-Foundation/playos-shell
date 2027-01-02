@@ -14,6 +14,7 @@
 #include "xmb_ui.h"
 #include "ui_chrome.h"
 #include "library_model.h"
+#include "shell_strings.h"
 #include "library_live.h"
 #include "cover_registry.h"
 #include "shell_icons.h"
@@ -174,8 +175,8 @@ library_storage_refresh(struct playos_shell *s)
                                    sizeof(s->library_view.storage_text));
     } else {
         snprintf(s->library_view.storage_text,
-                 sizeof(s->library_view.storage_text),
-                 "Storage unavailable");
+                 sizeof(s->library_view.storage_text), "%s",
+                 shell_str(SHELL_STR_LIB_STORAGE_UNAVAILABLE));
     }
     s->library_view.storage_refresh_at = s->elapsed_time + 5.0;
 }
@@ -215,7 +216,10 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
     float row_h = 34.0f * u;
     float row_px = (float)render_font_size(row_scale);
     float label_px = (float)render_font_size(label_scale);
-    const char *filter_names[3] = { "All Games", "Installed", "Demos" };
+    const char *filter_names[3];
+    filter_names[0] = shell_str(SHELL_STR_LIB_FILTER_ALL);
+    filter_names[1] = shell_str(SHELL_STR_LIB_FILTER_INSTALLED);
+    filter_names[2] = shell_str(SHELL_STR_LIB_FILTER_DEMOS);
     char buf[96];
 
     render_draw_rect_rounded(x, y, w, h, 18.0f * u,
@@ -238,7 +242,8 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
                              cursor_y + search_h * 0.5f, 17.0f * u,
                              XMB_OUTLINE_R, XMB_OUTLINE_G, XMB_OUTLINE_B,
                              0.90f);
-    render_draw_text_face_clipped(RENDER_FONT_BODY, "Search games...",
+    render_draw_text_face_clipped(RENDER_FONT_BODY,
+                                  shell_str(SHELL_STR_LIB_SEARCH_PLACEHOLDER),
                                   inner_x + 40.0f * u,
                                   cursor_y + (search_h - (float)render_font_size(
                                       search_scale)) * 0.5f,
@@ -248,7 +253,8 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
     cursor_y += search_h + 24.0f * u;
 
     /* Filter list (active filter follows L1/R1). */
-    render_draw_text_face(RENDER_FONT_MONO, "FILTERS", inner_x, cursor_y,
+    render_draw_text_face(RENDER_FONT_MONO, shell_str(SHELL_STR_LIB_FILTERS),
+                          inner_x, cursor_y,
                           label_scale, XMB_PRIMARY_R, XMB_PRIMARY_G,
                           XMB_PRIMARY_B, 0.85f);
     cursor_y += label_px + 10.0f * u;
@@ -294,11 +300,13 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
     cursor_y += 18.0f * u;
 
     /* Sort: entries are name-sorted; alternate sorts are parked. */
-    render_draw_text_face(RENDER_FONT_MONO, "SORT", inner_x, cursor_y,
+    render_draw_text_face(RENDER_FONT_MONO, shell_str(SHELL_STR_LIB_SORT),
+                          inner_x, cursor_y,
                           label_scale, XMB_PRIMARY_R, XMB_PRIMARY_G,
                           XMB_PRIMARY_B, 0.85f);
     cursor_y += label_px + 10.0f * u;
-    render_draw_text_face_clipped(RENDER_FONT_BODY_MEDIUM, "Title (A-Z)",
+    render_draw_text_face_clipped(RENDER_FONT_BODY_MEDIUM,
+                                  shell_str(SHELL_STR_LIB_SORT_TITLE_AZ),
                                   inner_x + 14.0f * u,
                                   cursor_y + (row_h - row_px) * 0.5f,
                                   row_scale, inner_w - 20.0f * u,
@@ -316,7 +324,7 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
     {
         const char *storage = s->library_view.storage_text[0]
                               ? s->library_view.storage_text
-                              : "Storage unavailable";
+                              : shell_str(SHELL_STR_LIB_STORAGE_UNAVAILABLE);
         float sscale = xmb_font_scale(13.0f, u);
         float spx = (float)render_font_size(sscale);
         float icon_sz = 18.0f * u;
@@ -332,7 +340,7 @@ library_draw_sidebar(struct playos_shell *s, float u, float x, float y,
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                               XMB_ON_SURF_VAR_B, 0.92f);
         if (pages > 1) {
-            snprintf(buf, sizeof(buf), "Page %d / %d  •  %d games",
+            snprintf(buf, sizeof(buf), shell_str(SHELL_STR_LIB_PAGE_FMT),
                      page + 1, pages, n);
             render_draw_text_face(RENDER_FONT_MONO, buf, inner_x,
                                   sy - spx * 1.6f, sscale,
@@ -424,7 +432,8 @@ library_draw_content(struct playos_shell *s, float u)
     if (s->library_view.cursor < 0)
         s->library_view.cursor = 0;
 
-    render_draw_text_face(RENDER_FONT_DISPLAY, "Game Library", safe_x,
+    render_draw_text_face(RENDER_FONT_DISPLAY, shell_str(SHELL_STR_LIB_TITLE),
+                          safe_x,
                           main_top, title_scale,
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
 
@@ -446,15 +455,15 @@ library_draw_content(struct playos_shell *s, float u)
     if (show > page_size)
         show = page_size;
     if (n <= 0) {
-        const char *msg = s->library_view.filter == LIBRARY_FILTER_DEMOS
-                              ? "No demos installed"
-                              : "No games installed";
+        const char *msg = shell_str(s->library_view.filter == LIBRARY_FILTER_DEMOS
+                                        ? SHELL_STR_LIB_NO_DEMOS
+                                        : SHELL_STR_LIB_NO_GAMES);
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, msg,
                               grid_x + 24.0f * u, grid_top + 40.0f * u,
                               xmb_font_scale(24.0f, u),
                               XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
         render_draw_text_face(RENDER_FONT_BODY,
-                              "Open PlayOS Store from Home to download games.",
+                              shell_str(SHELL_STR_LIB_EMPTY_HINT),
                               grid_x + 24.0f * u, grid_top + 86.0f * u,
                               xmb_font_scale(14.0f, u),
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
@@ -593,7 +602,7 @@ screen_library_view_update(struct playos_shell *s)
         return;
     }
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
-        ui_unavailable_toast(s, "Library sorting");
+        ui_unavailable_toast(s, shell_str(SHELL_STR_LIB_SORTING_TOAST));
         return;
     }
     if (n <= 0) {
@@ -629,7 +638,8 @@ screen_library_view_update(struct playos_shell *s)
                 shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
                 shell_switch_screen(s, SCREEN_GAME_DETAIL);
             } else {
-                shell_toast_push(s, "Game not found", 2.2);
+                shell_toast_push(s, shell_str(SHELL_STR_LIB_GAME_NOT_FOUND),
+                                 2.2);
             }
             return;
         }

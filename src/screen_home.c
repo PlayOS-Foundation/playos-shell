@@ -10,6 +10,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "motion.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
@@ -319,7 +320,8 @@ home_draw_tile(struct playos_shell *s, int item_idx, float cx, float cy,
         float gap = 8.0f * su;
         float label_scale = xmb_font_scale(15.0f, su);
         float label_px = (float)render_font_size(label_scale);
-        const char *label = (kind == 0) ? "PLAYOS STORE" : "GAME LIBRARY";
+        const char *label = shell_str(kind == 0 ? SHELL_STR_HOME_STORE_LABEL
+                                            : SHELL_STR_HOME_LIBRARY_LABEL);
         float tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, label,
                                           label_scale);
         float group_h = circle_d + gap + label_px;
@@ -645,7 +647,8 @@ screen_home_draw(struct playos_shell *s)
         if (!nav_focus && s->home.title_alpha > 0.01f &&
             home_item_kind(&s->home, s->home.tile) == 1) {
             int gi = home_selected_game(s);
-            const char *title = gi >= 0 ? s->game_names[gi] : "Game";
+            const char *title = gi >= 0 ? s->game_names[gi]
+                                   : shell_str(SHELL_STR_HOME_GAME_FALLBACK);
             float scale = xmb_font_scale(27.0f, u);
             float px = (float)render_font_size(scale);
             float gap_cy = tile_top
@@ -672,7 +675,7 @@ screen_home_draw(struct playos_shell *s)
                                                  s->home.title_alpha);
         }
         if (s->library.filter[0] && s->home.count == 0) {
-            const char *msg = "No games match your search";
+            const char *msg = shell_str(SHELL_STR_HOME_NO_SEARCH);
             float scale = xmb_font_scale(28.0f, u);
             float px = (float)render_font_size(scale);
             float tw = render_text_width_face(RENDER_FONT_DISPLAY, msg,

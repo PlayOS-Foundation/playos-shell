@@ -19,6 +19,7 @@
 #include "ui_chrome.h"
 #include "layout_math.h"
 #include "storage_model.h"
+#include "shell_strings.h"
 
 #include "playos-runtime/trusted_control.h"
 
@@ -43,10 +44,12 @@ storage_collect_internal(struct shell_storage_state *st)
 
         storage_model_format_bytes(st->data_free_bytes, f, sizeof(f));
         storage_model_format_bytes(st->data_total_bytes, t, sizeof(t));
-        snprintf(st->data_space, sizeof(st->data_space), "%s free of %s", f,
+        snprintf(st->data_space, sizeof(st->data_space),
+                 shell_str(SHELL_STR_FREE_OF_FMT), f,
                  t);
     } else {
-        snprintf(st->data_space, sizeof(st->data_space), "unknown");
+        snprintf(st->data_space, sizeof(st->data_space), "%s",
+                 shell_str(SHELL_STR_UNKNOWN));
     }
 }
 
@@ -95,22 +98,28 @@ screen_storage_update(struct playos_shell *s)
         char reason[32] = {0};
 
         if (!storage_model_can_eject(&s->storage.card)) {
-            shell_toast_push(s, "No card to eject", 2.2);
+            shell_toast_push(s, shell_str(SHELL_STR_STORAGE_TOAST_NO_CARD),
+                             2.2);
             shell_ui_tone_play(s, SHELL_TONE_ERROR);
             return;
         }
         if (playos_trusted_eject_removable(-1, reason, sizeof(reason)) == 0) {
-            shell_toast_push(s, "Card ejected - safe to remove", 2.8);
+            shell_toast_push(s, shell_str(SHELL_STR_STORAGE_TOAST_EJECTED),
+                             2.8);
             shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
             s->storage.poll_next = 0.0;
             storage_refresh(s);
         } else {
             if (strcmp(reason, "busy") == 0)
-                shell_toast_push(s, "Card is in use - close files first", 2.8);
+                shell_toast_push(s, shell_str(SHELL_STR_STORAGE_TOAST_BUSY),
+                                 2.8);
             else if (strcmp(reason, "no_card") == 0)
-                shell_toast_push(s, "No card to eject", 2.2);
+                shell_toast_push(s,
+                                 shell_str(SHELL_STR_STORAGE_TOAST_NO_CARD),
+                                 2.2);
             else
-                shell_toast_push(s, "Eject failed", 2.5);
+                shell_toast_push(s, shell_str(SHELL_STR_STORAGE_TOAST_EJECT_FAILED),
+                                 2.5);
             shell_ui_tone_play(s, SHELL_TONE_ERROR);
         }
     }
@@ -159,7 +168,8 @@ screen_storage_draw(struct playos_shell *s)
 
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
     shell_background_draw(s);
-    ui_header_draw(s, "Storage", "Internal storage and removable microSD");
+    ui_header_draw(s, shell_str(SHELL_STR_STORAGE_TITLE),
+                   shell_str(SHELL_STR_STORAGE_SUBTITLE));
 
     layout_safe_area(fw, fh, s->status_bar_mode, &safe);
     panel_y = safe.y;
@@ -181,21 +191,29 @@ screen_storage_draw(struct playos_shell *s)
              mounted ? st->card.fs : "-");
     snprintf(capacity_txt, sizeof(capacity_txt), "%s", st->card_space);
     if (storage_model_can_eject(&st->card))
-        snprintf(eject_txt, sizeof(eject_txt), "%s", "Press A to eject");
+        snprintf(eject_txt, sizeof(eject_txt), "%s",
+                 shell_str(SHELL_STR_STORAGE_EJECT_HINT));
     else
-        snprintf(eject_txt, sizeof(eject_txt), "%s", "Not available");
+        snprintf(eject_txt, sizeof(eject_txt), "%s",
+                 shell_str(SHELL_STR_NOT_AVAILABLE));
 
-    storage_row(s, "Internal storage", st->data_space, row_x, value_x, row_y,
+    storage_row(s, shell_str(SHELL_STR_STORAGE_ROW_INTERNAL),
+                st->data_space, row_x, value_x, row_y,
                 scale, max_w, 0);
-    storage_row(s, "Card", storage_model_state_label(st->card.state), row_x,
+    storage_row(s, shell_str(SHELL_STR_STORAGE_ROW_CARD),
+                storage_model_state_label(st->card.state), row_x,
                 value_x, row_y + step, scale, max_w, 0);
-    storage_row(s, "Label", label_txt, row_x, value_x, row_y + step * 2.0f,
+    storage_row(s, shell_str(SHELL_STR_STORAGE_ROW_LABEL), label_txt,
+                row_x, value_x, row_y + step * 2.0f,
                 scale, max_w, 0);
-    storage_row(s, "Format", format_txt, row_x, value_x, row_y + step * 3.0f,
+    storage_row(s, shell_str(SHELL_STR_STORAGE_ROW_FORMAT), format_txt,
+                row_x, value_x, row_y + step * 3.0f,
                 scale, max_w, 0);
-    storage_row(s, "Capacity", capacity_txt, row_x, value_x,
+    storage_row(s, shell_str(SHELL_STR_STORAGE_ROW_CAPACITY), capacity_txt,
+                row_x, value_x,
                 row_y + step * 4.0f, scale, max_w, 0);
-    storage_row(s, "Safe eject", eject_txt, row_x, value_x,
+    storage_row(s, shell_str(SHELL_STR_STORAGE_ROW_SAFE_EJECT), eject_txt,
+                row_x, value_x,
                 row_y + step * 5.0f, scale, max_w,
                 storage_model_can_eject(&st->card));
 

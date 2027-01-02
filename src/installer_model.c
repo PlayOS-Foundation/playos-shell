@@ -5,6 +5,7 @@
  */
 
 #include "installer_model.h"
+#include "shell_strings.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -122,8 +123,8 @@ installer_model_label(const char *model, unsigned long long sectors,
     if (!out || out_sz == 0)
         return;
     if (!model || !model[0])
-        model = "disk";
+        model = shell_str(SHELL_STR_INSTALLER_DISK);
     bytes = sectors * 512ULL;
     gb = bytes / (1000ULL * 1000ULL * 1000ULL);
-    snprintf(out, out_sz, "%s - %llu GB", model, gb);
+    snprintf(out, out_sz, shell_str(SHELL_STR_INSTALLER_LABEL_FMT), model, gb);
 }
