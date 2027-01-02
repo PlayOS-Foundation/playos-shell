@@ -56,7 +56,7 @@ jobs:
       - name: Build playos-runtime
         run: |
           cmake -S _deps/playos-runtime -B _deps/playos-runtime/build \
-            -DPLAYOS_IPC_DIR="$PWD/_deps/playos-refdistro/src/playos-init/ipc"
+            -DPLAYOS_IPC_DIR="$PWD/_deps/playos-init/ipc"
           cmake --build _deps/playos-runtime/build -j"$(nproc)"
 
       - name: Configure and build shell
@@ -131,7 +131,7 @@ jobs:
       - name: Build playos-runtime
         run: |
           cmake -S _deps/playos-runtime -B _deps/playos-runtime/build \
-            -DPLAYOS_IPC_DIR="$PWD/_deps/playos-refdistro/src/playos-init/ipc"
+            -DPLAYOS_IPC_DIR="$PWD/_deps/playos-init/ipc"
           cmake --build _deps/playos-runtime/build -j"$(nproc)"
 
       - name: Configure and build with -Werror
@@ -197,7 +197,7 @@ jobs:
       - name: Build playos-runtime
         run: |
           cmake -S _deps/playos-runtime -B _deps/playos-runtime/build \
-            -DPLAYOS_IPC_DIR="$PWD/_deps/playos-refdistro/src/playos-init/ipc"
+            -DPLAYOS_IPC_DIR="$PWD/_deps/playos-init/ipc"
           cmake --build _deps/playos-runtime/build -j"$(nproc)"
 
       - name: Configure and build with ASan/UBSan
