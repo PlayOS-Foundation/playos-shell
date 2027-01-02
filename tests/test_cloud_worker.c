@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_cloud_worker.c — S113 async worker fake-provider tests. */
 #include "cloud_worker.h"
 

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host test for the PlayOS GLSL 330 -> GLSL ES 3.00 shader compatibility helper. */
 #include <assert.h>
 #include <stdio.h>

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /**
  * dev_model.c — pure Developer Companion UI model (Sprint 114)
  */

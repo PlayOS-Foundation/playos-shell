@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_settings_hub.c — host tests for the Settings hub grid/scroll model (Sprint 115)
  */

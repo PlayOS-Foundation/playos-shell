@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # check-test-flags.sh — assert every host test target is built with -UNDEBUG.
 #
 # Reads compile_commands.json (configure with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON)

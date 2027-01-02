@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host test for Sprint 62 PERF stats (golden vectors V1–V3). */
 #include "perf_stats.h"
 

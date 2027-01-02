@@ -85,3 +85,7 @@ CI `sanitize` job). CI is `.github/workflows/shell-verify.yml`; see
 
 The maintained shell module pages and status live in the `playos-memorymap` repository
 (`MODULES/shell/index.md`, `architecture.md`, `devquality.md`, `maturity*.md`).
+
+## License
+
+Licensed under **MIT** — see [`LICENSE`](LICENSE): Vendored external libraries, fonts, icons and assets keep their own licenses; see THIRD_PARTY_NOTICES.md and license files under `external/` and `assets/`.

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_account_qr.c — host tests for account-link QR URL/encoding helpers. */
 #include "account_qr.h"
 #include "qr_codegen.h"

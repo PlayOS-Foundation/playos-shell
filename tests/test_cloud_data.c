@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_cloud_data.c — S113 local loader + last-seen store tests. */
 #include "cloud_data.h"
 #include "cloud_seen.h"

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_store_icons.c — S121 Store icon key/fallback model tests */
 #include "store_icon_model.h"
 

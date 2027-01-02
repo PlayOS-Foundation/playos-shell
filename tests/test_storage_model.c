@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_storage_model.c — host tests for the Storage & Saves model (Sprint 140)
  */

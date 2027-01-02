@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gamepad_db.c — SDL_GameControllerDB-backed evdev remapping (Sprint 13.6)
  *

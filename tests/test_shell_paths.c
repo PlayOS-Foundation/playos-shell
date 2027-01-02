@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_shell_paths.c — Sprint 135: shell path-root overrides.
  *

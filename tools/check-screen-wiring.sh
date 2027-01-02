@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # check-screen-wiring.sh — enforce the shell screen wiring contract (Sprint 78)
 #
 # Usage: tools/check-screen-wiring.sh [shell-repo-root]

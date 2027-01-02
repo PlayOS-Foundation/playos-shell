@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * screen_installer.c — PlayOS installer front-end (S14-T10)
  *

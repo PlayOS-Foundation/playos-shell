@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * screen_recovery.c — PlayOS recovery menu (S14-T6)
  *

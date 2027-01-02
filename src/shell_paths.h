@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * shell_paths.h — environment-overridable data/runtime roots (Sprint 135)
  *

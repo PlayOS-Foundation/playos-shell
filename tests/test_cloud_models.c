@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_cloud_models.c — S113 pure cloud UI model tests. */
 #include "cloud_models.h"
 #include "cloud_worker.h"

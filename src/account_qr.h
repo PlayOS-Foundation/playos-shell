@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* account_qr.h — account-link QR URL and encoding helpers (MIT)
  *
  * Pure helpers so the Account screen QR path can be host-tested without

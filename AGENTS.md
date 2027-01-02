@@ -1,3 +1,5 @@
+> **License:** see [`README.md`](README.md) `## License`, `LICENSE` and `NOTICE`/`THIRD_PARTY_NOTICES.md`.
+
 # AGENTS.md — playos-shell
 
 > **Implementation status:** Raylib 6.0 shell renders and navigates with frame-callback vsync via the custom `rcore_playos.c` backend (Sprint 5.5). The OpenXMB UI family is live: `screen_home.c` owns Home (PS5 carousel/hero/quick cards), `SCREEN_LIBRARY` (`screen_library_view.c`) owns the Game Library using `library_model.c`, the real `library_live.c` provider over the `/data/games` scan and `cover_registry.c`, `SCREEN_NETWORK` (`screen_network_view.c`) owns Wi-Fi over the `screen_network.c` model, and `SCREEN_SYSTEM` (`screen_system_view.c`) owns the System (11, plus Developer on dev images) + Power (3) grid over `screen_system.c`, `SCREEN_STORE` (`screen_store.c`, S119) is the OpenXMB Store catalog opened from Home over the S24 `playos_store_*` API (S121 catalog icons), with `SCREEN_STORE_DETAIL` (`screen_store_detail.c`) and real worker-cached catalog icons with cached

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_dev_model.c — Sprint 114 Developer Companion model tests. */
 #include <assert.h>
 #include <stdio.h>

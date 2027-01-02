@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_store_model.c — Sprint 119 pure Store model tests */
 #include "store_model.h"
 

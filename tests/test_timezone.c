@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * tests/test_timezone.c — IANA zone helpers (Sprint 49)
  *

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /**
  * settings_hub_model.c — pure Settings hub grid/navigation/scroll model (Sprint 115)
  */

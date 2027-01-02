@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * playos-shell/src/screencopy.c — full-output screenshot capture (Sprint 14)
  *

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_bt_model.c — host tests for the Bluetooth Settings UI model (Sprint 99)
  */
