@@ -128,6 +128,7 @@ tools/check-strings.sh           ← localization seam coverage guard + allowlis
 tools/check-strings.allowlist    ← files still holding UI literals (P3-S5 follow-up)
 tools/input-scripts/             ← scripted button flows for smoke-session.py (P4-S4/P4-S5)
 tools/seed-locale-fr.json        ← French seed-settings payload for localization captures (P4-S5)
+tools/device-osk-flows.py        ← Ally device OSK flows via devd virtual gamepad (P4-S5)
 tools/smoke-session.py           ← headless Weston shell smoke harness (P3-S2) + --resume-sim (P3-S4/P4-S4 input)
 tools/soak-session.py            ← headless shell soak harness: CPU/RSS/PERF thresholds (P3-S4)
 tools/subset-fonts.sh            ← deterministic font subsetting (--check/--update, P3-S3)
@@ -408,6 +409,13 @@ Button mappings:
 - `KEY_PROG2`/`BTN_TRIGGER_HAPPY2`/`KEY_LEFTMETA`/`KEY_RIGHTMETA` → `PLAYOS_BUTTON_QUICK_MENU` (reserved)
 
 **Device recovery (S97/P1-S2):** reserved nodes are stored in `reserved_fds` as a path-keyed table (`src/fd_table.[ch]`, one fd per unique `/dev/input/eventN`); the touch path is kept in `s->touch_path`. On `ENODEV`/`EBADF`/`EIO` the gamepad re-discovers, reserved nodes reopen by stored path and the touch node reopens/rediscover at the 2 s rescan cadence; `shell_input_open_reserved_nodes()` closes any existing reserved fds before clearing the table.
+
+**Device OSK flows (P4-S5):** headless `--no-overlay` sessions have no OSK, so Users
+add/rename, Library search and Store source add are covered on the Ally by
+`tools/device-osk-flows.py` (devd virtual gamepad + screenshots). The overlay latches
+gamepad key edges into a queue and emits one PRESSED→RELEASED pair per key
+(`playos-refdistro` `0182474`) so LVGL's ~33 ms keypad poll never drops short presses;
+without that fix keypad navigation is intermittent.
 
 **Scripted input (P4-S4):** `PLAYOS_DEBUG_INPUT_SCRIPT=<file>` (dev/session only, unset in production) is parsed once in `shell_input_init()` into a fixed 256-event array (`src/input_script.[ch]`): lines are `<t_ms> press|release <BUTTON>` (comments `#`, timestamps absolute ms from the first `shell_input_poll()`, tokens `SOUTH/EAST/WEST/NORTH`, `DPAD_*`, `L1/R1/L3/R3`, `START/SELECT`, `SYSTEM/QUICK_MENU`; `POWER` excluded; bad lines warn/skip). `shell_input_poll()` injects due events (sets both the held bit and the `buttons_pressed` edge; logs `input: script press|release NAME`) even with no gamepad device, and the idle poll timeout is capped at the next event. `shell_switch_screen()` logs `shell: screen -> <scene>`; the dev SIGUSR1 screenshot waits until all scripted events plus `SHELL_INPUT_SCRIPT_SETTLE_MS` (300 ms) have run. `smoke-session.py --input-script FILE` sets the env, `--seed-screenshot`/`--seed-game` seed fixtures; flow scripts live in `tools/input-scripts/`.
 

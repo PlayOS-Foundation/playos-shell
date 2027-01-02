@@ -160,6 +160,15 @@ python3 tools/smoke-session.py --screens appearance \
   --expect-log 'language -> fr' --out smoke-artifacts/input-language
 ```
 
+Device-only OSK text-entry flows (P4-S5) use the dev companion's virtual gamepad to drive
+the overlay's LVGL keyboard on the ROG Ally: `tools/device-osk-flows.py --host <ally-ip>
+--flow users-add|users-rename|library-search|store-source-add`. The flows need the latched
+OSK keypad input from `playos-refdistro` `0182474` (short presses are queued and delivered as
+PRESSED+RELEASED so LVGL's 33 ms poll never drops them) in the running image/overlay. The
+Users add flow stops at the colour picker and cancels (no profile created), users-rename
+renames and restores the name, and store-source-add fills the first two OSK fields then
+cancels; screenshots land in `--out`. Headless `--no-overlay` sessions still have no OSK.
+
 For long-run evidence, `tools/soak-session.py` cycles screens under headless Weston,
 sampling shell CPU/RSS from `/proc` and `PERF`/`fps` records from `shell.log` (the session-only
 `PLAYOS_PERF_FORCE=1` gate), and validates the documented thresholds (clean exit, p95 frame
