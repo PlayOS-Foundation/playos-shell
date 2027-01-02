@@ -67,7 +67,7 @@ Navigation is controller-only; mouse/keyboard are not used in production.
 # Host dependencies and the libplayos/playos-runtime build order are in CONTRIBUTING.md
 cmake -B build -DBUILD_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 cmake --build build -j"$(nproc)"
-ctest --test-dir build --output-on-failure          # 35 host suites
+ctest --test-dir build --output-on-failure          # 40 host suites
 bash tools/check-screen-wiring.sh
 bash tools/check-test-flags.sh build/compile_commands.json
 ```
@@ -75,6 +75,26 @@ bash tools/check-test-flags.sh build/compile_commands.json
 Optional flags: `-DPLAYOS_WERROR=ON` (CI `werror` job) and `-DPLAYOS_SANITIZE=ON` (ASan+UBSan
 CI `sanitize` job). CI is `.github/workflows/shell-verify.yml`; see
 [`CONTRIBUTING.md`](CONTRIBUTING.md) for dependency setup, flags and the `add_shell_test()` helper.
+
+### Headless smoke harness
+
+`tools/smoke-session.py` boots the real shell in session mode under headless Weston and
+captures a 10-screen matrix (`splash`, `users`, `home`, `library`, `settings`, `store`,
+`network`, `system`, `about`, `storage`), validating PNG structure/dimensions/non-blank and
+distinct hashes plus shell.log markers (`--json` report in `smoke-artifacts/report.json`).
+It needs the host session payload (`playos-refdistro/scripts/build-host-session.sh`) and
+`weston`; missing prerequisites park with `PARKED:` and exit 0. Input injection/uinput is
+unavailable, so screens are selected with `PLAYOS_DEBUG_SCREEN` rather than navigation.
+
+```bash
+python3 tools/smoke-session.py \
+  --playos ../playos-tools/sdk/bin/playos \
+  --sdk-root ../playos-tools/sdk \
+  --out smoke-artifacts
+```
+
+The CI `smoke` job builds the host deps + session payload, runs the harness and uploads
+`smoke-artifacts/` (screenshots, logs, `report.json`). `smoke-artifacts/` is gitignored.
 
 ## Documentation
 

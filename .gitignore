@@ -26,3 +26,6 @@ gen/
 
 # Logs
 *.log
+
+# Headless smoke harness artifacts (P3-S2)
+smoke-artifacts/

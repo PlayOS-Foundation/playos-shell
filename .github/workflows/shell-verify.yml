@@ -190,3 +190,106 @@ jobs:
           ASAN_OPTIONS: detect_leaks=0
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ctest --test-dir build --output-on-failure
+
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout dependencies
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-platform-api
+          path: _deps/playos-platform-api
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-runtime
+          path: _deps/playos-runtime
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-refdistro
+          path: _deps/playos-refdistro
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-compositor
+          path: _deps/playos-compositor
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-init
+          path: _deps/playos-init
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-tools
+          path: _deps/playos-tools
+          ref: main
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake meson ninja-build pkg-config git \
+            libexpat1-dev libffi-dev libxml2-dev libpciaccess-dev libudev-dev \
+            libx11-dev libx11-xcb-dev \
+            libxcb1-dev libxcb-composite0-dev libxcb-dri3-dev libxcb-ewmh-dev \
+            libxcb-icccm4-dev libxcb-present-dev libxcb-randr0-dev libxcb-render0-dev \
+            libxcb-render-util0-dev libxcb-res0-dev libxcb-shape0-dev libxcb-shm0-dev \
+            libxcb-sync-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-xkb-dev \
+            libinput-dev libseat-dev libvulkan-dev \
+            libgbm-dev libgl-dev libegl1-mesa-dev libgles2-mesa-dev \
+            libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdecor-0-dev \
+            libdisplay-info-dev libliftoff-dev hwdata \
+            libasound2-dev libcurl4-openssl-dev \
+            weston
+
+      - name: Cache host dependency stack
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/playos-deps
+          key: playos-host-deps-${{ hashFiles('_deps/playos-refdistro/versions.lock') }}
+
+      - name: Build host dependency stack
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        env:
+          PLAYOS_DEPS_PREFIX: ${{ runner.temp }}/playos-deps
+        run: bash _deps/playos-refdistro/scripts/build-host-deps.sh
+
+      - name: Build host session payload
+        run: |
+          ws="$RUNNER_TEMP/playos-ws"
+          rm -rf "$ws" && mkdir -p "$ws"
+          ln -s "$GITHUB_WORKSPACE" "$ws/playos-shell"
+          for repo in playos-platform-api playos-runtime playos-refdistro playos-compositor playos-init playos-tools; do
+            ln -s "$GITHUB_WORKSPACE/_deps/$repo" "$ws/$repo"
+          done
+          PLAYOS_WORKSPACE="$ws" \
+          PLAYOS_DEPS_PREFIX="$RUNNER_TEMP/playos-deps" \
+          PLAYOS_SESSION_OUT="$RUNNER_TEMP/sdk/session" \
+          PLAYOS_SESSION_BUILD="$RUNNER_TEMP/session-build" \
+          bash "$ws/playos-refdistro/scripts/build-host-session.sh"
+
+      - name: Run headless shell smoke
+        run: |
+          python3 tools/smoke-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$RUNNER_TEMP/sdk" \
+            --out smoke-artifacts --keep
+
+      - name: Upload smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-smoke-artifacts
+          path: smoke-artifacts/
+          if-no-files-found: warn

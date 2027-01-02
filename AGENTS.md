@@ -122,7 +122,8 @@ assets/xmb/boot/playos-logo.svg  ← boot splash logo (rasterized via shell_svg;
 docs/stitch-screen-contract.md   ← Stitch → shell contract/checklist/gap register (S78)
 tools/check-screen-wiring.sh     ← screen contract guard (also ctest `screen_wiring`)
 tools/check-test-flags.sh        ← asserts every executable host test compiles with -UNDEBUG
-.github/workflows/shell-verify.yml ← CI: build + ctest + wiring + test-flags, -Werror and ASan/UBSan jobs
+tools/smoke-session.py           ← headless Weston shell smoke harness (P3-S2)
+.github/workflows/shell-verify.yml ← CI: build + ctest + wiring + test-flags, -Werror, ASan/UBSan and headless smoke jobs
 
 include/
 └── shell.h             ← Screen enum, navigation stack, global state struct
@@ -396,6 +397,13 @@ PLAYOS_DEBUG_SCREEN=system ./build/playos-shell
 # aliases, recovery, games_search, installer_confirm, recovery_logs/recovery_confirm). On a
 # dev unit the same names can be written to /data/config/shell-debug-screen; absent in
 # production.
+# Headless shell smoke (P3-S2, CI `smoke` job): boots the real shell in session mode under
+# headless Weston, captures the 10-screen matrix and validates PNGs/logs (`--json` report);
+# needs the host session payload (build-host-session.sh) and `weston`; missing prerequisites
+# park with `PARKED:` and exit 0. Input injection/uinput is unavailable, so screens are
+# selected with PLAYOS_DEBUG_SCREEN (not navigation); smoke-artifacts/ is gitignored.
+python3 tools/smoke-session.py --playos ../playos-tools/sdk/bin/playos \
+  --sdk-root ../playos-tools/sdk --out smoke-artifacts
 ```
 
 ## What NOT to Do
