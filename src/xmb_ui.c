@@ -241,25 +241,25 @@ void
 xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
 {
     float w = (float)s->output_width;
-    float safe_x = XMB_SAFE_X * u;
-    float safe_y = XMB_SAFE_Y * u;
-    float pill_h = 42.0f * u;
+    float safe_x = xmb_px(XMB_SAFE_X, u);
+    float safe_y = xmb_px(XMB_SAFE_Y, u);
+    float pill_h = xmb_px(XMB_TOPBAR_PILL_H, u);
     float x = safe_x;
     static const char *const nav[3] = { "Games", "Media", "Network" };
     float nav_scale = xmb_font_scale(17.0f, u);
     float nav_px = (float)render_font_size(nav_scale);
     float tele_x = shell_bar_draw_status(s, w - safe_x, safe_y, u);
-    float settings_sz = 42.0f * u;
-    float settings_x = tele_x - 16.0f * u - settings_sz;
+    float settings_sz = xmb_px(XMB_TOPBAR_PILL_H, u);
+    float settings_x = tele_x - xmb_px(XMB_TOPBAR_GAP, u) - settings_sz;
     float settings_y = safe_y;
     float user_x;
 
     for (int i = 0; i < 3; i++) {
         float tw = render_text_width_face(RENDER_FONT_DISPLAY_SEMIBOLD,
                                           nav[i], nav_scale);
-        float bw = tw + 32.0f * u;
-        float by = safe_y + (pill_h - 34.0f * u) * 0.5f;
-        float bh = 34.0f * u;
+        float bw = tw + 2.0f * xmb_px(XMB_TOPBAR_NAV_PAD_X, u);
+        float by = safe_y + (pill_h - xmb_px(XMB_TOPBAR_NAV_H, u)) * 0.5f;
+        float bh = xmb_px(XMB_TOPBAR_NAV_H, u);
         int active = (i == 0);
         int selected = (selected_nav == i);
 
@@ -274,22 +274,22 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
             active = (selected_nav == i);
 
         if (selected)
-            xmb_draw_selection_backfill(x, by, bw, bh, 6.0f * u, u);
+            xmb_draw_selection_backfill(x, by, bw, bh, xmb_px(XMB_TOPBAR_RADIUS, u), u);
         if (selected)
             xmb_draw_text_glow_face(RENDER_FONT_DISPLAY, nav[i],
-                                    x + 16.0f * u,
+                                    x + xmb_px(XMB_TOPBAR_NAV_PAD_X, u),
                                     by + (bh - nav_px) * 0.5f, nav_scale,
                                     XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
                                     XMB_GLOW_CYAN_B, 0.24f);
         render_draw_text_face(
             selected ? RENDER_FONT_DISPLAY : RENDER_FONT_DISPLAY_SEMIBOLD,
-            nav[i], x + 16.0f * u,
+            nav[i], x + xmb_px(XMB_TOPBAR_NAV_PAD_X, u),
             by + (bh - nav_px) * 0.5f, nav_scale,
             selected ? 1.0f : (active ? XMB_ON_SURF_R : XMB_ON_SURF_VAR_R),
             selected ? 1.0f : (active ? XMB_ON_SURF_G : XMB_ON_SURF_VAR_G),
             selected ? 1.0f : (active ? XMB_ON_SURF_B : XMB_ON_SURF_VAR_B),
             selected ? 1.0f : (active ? 1.0f : 0.95f));
-        x += bw + 16.0f * u;
+        x += bw + xmb_px(XMB_TOPBAR_GAP, u);
     }
 
     /* Settings circle button. */
@@ -297,14 +297,14 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         int selected = (selected_nav == 4);
         int active = (selected_nav < 0 &&
                       s->current_screen == SCREEN_SETTINGS);
-        float isz = 24.0f * u;
+        float isz = xmb_px(XMB_TOPBAR_SETTINGS_ICON, u);
         float ix = settings_x + (settings_sz - isz) * 0.5f;
         float iy = settings_y + (settings_sz - isz) * 0.5f;
 
         if (selected)
             xmb_draw_selection_backfill(settings_x, settings_y,
                                       settings_sz, settings_sz,
-                                      6.0f * u, u);
+                                      xmb_px(XMB_TOPBAR_RADIUS, u), u);
         if (selected) {
             static const float dirs[8][2] = {
                 { 1.0f, 0.0f }, { -1.0f, 0.0f },
@@ -313,7 +313,8 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
                 { 0.707f, -0.707f }, { -0.707f, -0.707f }
             };
             for (int layer = 0; layer < 2; layer++) {
-                float rr = (layer == 0 ? 1.8f : 3.2f) * u;
+                float rr = layer == 0 ? xmb_px(XMB_TOPBAR_GLOW_INNER, u)
+                                          : xmb_px(XMB_TOPBAR_GLOW_OUTER, u);
                 float aa = layer == 0 ? 0.16f : 0.07f;
 
                 for (int k = 0; k < 8; k++)
@@ -347,15 +348,16 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         float upx = (float)render_font_size(uscale);
         float tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, pname,
                                           uscale);
-        float avatar = 30.0f * u;
-        float uw = 16.0f * u * 2.0f + avatar + 8.0f * u + tw;
+        float avatar = xmb_px(XMB_TOPBAR_AVATAR, u);
+        float uw = 2.0f * xmb_px(XMB_TOPBAR_NAV_PAD_X, u) + avatar
+                 + xmb_px(XMB_TOPBAR_USER_GAP, u) + tw;
         float ux, uy = safe_y;
-        float isz = 20.0f * u;
+        float isz = xmb_px(XMB_TOPBAR_AVATAR_ICON, u);
 
         int prof_active = (selected_nav == 3) ||
                           (selected_nav < 0 &&
                            s->current_screen == SCREEN_PROFILE);
-        user_x = settings_x - 16.0f * u - uw;
+        user_x = settings_x - xmb_px(XMB_TOPBAR_GAP, u) - uw;
         ux = user_x;
         s->topbar_user_x = user_x;
         s->topbar_user_y = safe_y;
@@ -364,9 +366,9 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
         s->topbar_user_valid = true;
         if (selected_nav == 3)
             xmb_draw_selection_backfill(ux, uy, uw, pill_h,
-                                      6.0f * u, u);
+                                      xmb_px(XMB_TOPBAR_RADIUS, u), u);
         {
-            float av_cx = ux + 16.0f * u + avatar * 0.5f;
+            float av_cx = ux + xmb_px(XMB_TOPBAR_NAV_PAD_X, u) + avatar * 0.5f;
             float av_cy = uy + pill_h * 0.5f;
             shell_icons_draw_icon(s, SHELL_ICON_GAMES,
                                   av_cx - isz * 0.5f,
@@ -378,7 +380,8 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
                                   0.98f);
         }
         render_draw_text_face(RENDER_FONT_BODY_MEDIUM, pname,
-                              ux + 16.0f * u + avatar + 8.0f * u,
+                              ux + xmb_px(XMB_TOPBAR_NAV_PAD_X, u) + avatar
+                              + xmb_px(XMB_TOPBAR_USER_GAP, u),
                               uy + (pill_h - upx) * 0.5f,
                               uscale,
                               prof_active ? XMB_PRIMARY_R : XMB_ON_SURF_R,

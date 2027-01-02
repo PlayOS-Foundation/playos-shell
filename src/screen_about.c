@@ -113,6 +113,7 @@ static void
 about_row(struct playos_shell *s, const char *label, const char *value,
           float x, float value_x, float y, float scale, float max_w)
 {
+    (void)s;
     const struct shell_theme *t = shell_theme_get();
     render_draw_text_clipped(label, x, y, scale, value_x - x - 16.0f,
                              t->dim_r, t->dim_g, t->dim_b, 0.95f);

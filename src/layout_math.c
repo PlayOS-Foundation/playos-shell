@@ -14,7 +14,8 @@ layout_hud_height(float h, int status_mode)
 {
     if (status_mode == 2)   /* SHELL_STATUS_BAR_OFF */
         return h * UI_TOP_SAFE_OFF_FRAC;
-    return h * UI_TOP_HUD_FRAC < 24.0f ? 24.0f : h * UI_TOP_HUD_FRAC;
+    return h * UI_TOP_HUD_FRAC < UI_HUD_MIN_PX ? UI_HUD_MIN_PX
+                                               : h * UI_TOP_HUD_FRAC;
 }
 
 float

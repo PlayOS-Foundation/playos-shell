@@ -8,6 +8,7 @@
 #include "downloads.h"
 #include "json_util.h"
 #include "playos-runtime/store.h"
+#include "playos/playos_logging.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -583,7 +584,7 @@ static void
 dl_store_log(void *uc, const char *line)
 {
     (void)uc;
-    fprintf(stderr, "%s\n", line ? line : "");
+    PLAYOS_LOG_W("downloads", "%s", line ? line : "");
 }
 
 int

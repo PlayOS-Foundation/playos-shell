@@ -13,6 +13,7 @@
 #include "ui_metrics.h"
 #include "render_math.h"
 #include "shell_fonts.h"
+#include "shell_tokens.h"
 #include "raylib.h"
 #include "rlgl.h"
 #include "playos/playos_logging.h"
@@ -252,7 +253,7 @@ sdf_draw_box(float x, float y, float w, float h, float radius, float thick,
 
     if (!sdf_begin())
         return false;
-    pad = (outline ? thick : 0.0f) + 2.0f;
+    pad = (outline ? thick : 0.0f) + UI_SDF_AA_PAD_PX;
     cx = x + hx;
     cy = y + hy;
     sdf_set_float(s_sdf_loc_viewport_h, (float)GetScreenHeight());
@@ -307,7 +308,7 @@ sdf_draw_radial(float cx, float cy, float inner, float outer,
 
     if (!sdf_begin())
         return false;
-    bounds = outer + 2.0f;
+    bounds = outer + UI_SDF_AA_PAD_PX;
     sdf_set_float(s_sdf_loc_viewport_h, (float)GetScreenHeight());
     sdf_set_vec2(s_sdf_loc_center, cx, cy);
     sdf_set_vec2(s_sdf_loc_half, 0.0f, 0.0f);

@@ -161,7 +161,10 @@ CMakeLists.txt
   110% on ROG/Ally, 100% elsewhere) before nearest-even quantization with a 16 px floor,
   spacing `max(0.5, size*0.03)` (S79); `xmb_font_scale()` boosts design sizes <17 px by
   `(17-d)*0.42` for readable small roles. Status telemetry uses 28u icons, 18u text and
-  a 42u pill; the top-bar cluster aligns to 42u.
+  a 42u pill; the top-bar cluster aligns to 42u. P2-S6 adds `xmb_px()` plus `XMB_TOPBAR_*`
+  design tokens; `xmb_draw_topbar()` uses those tokens (no inline numeric `* u` in the
+  topbar), the modal radius factor is `UI_MODAL_RADIUS_FACTOR`, and `UI_HUD_MIN_PX` (24 px) /
+  `UI_SDF_AA_PAD_PX` (2 px) name the pixel floors; `UI_FOCUS_SCALE_MOTION` was removed.
 - Shared OpenXMB chrome lives in `src/xmb_ui.c/.h`: glow texture/ellipse, wave ribbons +
   particles and deep-navy backdrop. Screen-specific presets stay in `screen_home.c` (12 waves
   + particles, two glow layers) and `screen_users.c` (10 waves, one glow layer). Bottom hint
@@ -366,6 +369,7 @@ Button mappings:
 - C99. Link against libplayos and the vendored Raylib 6.0 static library (which itself links libwayland-client, libwayland-egl, libEGL, libGLESv2).
 - Screen modules expose `screen_NAME_enter()`, `screen_NAME_update()`, `screen_NAME_draw()`; OpenXMB/Users screens that draw their own top chrome also expose `screen_NAME_hud_owns()` (and `screen_home_busy()`/`screen_users_busy()` where animation needs full rate).
 - Global shell state is in a single `struct playos_shell` — no global mutable variables outside it (signal-handler flags `g_shell`/`g_screenshot_request`/`g_exit_signal` in `main.c` are the documented exception).
+- Builds compile with `-Wall -Wextra` (no `-Wno-unused-parameter` since P2-S6); keep zero warnings and use `(void)param;` for intentionally unused callback parameters. Store logger callbacks forward through `PLAYOS_LOG_*` (no direct `fprintf(stderr)`).
 - Asset loading happens at startup (`screen_NAME_enter`), not per-frame. Account-link QR is encoded once on `AccountLinkStart` into `shell_account_state.qr_buf` and drawn as module rectangles each frame (no per-frame encode; white quiet-zone card for phone cameras).
 - UI dimensions are specified as fractions of `GetScreenWidth()`/`GetScreenHeight()` — never hardcoded pixel values.
 

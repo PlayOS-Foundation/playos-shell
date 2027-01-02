@@ -338,7 +338,7 @@ target_compile_definitions(playos-shell PRIVATE
 option(PLAYOS_WERROR "Treat shell and host-test warnings as errors" OFF)
 option(PLAYOS_SANITIZE "Build shell and host tests with ASan+UBSan" OFF)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(playos-shell PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    target_compile_options(playos-shell PRIVATE -Wall -Wextra)
     if(PLAYOS_WERROR)
         target_compile_options(playos-shell PRIVATE -Werror)
     endif()
@@ -486,8 +486,8 @@ if(BUILD_TESTS)
             src/downloads.c
             src/json_util.c
             ${PLAYOS_STORE_TEST_SOURCES}
-        INCLUDES ${PLAYOS_RUNTIME_DIR}/include
-        LIBS ${PLAYOS_STORE_TEST_LIBS})
+        INCLUDES ${PLAYOS_INCLUDE_DIR} ${PLAYOS_RUNTIME_DIR}/include
+        LIBS ${PLAYOS_LIB} ${PLAYOS_STORE_TEST_LIBS})
 
     add_shell_test(store_model
         SOURCES
@@ -498,7 +498,7 @@ if(BUILD_TESTS)
             ${PLAYOS_STORE_TEST_SOURCES}
         INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
         DEFINES _POSIX_C_SOURCE=199309L _DEFAULT_SOURCE
-        LIBS ${PLAYOS_STORE_TEST_LIBS})
+        LIBS ${PLAYOS_LIB} ${PLAYOS_STORE_TEST_LIBS})
 
     add_shell_test(store_icons
         SOURCES tests/test_store_icons.c src/store_icon_model.c)

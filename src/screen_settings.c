@@ -821,6 +821,7 @@ settings_layout_get(struct playos_shell *s, struct settings_layout *l)
 static void
 settings_draw_header(struct playos_shell *s, float u, const char *title)
 {
+    (void)s;
     float safe_x = XMB_SAFE_X * u;
     float safe_y = XMB_SAFE_Y * u;
     float header_y = safe_y + 72.0f * u;

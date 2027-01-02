@@ -367,6 +367,23 @@ main(void)
     CHECK(near(render_font_spacing(16), 0.5f), "spacing floor");
     CHECK(near(render_font_spacing(40), 1.2f), "spacing 40*0.03");
 
+    /* P2-S6: design tokens, xmb_px helper and pixel constants. */
+    CHECK(near(xmb_px(XMB_TOPBAR_PILL_H, 0.5f), 21.0f),
+          "xmb_px scales topbar pill token");
+    CHECK(near(XMB_TOPBAR_PILL_H, 42.0f) && near(XMB_TOPBAR_NAV_H, 34.0f) &&
+          near(XMB_TOPBAR_NAV_PAD_X, 16.0f) && near(XMB_TOPBAR_GAP, 16.0f) &&
+          near(XMB_TOPBAR_RADIUS, 6.0f) &&
+          near(XMB_TOPBAR_SETTINGS_ICON, 24.0f) &&
+          near(XMB_TOPBAR_AVATAR, 30.0f) &&
+          near(XMB_TOPBAR_AVATAR_ICON, 20.0f) &&
+          near(XMB_TOPBAR_USER_GAP, 8.0f) &&
+          near(XMB_TOPBAR_GLOW_INNER, 1.8f) &&
+          near(XMB_TOPBAR_GLOW_OUTER, 3.2f),
+          "topbar token values");
+    CHECK(near(UI_MODAL_RADIUS_FACTOR, 1.8f), "modal radius factor token");
+    CHECK(near(UI_HUD_MIN_PX, 24.0f) && near(UI_SDF_AA_PAD_PX, 2.0f),
+          "pixel token values");
+
     if (failures == 0)
         printf("test_theme: all checks passed\n");
     return failures ? 1 : 0;

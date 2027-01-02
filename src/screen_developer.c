@@ -224,6 +224,7 @@ static void
 dev_draw_card(struct playos_shell *s, float u, float x, float y, float w,
               float h, const char *label, const char *value, int focused)
 {
+    (void)s;
     float radius = 12.0f * u;
     float pad = 16.0f * u;
     float label_scale = xmb_font_scale(17.0f, u);

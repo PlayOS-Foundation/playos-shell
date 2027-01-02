@@ -179,7 +179,7 @@ ui_modal_begin(struct playos_shell *s, float wfrac, float hfrac, ui_rect *out)
     layout_modal_box(w, h, wfrac, hfrac, out);
     ui_glass_modal_backdrop(w, h);
     ui_glass_panel(out->x, out->y, out->w, out->h,
-                   h * UI_CARD_RADIUS_FRAC * 1.8f, true, 1.0f);
+                   h * UI_CARD_RADIUS_FRAC * UI_MODAL_RADIUS_FACTOR, true, 1.0f);
 }
 
 void

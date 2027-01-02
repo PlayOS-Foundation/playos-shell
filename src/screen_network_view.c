@@ -1405,6 +1405,7 @@ download_row_draw_state(struct playos_shell *s, float u, float y, float h,
                         const struct shell_download_item *it, bool active_now,
                         bool paused, bool failed, bool show_bar)
 {
+    (void)s;
     const char *status = NULL;
     char badge[32];
 

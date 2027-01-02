@@ -858,6 +858,7 @@ static void
 account_draw_actions(struct playos_shell *s, float x, float y, float w,
                      float h, float u)
 {
+    (void)h;
     struct shell_account_state *a = &s->account_ui;
     struct account_action_desc acts[4];
     int n = account_actions(s, acts, 4);

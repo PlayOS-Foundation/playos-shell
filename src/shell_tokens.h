@@ -103,6 +103,26 @@ const struct xmb_colors *xmb_colors(void);
 #define XMB_CARD_RADIUS   24.0f
 #define XMB_CARD_PITCH    246.0f   /* selected half + gap + side half */
 
+/* P2-S6: shared topbar metrics (design units, scale with xmb_px). */
+#define XMB_TOPBAR_PILL_H        42.0f
+#define XMB_TOPBAR_NAV_H         34.0f
+#define XMB_TOPBAR_NAV_PAD_X     16.0f
+#define XMB_TOPBAR_GAP           16.0f
+#define XMB_TOPBAR_RADIUS         6.0f
+#define XMB_TOPBAR_SETTINGS_ICON 24.0f
+#define XMB_TOPBAR_AVATAR        30.0f
+#define XMB_TOPBAR_AVATAR_ICON   20.0f
+#define XMB_TOPBAR_USER_GAP       8.0f
+#define XMB_TOPBAR_GLOW_INNER     1.8f
+#define XMB_TOPBAR_GLOW_OUTER     3.2f
+
+/* Scale a design-unit token by the renderer's u (H/720). */
+static inline float
+xmb_px(float design_px, float u)
+{
+    return design_px * u;
+}
+
 /* render_draw_text scale (render_font_size multiplies scale by 7). */
 static inline float
 xmb_font_scale(float design_px, float u)
@@ -120,7 +140,10 @@ xmb_font_scale(float design_px, float u)
 #define UI_CONTENT_PAD_FRAC    0.020f
 #define UI_CARD_RADIUS_FRAC    0.018f
 #define UI_FOCUS_SCALE         1.05f
-#define UI_FOCUS_SCALE_MOTION  1.05f
+/* P2-S6: classic chrome multiplier and pixel floors. */
+#define UI_MODAL_RADIUS_FACTOR 1.8f
+#define UI_HUD_MIN_PX          24.0f
+#define UI_SDF_AA_PAD_PX        2.0f
 
 /* Typography roles as fractions of output height (pixel size = frac * H). */
 #define UI_FONT_DISPLAY_FRAC   0.044f

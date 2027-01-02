@@ -40,6 +40,10 @@ main(void)
           "off safe inset 2%");
     CHECK(near(layout_hint_height(h), 0.0f, 0.01f),
           "bottom hint band removed");
+    CHECK(near(layout_hud_height(200.0f, 0), UI_HUD_MIN_PX, 0.01f),
+          "hud height floors at UI_HUD_MIN_PX");
+    CHECK(near(layout_hud_height(600.0f, 0), 600.0f * UI_TOP_HUD_FRAC, 0.01f),
+          "hud height uses fraction above floor");
 
     ui_rect safe;
     layout_safe_area(w, h, 0, &safe);
