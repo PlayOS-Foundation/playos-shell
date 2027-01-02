@@ -400,16 +400,19 @@ gallery_update_modal(struct playos_shell *s)
                                path, sizeof(path));
             shell_hold_confirm_reset(&s->gallery.confirm_hold);
             if (unlink(path) == 0) {
+                PLAYOS_LOG_I("gallery", "screenshot deleted");
                 show_message(s, "Screenshot deleted", 3.0);
                 s->gallery.confirm_kind = 0;
                 rescan(s);
             } else {
+                PLAYOS_LOG_W("gallery", "delete failed: %s", strerror(errno));
                 show_message(s, "Delete failed", 3.0);
                 s->gallery.confirm_kind = 0;
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
             shell_hold_confirm_reset(&s->gallery.confirm_hold);
             s->gallery.confirm_kind = 0;
+            PLAYOS_LOG_I("gallery", "delete cancelled");
         }
         return true;
     }

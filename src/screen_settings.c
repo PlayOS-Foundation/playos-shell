@@ -665,20 +665,29 @@ settings_update_tabs(struct playos_shell *s)
             int count = shell_palette_count();
             int idx = shell_palette_index();
             idx = (idx + (left ? count - 1 : 1)) % count;
-            if (shell_palette_at(idx))
+            if (shell_palette_at(idx)) {
                 shell_theme_apply(shell_palette_at(idx)->id);
+                PLAYOS_LOG_I("shell", "palette -> %s",
+                             shell_palette_at(idx)->id);
+            }
             settings_mark_dirty(s);
         } else if (*cursor == 1 && (left || right || south)) {
             int count = shell_accent_count();
             int idx = shell_accent_index();
             idx = (idx + (left ? count - 1 : 1)) % count;
-            if (shell_accent_at(idx))
+            if (shell_accent_at(idx)) {
                 shell_accent_apply(shell_accent_at(idx)->id);
+                PLAYOS_LOG_I("shell", "accent -> %s",
+                             shell_accent_at(idx)->id);
+            }
             settings_mark_dirty(s);
         } else if (*cursor == 2 && (left || right || south)) {
             s->status_bar_mode = (s->status_bar_mode == SHELL_STATUS_BAR_OFF)
                                ? SHELL_STATUS_BAR_FULL : SHELL_STATUS_BAR_OFF;
             shell_status_bar_setting_save(s);
+            PLAYOS_LOG_I("shell", "status bar -> %s",
+                         s->status_bar_mode == SHELL_STATUS_BAR_OFF
+                             ? "off" : "full");
         } else if (*cursor >= 3 && *cursor <= 7 &&
                    (left || right || south)) {
             bool *flag = *cursor == 3 ? &s->status_time
@@ -691,13 +700,19 @@ settings_update_tabs(struct playos_shell *s)
         } else if (*cursor == 8 && (left || right || south)) {
             s->reduce_motion = south ? !s->reduce_motion : right;
             shell_reduce_motion_setting_save(s);
+            PLAYOS_LOG_I("shell", "reduce motion -> %s",
+                         s->reduce_motion ? "on" : "off");
         } else if (*cursor == 9 && (left || right || south)) {
             s->ui_sounds = south ? !s->ui_sounds : right;
             shell_ui_sounds_setting_save(s);
             shell_ui_sounds_set_enabled(s, s->ui_sounds);
+            PLAYOS_LOG_I("shell", "ui sounds -> %s",
+                         s->ui_sounds ? "on" : "off");
         } else if (*cursor == 10 && (left || right || south)) {
             s->waves_stars = south ? !s->waves_stars : right;
             settings_mark_dirty(s);
+            PLAYOS_LOG_I("shell", "waves & stars -> %s",
+                         s->waves_stars ? "on" : "off");
         } else if (*cursor == 11 && (left || right || south)) {
             static const int opts[3] = { 100, 110, 120 };
             int idx = s->text_scale >= 120 ? 2
@@ -708,6 +723,7 @@ settings_update_tabs(struct playos_shell *s)
             ui_metrics_set_text_scale((float)s->text_scale / 100.0f);
             shell_ui_tone_play(s, SHELL_TONE_MOVE);
             settings_mark_dirty(s);
+            PLAYOS_LOG_I("shell", "text size -> %d%%", s->text_scale);
         } else if (*cursor == 12 && (left || right || south)) {
             if (south) {
                 s->settings_font_open = 1;

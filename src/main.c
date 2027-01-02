@@ -1124,6 +1124,10 @@ shell_switch_screen(struct playos_shell *s, enum playos_screen screen)
     s->topbar_user_valid = false;
 
     shell_screen_enter(s);
+    {
+        const char *scene = shell_screen_scene(screen);
+        PLAYOS_LOG_I("shell", "screen -> %s", scene ? scene : "unknown");
+    }
 }
 
 /* Case-insensitive substring check for the DPI detection below. Only the
@@ -1872,7 +1876,10 @@ shell_loop(struct playos_shell *s, int shell_listener_fd)
                     PLAYOS_LOG_W("shell", "ShowOverlay failed");
             }
 
-            if (g_screenshot_request) {
+            if (g_screenshot_request &&
+                shell_input_script_screenshot_ready(
+                    &s->input_script,
+                    (int64_t)(s->elapsed_time * 1000.0))) {
                 g_screenshot_request = 0;
                 PLAYOS_LOG_I("shell", "screenshot requested (SIGUSR1)");
                 s->screenshot_pending = true;
@@ -2025,6 +2032,16 @@ shell_loop(struct playos_shell *s, int shell_listener_fd)
                 int wait_ms = (int)((PLAYOS_IDLE_FRAME_INTERVAL -
                                      (s->elapsed_time - s->last_draw_time)) *
                                     1000.0);
+                if (s->input_script.loaded) {
+                    int64_t now_ms = (int64_t)(s->elapsed_time * 1000.0);
+                    int script_ms =
+                        shell_input_script_wait_ms(&s->input_script, now_ms);
+
+                    if (script_ms >= 0 && script_ms < wait_ms)
+                        wait_ms = script_ms;
+                    if (g_screenshot_request)
+                        wait_ms = 50;
+                }
                 if (wait_ms < 1)
                     wait_ms = 1;
                 shell_wait_for_events(s, shell_listener_fd, wait_ms);

@@ -1,0 +1,11 @@
+# P4-S4 hold-confirm cancel: Gallery delete with a 0.4 s SOUTH hold.
+# Debug screen: gallery with --seed-screenshot (one seeded screenshot).
+# The short hold must not fire; EAST cancels the modal, EAST returns Home.
+500 press NORTH
+540 release NORTH
+900 press SOUTH
+1300 release SOUTH
+1700 press EAST
+1740 release EAST
+2200 press EAST
+2240 release EAST

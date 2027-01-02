@@ -1,0 +1,10 @@
+# P4-S4 navigation: Home library tile -> Library -> back Home -> Library.
+# Debug screen: home (--screens home). No game fixture required.
+400 press DPAD_RIGHT
+440 release DPAD_RIGHT
+800 press SOUTH
+840 release SOUTH
+1400 press EAST
+1440 release EAST
+1900 press SOUTH
+1940 release SOUTH

@@ -53,6 +53,7 @@ destructive/power confirms require holding A (P1-S5).
 src/
 ├── main.c              ← Entry point: shell state, evdev input, lifecycle poll, screen update/draw loop
 ├── input.c             ← Direct evdev input: all standard buttons/axes + reserved SYSTEM/QUICK_MENU
+├── input_script.c/.h   ← Dev-only scripted input parser/scheduler (P4-S4)
 ├── shell_paths.h       ← PLAYOS_DATA_DIR/PLAYOS_RUNTIME_DIR helpers (S135)
 ├── shell_theme.c/.h    ← palette/accent descriptor registry, slots and persistence hooks
 ├── shell_tokens.h      ← single token header: XMB_* palette/metrics, UI_* fractional roles, semantic colours
@@ -125,7 +126,8 @@ tools/check-test-flags.sh        ← asserts every executable host test compiles
 tools/session_harness.py         ← shared headless Weston + session lifecycle helpers (P3-S2/P3-S4)
 tools/check-strings.sh           ← localization seam coverage guard + allowlist (P3-S5)
 tools/check-strings.allowlist    ← files still holding UI literals (P3-S5 follow-up)
-tools/smoke-session.py           ← headless Weston shell smoke harness (P3-S2) + --resume-sim (P3-S4)
+tools/input-scripts/             ← scripted button flows for smoke-session.py (P4-S4)
+tools/smoke-session.py           ← headless Weston shell smoke harness (P3-S2) + --resume-sim (P3-S4/P4-S4 input)
 tools/soak-session.py            ← headless shell soak harness: CPU/RSS/PERF thresholds (P3-S4)
 tools/subset-fonts.sh            ← deterministic font subsetting (--check/--update, P3-S3)
 tools/font-codepoints.txt        ← shipped font codepoint list (U+0020..U+007E + U+2022)
@@ -267,11 +269,11 @@ CMakeLists.txt
   carousel with Guest → existing users → Add User, selected user centred and scaled with
   double glow rings, neighbours faded, and the persisted `last_active_at` pill under the
   centred profile.
-- Host tests (42 suites with `-DBUILD_TESTS=ON`; register new ones with the
+- Host tests (43 suites with `-DBUILD_TESTS=ON`; register new ones with the
   `add_shell_test()` CMake helper so `-UNDEBUG`/`-Werror`/sanitizers apply): `library_view theme timezone settings
   gallery update_flow transition downloads store_model store_icons shader_compat layout_math
   library_model shell_paths shell_probe fd_table render_math hold_confirm motion time_policy strings screen_registry
-  installer_model user_name system_model storage_model json_util
+  installer_model user_name system_model storage_model input_script json_util
   shell_state home_model hud_model icons sdf_math svg screen_wiring dev_model bt_model
   settings_hub cloud_models cloud_data cloud_worker perf_stats account_qr`. Run
   `tools/check-screen-wiring.sh` before adding/changing screens; it validates
@@ -403,6 +405,8 @@ Button mappings:
 
 **Device recovery (S97/P1-S2):** reserved nodes are stored in `reserved_fds` as a path-keyed table (`src/fd_table.[ch]`, one fd per unique `/dev/input/eventN`); the touch path is kept in `s->touch_path`. On `ENODEV`/`EBADF`/`EIO` the gamepad re-discovers, reserved nodes reopen by stored path and the touch node reopens/rediscover at the 2 s rescan cadence; `shell_input_open_reserved_nodes()` closes any existing reserved fds before clearing the table.
 
+**Scripted input (P4-S4):** `PLAYOS_DEBUG_INPUT_SCRIPT=<file>` (dev/session only, unset in production) is parsed once in `shell_input_init()` into a fixed 256-event array (`src/input_script.[ch]`): lines are `<t_ms> press|release <BUTTON>` (comments `#`, timestamps absolute ms from the first `shell_input_poll()`, tokens `SOUTH/EAST/WEST/NORTH`, `DPAD_*`, `L1/R1/L3/R3`, `START/SELECT`, `SYSTEM/QUICK_MENU`; `POWER` excluded; bad lines warn/skip). `shell_input_poll()` injects due events (sets both the held bit and the `buttons_pressed` edge; logs `input: script press|release NAME`) even with no gamepad device, and the idle poll timeout is capped at the next event. `shell_switch_screen()` logs `shell: screen -> <scene>`; the dev SIGUSR1 screenshot waits until all scripted events plus `SHELL_INPUT_SCRIPT_SETTLE_MS` (300 ms) have run. `smoke-session.py --input-script FILE` sets the env, `--seed-screenshot`/`--seed-game` seed fixtures; flow scripts live in `tools/input-scripts/`.
+
 ## Code Conventions
 
 - C99. Link against libplayos and the vendored Raylib 6.0 static library (which itself links libwayland-client, libwayland-egl, libEGL, libGLESv2).
@@ -446,6 +450,18 @@ PLAYOS_PSEUDO_LOCALE=1 python3 tools/smoke-session.py --screens about --out smok
 # P4-S1 extended coverage / reduce-motion / game lifecycle: see README smoke section; examples:
 python3 tools/smoke-session.py --extended --out smoke-artifacts/extended
 python3 tools/smoke-session.py --reduce-motion --screens splash,users,home,media --out smoke-artifacts/reduce-motion
+# P4-S4 scripted input flows (--input-script -> PLAYOS_DEBUG_INPUT_SCRIPT):
+python3 tools/smoke-session.py --screens home --input-script tools/input-scripts/nav-home-library.txt \
+  --expect-log 'screen -> library' --out smoke-artifacts/input-nav
+python3 tools/smoke-session.py --screens library --seed-game \
+  --input-script tools/input-scripts/nav-library-detail-back.txt \
+  --expect-log 'screen -> game_detail' --out smoke-artifacts/input-library-detail
+python3 tools/smoke-session.py --screens gallery --seed-screenshot \
+  --input-script tools/input-scripts/gallery-hold-complete.txt \
+  --expect-log 'screenshot deleted' --out smoke-artifacts/input-hold-complete
+python3 tools/smoke-session.py --screens gallery --seed-screenshot \
+  --input-script tools/input-scripts/gallery-hold-cancel.txt \
+  --expect-log 'delete cancelled' --out smoke-artifacts/input-hold-cancel
 python3 tools/smoke-session.py --game ../playos-samples/sdk-reference --game-build-dir /tmp/sdkref-build \
   --terminate-after 0.5 --expect-log 'async: game started' --expect-log 'async: game exited' \
   --expect-compositor-log '-> SHELL_FOREGROUND' --out smoke-artifacts/game-lifecycle

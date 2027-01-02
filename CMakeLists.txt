@@ -196,6 +196,7 @@ set(SHELL_SOURCES
     src/shell_screen_state.c
     src/io_util.c
     src/fd_table.c
+    src/input_script.c
     src/shell_probe.c
     src/shell_probes.c
     src/library_model.c
@@ -661,4 +662,10 @@ if(BUILD_TESTS)
     add_shell_test(system_model
         SOURCES tests/test_system_model.c src/system_model.c
                 src/shell_strings.c)
+
+    # P4-S4: dev-only scripted input parser/scheduler
+    add_shell_test(input_script
+        SOURCES tests/test_input_script.c src/input_script.c
+        INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR}
+        DEFINES _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 endif()

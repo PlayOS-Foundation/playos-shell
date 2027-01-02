@@ -403,6 +403,62 @@ jobs:
             --reduce-motion --screens splash,users,home,media \
             --out smoke-artifacts/reduce-motion
 
+      - name: Run input navigation smoke (P4-S4)
+        run: |
+          python3 tools/smoke-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
+            --screens home \
+            --input-script tools/input-scripts/nav-home-library.txt \
+            --expect-log "screen -> library" \
+            --expect-log "screen -> home" \
+            --out smoke-artifacts/input-nav
+
+      - name: Run input settings-flow smoke (P4-S4)
+        run: |
+          python3 tools/smoke-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
+            --screens settings \
+            --input-script tools/input-scripts/settings-appearance.txt \
+            --expect-log "palette -> dark" \
+            --expect-log "reduce motion -> on" \
+            --expect-log "text size -> 110%" \
+            --expect-log "screen -> home" \
+            --out smoke-artifacts/input-settings
+
+      - name: Run input library-detail smoke (P4-S4)
+        run: |
+          python3 tools/smoke-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
+            --screens library --seed-game \
+            --input-script tools/input-scripts/nav-library-detail-back.txt \
+            --expect-log "screen -> game_detail" \
+            --expect-log "game_detail: viewing 'Smoke Fixture'" \
+            --expect-log "screen -> home" \
+            --out smoke-artifacts/input-library-detail
+
+      - name: Run input hold-confirm smoke (P4-S4)
+        run: |
+          python3 tools/smoke-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
+            --screens gallery --seed-screenshot \
+            --input-script tools/input-scripts/gallery-hold-complete.txt \
+            --expect-log "opened: 1 screenshot(s)" \
+            --expect-log "screenshot deleted" \
+            --out smoke-artifacts/input-hold-complete
+          python3 tools/smoke-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
+            --screens gallery --seed-screenshot \
+            --input-script tools/input-scripts/gallery-hold-cancel.txt \
+            --expect-log "opened: 1 screenshot(s)" \
+            --expect-log "delete cancelled" \
+            --expect-log "screen -> home" \
+            --out smoke-artifacts/input-hold-cancel
+
       - name: Run game lifecycle smoke (P4-S1)
         run: |
           python3 tools/smoke-session.py \

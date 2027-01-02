@@ -1,0 +1,6 @@
+# P4-S4 navigation: Library -> Game Detail -> back Home.
+# Debug screen: library with --seed-game (Smoke Fixture).
+400 press SOUTH
+440 release SOUTH
+1100 press EAST
+1140 release EAST

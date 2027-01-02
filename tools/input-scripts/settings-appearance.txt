@@ -1,0 +1,50 @@
+# P4-S4 settings flow: Settings hub -> Appearance & Theme -> toggles -> Home.
+# Debug screen: settings (hub card 0 Display; right -> card 1 Appearance).
+400 press DPAD_RIGHT
+440 release DPAD_RIGHT
+800 press SOUTH
+840 release SOUTH
+
+# Row 0 (palette): SOUTH cycles blue -> dark
+1200 press SOUTH
+1240 release SOUTH
+
+# Down 8 rows to row 8 (Reduce motion)
+1600 press DPAD_DOWN
+1640 release DPAD_DOWN
+1950 press DPAD_DOWN
+1990 release DPAD_DOWN
+2300 press DPAD_DOWN
+2340 release DPAD_DOWN
+2650 press DPAD_DOWN
+2690 release DPAD_DOWN
+3000 press DPAD_DOWN
+3040 release DPAD_DOWN
+3350 press DPAD_DOWN
+3390 release DPAD_DOWN
+3700 press DPAD_DOWN
+3740 release DPAD_DOWN
+4050 press DPAD_DOWN
+4090 release DPAD_DOWN
+
+# Toggle reduce motion (off -> on)
+4400 press SOUTH
+4440 release SOUTH
+
+# Down to row 11 (Text size)
+4800 press DPAD_DOWN
+4840 release DPAD_DOWN
+5150 press DPAD_DOWN
+5190 release DPAD_DOWN
+5500 press DPAD_DOWN
+5540 release DPAD_DOWN
+
+# Cycle text size (100% -> 110% on headless session)
+5900 press SOUTH
+5940 release SOUTH
+
+# Back to hub, then B from hub -> Home
+6300 press EAST
+6340 release EAST
+6700 press EAST
+6740 release EAST

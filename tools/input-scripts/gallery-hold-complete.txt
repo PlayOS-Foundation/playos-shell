@@ -1,0 +1,7 @@
+# P4-S4 hold-confirm complete: Gallery delete with a 1.8 s SOUTH hold.
+# Debug screen: gallery with --seed-screenshot (one seeded screenshot).
+# NORTH opens the delete confirm (1.5 s hold); release after the fire.
+500 press NORTH
+540 release NORTH
+900 press SOUTH
+2700 release SOUTH

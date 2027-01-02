@@ -783,6 +783,29 @@ find_touch_device(char *path_out, size_t outsz)
 int shell_input_init(struct playos_shell *s)
 {
     shell_input_state_reset(&s->input);
+
+    shell_input_script_reset(&s->input_script);
+    {
+        const char *script_path = getenv("PLAYOS_DEBUG_INPUT_SCRIPT");
+
+        if (script_path && script_path[0]) {
+            char serr[128] = {0};
+            int n = shell_input_script_parse(&s->input_script, script_path,
+                                             serr, sizeof(serr));
+
+            if (n < 0) {
+                PLAYOS_LOG_W("input", "input script %s not loaded: %s",
+                             script_path, serr[0] ? serr : "error");
+            } else {
+                PLAYOS_LOG_I("input",
+                             "input script %s loaded (%d event(s)%s)",
+                             script_path, n,
+                             s->input_script.dropped
+                                 ? ", invalid lines skipped" : "");
+            }
+        }
+    }
+
     PLAYOS_LOG_I("input", "device profile %s (schema %d) active "
                  "(effective input.basic=%d touch=%d)",
                  playos_device_profile_id(),
@@ -832,16 +855,16 @@ int shell_input_init(struct playos_shell *s)
     s->raw_evdev_value = 0;
     s->raw_evdev_dev[0] = '\0';
 
+    memset(&s->controller, 0, sizeof(s->controller));
+    memset(&s->controller_prev, 0, sizeof(s->controller_prev));
+    s->buttons_pressed = 0;
+
     if (s->evdev_fd < 0) {
         PLAYOS_LOG_W("input", "no gamepad device found");
         return -1;
     }
 
     shell_input_detect_face_swap(s);
-
-    memset(&s->controller, 0, sizeof(s->controller));
-    memset(&s->controller_prev, 0, sizeof(s->controller_prev));
-    s->buttons_pressed = 0;
 
     shell_input_read_trigger_calibration(s);
     shell_input_read_stick_calibration(s);
@@ -1389,7 +1412,7 @@ void shell_input_poll(struct playos_shell *s)
      * discovery instead of polling. */
 
     if (s->evdev_fd < 0 && s->reserved_fd_count == 0 && s->touch_fd < 0 &&
-        !s->touch_path[0])
+        !s->touch_path[0] && !s->input_script.loaded)
         return;
 
     if (s->evdev_fd >= 0 &&
@@ -1409,6 +1432,23 @@ void shell_input_poll(struct playos_shell *s)
         }
     }
     shell_input_retry_reserved(s, now);
+
+    /* P4-S4: dev-only scripted button events (headless sessions have no
+     * gamepad, so this runs even when all device fds are absent). */
+    if (s->input_script.loaded) {
+        struct shell_input_script_event evs[16];
+        int64_t now_ms = (int64_t)(s->elapsed_time * 1000.0);
+        int n = shell_input_script_due(&s->input_script, now_ms, evs,
+                                       (int)(sizeof(evs) / sizeof(evs[0])));
+
+        for (int i = 0; i < n; i++) {
+            input_apply_button(s, evs[i].button, evs[i].press ? 1 : 0);
+            PLAYOS_LOG_I("input", "script %s %s",
+                         evs[i].press ? "press" : "release", evs[i].name);
+        }
+        if (n > 0)
+            s->last_input_activity = s->elapsed_time;
+    }
 }
 
 int shell_input_button_pressed(const struct playos_shell *s,

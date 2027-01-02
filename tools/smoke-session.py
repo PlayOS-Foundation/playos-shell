@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Headless shell smoke harness (P3-S2; resume-sim P3-S4; extended P4-S1).
+"""Headless shell smoke harness (P3-S2; resume-sim P3-S4; extended P4-S1; input P4-S4).
 
 Boots the real shell via the S135 desktop-hosted session under headless
 Weston, captures a screen matrix through `playos session --screenshot`, and
 validates the PNGs + logs. P4-S1 adds --extended presets, reduce-motion
 seeding, and a --game lifecycle flow (launch -> TerminateGame -> SIGUSR1
-screenshot). Standard library only; no device dependency.
+screenshot). P4-S4 adds --input-script (dev-only PLAYOS_DEBUG_INPUT_SCRIPT),
+--seed-screenshot and --seed-game fixtures for scripted navigation flows.
+Standard library only; no device dependency.
 """
 
 # SPDX-License-Identifier: MIT
@@ -14,6 +16,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import signal
@@ -192,6 +195,58 @@ def _copy_logs(root, out_dir, name):
     return copied
 
 
+def _png_chunk(ctype, payload):
+    return (struct.pack(">I", len(payload)) + ctype + payload +
+            struct.pack(">I", zlib.crc32(ctype + payload) & 0xFFFFFFFF))
+
+
+def _write_fixture_png(path, width=8, height=8):
+    """Write a tiny valid RGB PNG fixture (gallery delete-confirm seed)."""
+    rows = []
+    for y in range(height):
+        row = bytearray([0])
+        for x in range(width):
+            row.extend(((x * 31 + y * 17) & 0xFF,
+                        (x * 13 + y * 53) & 0xFF,
+                        (x * 7 + y * 29) & 0xFF))
+        rows.append(bytes(row))
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    data = (b"\x89PNG\r\n\x1a\n" +
+            _png_chunk(b"IHDR", ihdr) +
+            _png_chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) +
+            _png_chunk(b"IEND", b""))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def _seed_fixtures(root, args):
+    """P4-S4: seed gallery/game fixtures in the isolated session root."""
+    if getattr(args, "seed_screenshot", False):
+        _write_fixture_png(
+            Path(root) / "data" / "profiles" / "default" / "screenshots" /
+            "playos-1700000000.000.png")
+    if getattr(args, "seed_game", False):
+        gdir = Path(root) / "data" / "games" / "smoke-fixture"
+        (gdir / "bin").mkdir(parents=True, exist_ok=True)
+        exe = gdir / "bin" / "game"
+        exe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        exe.chmod(0o755)
+        manifest = {
+            "id": "smoke-fixture",
+            "name": "Smoke Fixture",
+            "version": "1.0.0",
+            "executable": "bin/game",
+            "api_version": 1,
+            "graphics": "raylib",
+            "architecture": platform.machine(),
+            "controllers": ["gamepad"],
+            "network": False,
+            "description": "Headless navigation fixture (P4-S4)",
+        }
+        (gdir / "manifest.json").write_text(
+            json.dumps(manifest), encoding="utf-8")
+
+
 def _seed_settings(root, args):
     """Seed the isolated default profile settings before the session starts."""
     seed = getattr(args, "seed_settings", None)
@@ -235,6 +290,12 @@ def _session_env(args, base_env, sdk_root, root, debug):
         env["PLAYOS_DEBUG_RESUME_S"] = f"{resume_sim:g}"
     else:
         env.pop("PLAYOS_DEBUG_RESUME_S", None)
+    input_script = getattr(args, "input_script", None)
+    if input_script:
+        env["PLAYOS_DEBUG_INPUT_SCRIPT"] = str(
+            Path(input_script).expanduser().resolve())
+    else:
+        env.pop("PLAYOS_DEBUG_INPUT_SCRIPT", None)
     return env
 
 
@@ -273,6 +334,7 @@ def run_capture(args, out_dir, playos_cmd, sdk_root, base_env, weston,
     try:
         env = _session_env(args, base_env, sdk_root, root, debug)
         _seed_settings(root, args)
+        _seed_fixtures(root, args)
         cmd = list(playos_cmd) + [
             "session",
             "--size", args.size,
@@ -435,6 +497,7 @@ def run_lifecycle(args, out_dir, playos_cmd, sdk_root, base_env, weston,
     try:
         env = _session_env(args, base_env, sdk_root, root, None)
         _seed_settings(root, args)
+        _seed_fixtures(root, args)
         cmd = list(playos_cmd) + ["session", str(game_dir), "--no-build"]
         if args.game_build_dir:
             cmd += ["--build-dir", str(Path(args.game_build_dir).expanduser())]
@@ -612,6 +675,15 @@ def main(argv=None):
                         help="seed reduce_motion=true in the isolated profile (P4-S1)")
     parser.add_argument("--seed-settings", default=None, metavar="FILE",
                         help="seed default profile settings JSON before launch")
+    parser.add_argument("--input-script", default=None, metavar="FILE",
+                        help="dev-only scripted button events "
+                             "(PLAYOS_DEBUG_INPUT_SCRIPT; P4-S4)")
+    parser.add_argument("--seed-screenshot", action="store_true",
+                        help="seed one valid PNG in the default profile "
+                             "screenshots dir (P4-S4)")
+    parser.add_argument("--seed-game", action="store_true",
+                        help="seed a manifest-only fixture game in the session "
+                             "games dir (P4-S4)")
     parser.add_argument("--game", default=None, metavar="DIR",
                         help="lifecycle mode: launch the session-built game in DIR, "
                              "terminate it and capture the shell (P4-S1)")
@@ -651,6 +723,9 @@ def main(argv=None):
         "extended": args.extended,
         "reduce_motion": args.reduce_motion,
         "seed_settings": args.seed_settings,
+        "input_script": args.input_script,
+        "seed_screenshot": args.seed_screenshot,
+        "seed_game": args.seed_game,
         "game": args.game,
         "terminate_after": args.terminate_after,
         "expect_log": args.expect_log,
@@ -663,6 +738,11 @@ def main(argv=None):
     try:
         if args.game and (args.screens or args.extended):
             raise SmokeFailure("--game cannot be combined with --screens/--extended")
+        if args.input_script:
+            script = Path(args.input_script).expanduser()
+            if not script.is_file():
+                raise SmokeFailure(f"--input-script file not found: {script}")
+            args.input_script = str(script.resolve())
         width, height = parse_size(args.size)
         rows = [] if args.game else _select_matrix(args.screens, args.extended)
         playos, playos_cmd, sdk_root = prepare_session(args.playos, args.sdk_root)

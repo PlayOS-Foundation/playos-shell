@@ -84,8 +84,9 @@ captures a 10-screen matrix (`splash`, `users`, `home`, `library`, `settings`, `
 `network`, `system`, `about`, `storage`), validating PNG structure/dimensions/non-blank and
 distinct hashes plus shell.log markers (`--json` report in `smoke-artifacts/report.json`).
 It needs the host session payload (`playos-refdistro/scripts/build-host-session.sh`) and
-`weston`; missing prerequisites park with `PARKED:` and exit 0. Input injection/uinput is
-unavailable, so screens are selected with `PLAYOS_DEBUG_SCREEN` rather than navigation.
+`weston`; missing prerequisites park with `PARKED:` and exit 0. Screens are selected with
+`PLAYOS_DEBUG_SCREEN`; P4-S4 adds dev-only scripted button injection (`--input-script`) for
+navigation and interaction flows without uinput.
 
 ```bash
 python3 tools/smoke-session.py \
@@ -118,6 +119,30 @@ python3 tools/smoke-session.py --game ../playos-samples/sdk-reference \
   --expect-compositor-log '-> SHELL_FOREGROUND' --out smoke-artifacts/game-lifecycle
 ```
 
+P4-S4 adds scripted controller input for interactive flows. `--input-script FILE` sets the
+dev-only `PLAYOS_DEBUG_INPUT_SCRIPT` environment variable (one event per line:
+`<t_ms> press|release <BUTTON>`, absolute milliseconds from the shell's first poll, `#`
+comments, `POWER` excluded). `--seed-screenshot` writes a valid PNG into the isolated default
+profile's `screenshots/` directory; `--seed-game` writes a manifest-only `smoke-fixture` game
+(game id `smoke-fixture`, name `Smoke Fixture`). Every screen transition logs
+`screen -> <scene>`, and the session SIGUSR1 screenshot is deferred until all scripted events
+plus a 300 ms settle have run:
+
+```bash
+python3 tools/smoke-session.py --screens home \
+  --input-script tools/input-scripts/nav-home-library.txt \
+  --expect-log 'screen -> library' --out smoke-artifacts/input-nav
+python3 tools/smoke-session.py --screens library --seed-game \
+  --input-script tools/input-scripts/nav-library-detail-back.txt \
+  --expect-log 'screen -> game_detail' --out smoke-artifacts/input-library-detail
+python3 tools/smoke-session.py --screens gallery --seed-screenshot \
+  --input-script tools/input-scripts/gallery-hold-complete.txt \
+  --expect-log 'screenshot deleted' --out smoke-artifacts/input-hold-complete
+python3 tools/smoke-session.py --screens gallery --seed-screenshot \
+  --input-script tools/input-scripts/gallery-hold-cancel.txt \
+  --expect-log 'delete cancelled' --out smoke-artifacts/input-hold-cancel
+```
+
 For long-run evidence, `tools/soak-session.py` cycles screens under headless Weston,
 sampling shell CPU/RSS from `/proc` and `PERF`/`fps` records from `shell.log` (the session-only
 `PLAYOS_PERF_FORCE=1` gate), and validates the documented thresholds (clean exit, p95 frame
@@ -130,8 +155,9 @@ python3 tools/soak-session.py --duration 120 --out soak-artifacts \
 
 The CI `smoke` job builds the host deps + session payload, builds the session sample, runs the
 10-screen smoke, the resume-sim capture, the extended (35-capture) smoke, reduce-motion
-captures, the game lifecycle flow and a 120 s soak, and uploads `smoke-artifacts/` + `soak-artifacts/`
-(screenshots, logs, `report.json`). Both artifact dirs are gitignored.
+captures, the scripted input flows (navigation, settings, library detail, hold-confirm
+complete/cancel), the game lifecycle flow and a 120 s soak, and uploads `smoke-artifacts/` +
+`soak-artifacts/` (screenshots, logs, `report.json`). Both artifact dirs are gitignored.
 
 ### Localization seam (P3-S5)
 

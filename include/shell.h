@@ -22,6 +22,7 @@
 #include "io_util.h"
 #include "shell_probe.h"
 #include "fd_table.h"
+#include "input_script.h"
 
 /* S14 P4 tunables */
 #define PLAYOS_INPUT_ACTIVE_S          0.6   /* keep full rate this long after input */
@@ -207,6 +208,9 @@ struct playos_shell {
     int32_t  raw_evdev_value;     /* Latest non-SYN event value */
     char     raw_evdev_dev[16];   /* Which monitored node delivered it */
     bool     raw_evdev_valid;
+
+    /* P4-S4: dev-only scripted input (PLAYOS_DEBUG_INPUT_SCRIPT). */
+    struct shell_input_script input_script;
 
     /* ── Output ── */
     int    output_width;
