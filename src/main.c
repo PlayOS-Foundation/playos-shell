@@ -89,28 +89,25 @@ static volatile sig_atomic_t g_screenshot_request = 0;
  * exits (P1-S2: no logging or struct writes inside the handler). */
 static volatile sig_atomic_t g_exit_signal = 0;
 
-/* ── UI sounds (Sprint 8, polished in Sprint 32) ────────────────────────
- * Procedurally generated short tones; unavailable (and gracefully skipped)
- * when no audio device exists, e.g. under QEMU/CI. Each tone is enveloped to
- * avoid clicks and kept at a low peak so navigation stays unobtrusive. */
-static Sound g_nav_sound     = { 0 };
-static Sound g_confirm_sound = { 0 };
-static Sound g_back_sound    = { 0 };
-static Sound g_error_sound   = { 0 };
-static bool  g_audio_ready   = false;
+/* P2-S5: raylib-aware runtime blocks owned by struct playos_shell (the
+ * header stays raylib-free for host tests). */
+struct shell_ui_audio {
+    Sound nav;
+    Sound confirm;
+    Sound back;
+    Sound error;
+    bool ready;
+    bool defaults_applied;
+    bool game_foreground;   /* ADR-0007: game owns the playback PCM */
+    bool warned;            /* one-shot "audio not ready" warning */
+    double boot_delta;      /* S97 suspend detection */
+    double next_retry;
+};
 
-/* Newest capture preview (Sprint 32). Loaded on a successful capture and
- * unloaded when its toast window expires or on exit. */
-static Texture2D g_shot_thumb = { 0 };
-static bool      g_shot_thumb_loaded = false;
-
-/* ADR-0007: audio has one foreground owner. A game owns the playback PCM while
- * it is foreground, so the shell must close its own device when a game starts —
- * otherwise the shell keeps hw:1,0 open for its UI tones and the game's ALSA
- * "default" (dmix) fails with "unable to open slave", leaving the game silent.
- * The shell re-acquires the device as soon as the game is gone. */
-static bool   g_game_foreground  = false;
-static double g_audio_next_retry = 0.0;
+struct shell_capture {
+    Texture2D thumb;
+    bool loaded;
+};
 
 #define SHELL_TAU 6.283185307179586f
 
@@ -151,15 +148,16 @@ shell_make_tone(float freq, float seconds, float peak)
 void
 shell_ui_tone_play(struct playos_shell *s, enum shell_ui_tone tone)
 {
-    if (!s || !s->ui_sounds || !g_audio_ready)
-        return;
-
+    struct shell_ui_audio *a;
     Sound sound = (Sound){ 0 };
+
+    if (!s || !s->ui_sounds || !(a = s->ui_audio) || !a->ready)
+        return;
     switch (tone) {
-    case SHELL_TONE_MOVE:    sound = g_nav_sound;     break;
-    case SHELL_TONE_CONFIRM: sound = g_confirm_sound; break;
-    case SHELL_TONE_BACK:    sound = g_back_sound;    break;
-    case SHELL_TONE_ERROR:   sound = g_error_sound;   break;
+    case SHELL_TONE_MOVE:    sound = a->nav;     break;
+    case SHELL_TONE_CONFIRM: sound = a->confirm; break;
+    case SHELL_TONE_BACK:    sound = a->back;    break;
+    case SHELL_TONE_ERROR:   sound = a->error;   break;
     }
 
     if (IsSoundValid(sound))
@@ -167,34 +165,29 @@ shell_ui_tone_play(struct playos_shell *s, enum shell_ui_tone tone)
 }
 
 static void
-shell_audio_init(void)
+shell_audio_init(struct playos_shell *s)
 {
     /* Playback-device init is deferred to shell_audio_bootstrap(): the Ally's
-     * Realtek ALC294 + CS35L41 card (card 1) registers a few seconds after
-     * boot, after this one-shot init runs, so opening the device here would
-     * reliably lose the race on a cold boot and leave UI sounds disabled for
-     * the whole process lifetime. */
-    g_audio_ready = false;
+     * Realtek ALC294 + CS35L41 card registers a few seconds after boot, so
+     * opening the device here would lose the race on a cold boot. */
+    if (s && s->ui_audio)
+        s->ui_audio->ready = false;
 }
 
 /* One-time audio bootstrap (Sprint 9 follow-up): the Ally's Realtek codec
  * powers up with the speaker pin muted and volume at minimum, and its card
- * registers a few seconds after boot. The overlay's first-frame bootstrap can
- * be skipped while it is hidden, so the shell (always foreground) retries here
- * every frame until the mixer is available and the defaults have been set.
- * playos_audio_set_*() itself is cheap while the mixer is not yet open
- * (2s cooldown), so calling this per frame is harmless. */
-static bool g_audio_defaults_applied = false;
-
+ * registers a few seconds after boot. The shell retries here every frame
+ * until the mixer is available and the defaults have been set. */
 static void
-shell_audio_apply_defaults(void)
+shell_audio_apply_defaults(struct playos_shell *s)
 {
+    struct shell_ui_audio *a;
     float vol;
 
-    if (g_audio_defaults_applied)
+    if (!s || !(a = s->ui_audio) || a->defaults_applied)
         return;
 
-    vol = g_shell ? (float)g_shell->audio_volume_percent / 100.0f : 0.70f;
+    vol = (float)s->audio_volume_percent / 100.0f;
     if (vol < 0.0f)
         vol = 0.0f;
     if (vol > 1.0f)
@@ -202,7 +195,7 @@ shell_audio_apply_defaults(void)
 
     if (playos_audio_set_master_volume(vol) == 0 &&
         playos_audio_set_muted(0) == 0) {
-        g_audio_defaults_applied = true;
+        a->defaults_applied = true;
         PLAYOS_LOG_I("shell", "audio defaults applied (volume=%.2f, unmuted)",
                      (double)vol);
     }
@@ -210,106 +203,111 @@ shell_audio_apply_defaults(void)
 
 /* Per-frame playback-device bootstrap (see shell_audio_init()). Retry
  * InitAudioDevice() on a cooldown until the late-registering audio card
- * appears, then build the UI tones and play the startup chime. Repeated
- * InitAudioDevice() is safe: every failure path in raudio.c uninitializes the
- * half-built context/device and leaves isReady=false. */
-static void shell_audio_shutdown(void);
-
-static double g_audio_boot_delta = 0.0;
+ * appears, then build the UI tones and play the startup chime. */
+static void shell_audio_shutdown(struct playos_shell *s);
 
 /* S97: the speaker amplifiers (CS35L41) are reset during s2idle and the
  * ALSA PCM stream held by miniaudio can come back alive-but-stalled. Detect
  * suspend by CLOCK_BOOTTIME advancing while CLOCK_MONOTONIC stayed frozen,
- * then drop the stale playback device so the normal bootstrap re-opens it
- * and rebuilds the UI tones. */
+ * then drop the stale playback device so the normal bootstrap re-opens it. */
 static void
-shell_audio_resume_check(void)
+shell_audio_resume_check(struct playos_shell *s)
 {
+    struct shell_ui_audio *a;
     struct timespec mono, boot;
+    double delta;
+
+    if (!s || !(a = s->ui_audio))
+        return;
     if (clock_gettime(CLOCK_MONOTONIC, &mono) != 0 ||
         clock_gettime(CLOCK_BOOTTIME, &boot) != 0)
         return;
-    double delta = (double)(boot.tv_sec - mono.tv_sec) +
-                   (double)(boot.tv_nsec - mono.tv_nsec) * 1e-9;
-    if (g_audio_boot_delta > 0.0 && delta - g_audio_boot_delta > 1.0) {
+    delta = (double)(boot.tv_sec - mono.tv_sec) +
+            (double)(boot.tv_nsec - mono.tv_nsec) * 1e-9;
+    if (a->boot_delta > 0.0 && delta - a->boot_delta > 1.0) {
         PLAYOS_LOG_I("shell",
                      "system resumed after %.1fs suspend - reinitializing audio",
-                     delta - g_audio_boot_delta);
-        shell_audio_shutdown();
-        g_audio_defaults_applied = false;
+                     delta - a->boot_delta);
+        shell_audio_shutdown(s);
+        a->defaults_applied = false;
     }
-    g_audio_boot_delta = delta;
+    a->boot_delta = delta;
 }
 
 static void
-shell_audio_bootstrap(void)
+shell_audio_bootstrap(struct playos_shell *s)
 {
-    if (g_audio_ready)
+    struct shell_ui_audio *a;
+    struct timespec ts;
+    double now;
+
+    if (!s || !(a = s->ui_audio) || a->ready)
         return;
 
     /* UI sounds disabled: do not hold the playback device at all. */
-    if (g_shell && !g_shell->ui_sounds)
+    if (!s->ui_sounds)
         return;
 
-    /* A foreground game owns the playback device (ADR-0007); do not steal it
-     * back until that game is gone. */
-    if (g_game_foreground)
+    /* A foreground game owns the playback device (ADR-0007). */
+    if (a->game_foreground)
         return;
 
-    struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    double now = (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
-    if (now < g_audio_next_retry)
+    now = (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+    if (now < a->next_retry)
         return;
-    g_audio_next_retry = now + 1.0;   /* at most once per second */
+    a->next_retry = now + 1.0;   /* at most once per second */
 
     InitAudioDevice();
-    g_audio_ready = IsAudioDeviceReady();
-    if (!g_audio_ready) {
-        static int warned = 0;
-        if (!warned) {
+    a->ready = IsAudioDeviceReady();
+    if (!a->ready) {
+        if (!a->warned) {
             PLAYOS_LOG_W("shell", "audio device not ready yet — will retry");
-            warned = 1;
+            a->warned = true;
         }
         return;
     }
 
     /* Low peaks (-16..-20 dBFS) keep navigation unobtrusive. */
-    g_nav_sound     = shell_make_tone(880.0f,  0.045f, 3277.0f);
-    g_confirm_sound = shell_make_tone(1320.0f, 0.090f, 4125.0f);
-    g_back_sound    = shell_make_tone(660.0f,  0.055f, 3277.0f);
-    g_error_sound   = shell_make_tone(220.0f,  0.140f, 5193.0f);
+    a->nav     = shell_make_tone(880.0f,  0.045f, 3277.0f);
+    a->confirm = shell_make_tone(1320.0f, 0.090f, 4125.0f);
+    a->back    = shell_make_tone(660.0f,  0.055f, 3277.0f);
+    a->error   = shell_make_tone(220.0f,  0.140f, 5193.0f);
 
-    if (IsSoundValid(g_confirm_sound))
-        PlaySound(g_confirm_sound);   /* startup chime */
+    if (IsSoundValid(a->confirm))
+        PlaySound(a->confirm);   /* startup chime */
 
     PLAYOS_LOG_I("shell", "audio device ready — UI sounds enabled");
 }
 
 static void
-shell_audio_shutdown(void)
+shell_audio_shutdown(struct playos_shell *s)
 {
-    if (g_audio_ready) {
-        if (IsSoundValid(g_nav_sound))
-            UnloadSound(g_nav_sound);
-        if (IsSoundValid(g_confirm_sound))
-            UnloadSound(g_confirm_sound);
-        if (IsSoundValid(g_back_sound))
-            UnloadSound(g_back_sound);
-        if (IsSoundValid(g_error_sound))
-            UnloadSound(g_error_sound);
+    struct shell_ui_audio *a;
+
+    if (!s || !(a = s->ui_audio))
+        return;
+    if (a->ready) {
+        if (IsSoundValid(a->nav))
+            UnloadSound(a->nav);
+        if (IsSoundValid(a->confirm))
+            UnloadSound(a->confirm);
+        if (IsSoundValid(a->back))
+            UnloadSound(a->back);
+        if (IsSoundValid(a->error))
+            UnloadSound(a->error);
 
         CloseAudioDevice();
     }
 
     /* Safe to call repeatedly; afterwards the bootstrap re-acquires the device
      * (rebuilding the tones) as soon as it is allowed to. */
-    g_nav_sound = (Sound){ 0 };
-    g_confirm_sound = (Sound){ 0 };
-    g_back_sound = (Sound){ 0 };
-    g_error_sound = (Sound){ 0 };
-    g_audio_ready = false;
-    g_audio_next_retry = 0.0;
+    a->nav = (Sound){ 0 };
+    a->confirm = (Sound){ 0 };
+    a->back = (Sound){ 0 };
+    a->error = (Sound){ 0 };
+    a->ready = false;
+    a->next_retry = 0.0;
 }
 
 void
@@ -319,30 +317,38 @@ shell_ui_sounds_set_enabled(struct playos_shell *s, bool enabled)
         return;
     s->ui_sounds = enabled;
     if (!enabled) {
-        shell_audio_shutdown();
-    } else {
-        g_audio_next_retry = 0.0;   /* bootstrap on the next frame */
+        shell_audio_shutdown(s);
+    } else if (s->ui_audio) {
+        s->ui_audio->next_retry = 0.0;   /* bootstrap on the next frame */
     }
 }
 
 /* Hand the playback PCM to a game that is about to render (ADR-0007). */
 static void
-shell_audio_release_for_game(void)
+shell_audio_release_for_game(struct playos_shell *s)
 {
-    if (!g_game_foreground)
+    struct shell_ui_audio *a;
+
+    if (!s || !(a = s->ui_audio))
+        return;
+    if (!a->game_foreground)
         PLAYOS_LOG_I("shell", "audio: releasing playback device for the game");
-    g_game_foreground = true;
-    shell_audio_shutdown();
+    a->game_foreground = true;
+    shell_audio_shutdown(s);
 }
 
 /* Take it back once the game has exited or crashed. */
 static void
-shell_audio_reacquire(void)
+shell_audio_reacquire(struct playos_shell *s)
 {
-    if (g_game_foreground)
+    struct shell_ui_audio *a;
+
+    if (!s || !(a = s->ui_audio))
+        return;
+    if (a->game_foreground)
         PLAYOS_LOG_I("shell", "audio: game gone - re-acquiring playback device");
-    g_game_foreground = false;
-    g_audio_next_retry = 0.0;     /* re-open on the next frame */
+    a->game_foreground = false;
+    a->next_retry = 0.0;     /* re-open on the next frame */
 }
 
 /* ── Analog sticks/triggers (Sprint 12 responsiveness fix) ─────────────
@@ -586,19 +592,23 @@ shell_take_screenshot(struct playos_shell *s)
     }
 
     if (s->screenshot_ok) {
-        if (g_shot_thumb_loaded) {
-            UnloadTexture(g_shot_thumb);
-            g_shot_thumb_loaded = false;
+        struct shell_capture *cap = s->capture;
+
+        if (cap && cap->loaded) {
+            UnloadTexture(cap->thumb);
+            cap->loaded = false;
         }
-        Image thumb = LoadImage(path);
-        if (thumb.data != NULL) {
-            if (thumb.width > 640) {
-                int th = thumb.height * 640 / thumb.width;
-                ImageResize(&thumb, 640, th > 0 ? th : 360);
+        if (cap) {
+            Image thumb = LoadImage(path);
+            if (thumb.data != NULL) {
+                if (thumb.width > 640) {
+                    int th = thumb.height * 640 / thumb.width;
+                    ImageResize(&thumb, 640, th > 0 ? th : 360);
+                }
+                cap->thumb = LoadTextureFromImage(thumb);
+                cap->loaded = IsTextureValid(cap->thumb);
+                UnloadImage(thumb);
             }
-            g_shot_thumb = LoadTextureFromImage(thumb);
-            g_shot_thumb_loaded = IsTextureValid(g_shot_thumb);
-            UnloadImage(thumb);
         }
         shell_toast_push(s, "Screenshot saved", 3.0);
     } else {
@@ -884,22 +894,24 @@ shell_draw_empty_state(struct playos_shell *s, const char *title,
 static void
 shell_screenshot_thumb_draw(struct playos_shell *s)
 {
-    if (!g_shot_thumb_loaded || s->output_height <= 0)
+    struct shell_capture *cap = s->capture;
+
+    if (!cap || !cap->loaded || s->output_height <= 0)
         return;
 
     float bar_h = layout_bottom_inset((float)s->output_height);
     float hh = (float)s->output_height * 0.18f;
-    float ww = hh * (float)g_shot_thumb.width / (float)g_shot_thumb.height;
+    float ww = hh * (float)cap->thumb.width / (float)cap->thumb.height;
     float margin = (float)s->output_height * 0.03f;
     float x = (float)s->output_width - ww - margin;
     float y = (float)s->output_height - bar_h - margin - hh;
 
     DrawRectangle((int)(x - 2.0f), (int)(y - 2.0f),
                   (int)ww + 4, (int)hh + 4, Fade(BLACK, 0.55f));
-    DrawTexturePro(g_shot_thumb,
+    DrawTexturePro(cap->thumb,
                    (Rectangle){ 0.0f, 0.0f,
-                                (float)g_shot_thumb.width,
-                                (float)g_shot_thumb.height },
+                                (float)cap->thumb.width,
+                                (float)cap->thumb.height },
                    (Rectangle){ x, y, ww, hh },
                    (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
     DrawRectangleLinesEx((Rectangle){ x - 2.0f, y - 2.0f,
@@ -1246,14 +1258,245 @@ shell_debug_screen_override(struct playos_shell *s)
 
 /* ── Main ────────────────────────────────────────────────────────────── */
 
-int
-main(int argc, char *argv[])
+#ifdef PLAYOS_TRUSTED_IPC
+static void
+shell_handle_trusted_event(struct playos_shell *s, const char *ev_type,
+                           const char *ev_json)
+{
+    s->last_input_activity = s->elapsed_time;
+    if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_GAME_CRASHED) == 0) {
+        PLAYOS_LOG_W("shell", "async: game crashed");
+        char gid[128] = {0};
+        json_util_get_string(ev_json, "game_id", gid, sizeof(gid));
+        playtime_stop(s, gid);
+        s->session_game_id[0] = '\0';
+        s->is_suspended = false;
+        s->game_running = false;
+        /* Even a crash must hand the playback device back. */
+        shell_audio_reacquire(s);
+    } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_GAME_EXITED) == 0) {
+        PLAYOS_LOG_I("shell", "async: game exited");
+        char gid[128] = {0};
+        json_util_get_string(ev_json, "game_id", gid, sizeof(gid));
+        playtime_stop(s, gid);
+        s->session_game_id[0] = '\0';
+        s->is_suspended = false;
+        s->game_running = false;
+        shell_audio_reacquire(s);
+    } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_GAME_STARTED) == 0) {
+        PLAYOS_LOG_I("shell", "async: game started");
+        char gid[128] = {0};
+        json_util_get_string(ev_json, "game_id", gid, sizeof(gid));
+        if (!gid[0])
+            snprintf(gid, sizeof(gid), "%.*s",
+                     (int)(sizeof(gid) - 1), s->session_game_id);
+        playtime_start(s, gid);
+        if (gid[0])
+            snprintf(s->session_game_id,
+                     sizeof(s->session_game_id), "%s", gid);
+        s->game_running = true;
+        /* A foreground game occludes the shell surface. Suspend
+         * drawing so the main loop keeps polling evdev at full
+         * cadence instead of blocking on Wayland frame callbacks
+         * for an invisible window (the cause of in-game volume
+         * keys not being drained until the game exits). */
+        s->is_suspended = true;
+        /* The game owns the playback PCM from here (ADR-0007). */
+        shell_audio_release_for_game(s);
+    }
+    else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_COMPOSITOR_STATE_CHANGED) == 0)
+        PLAYOS_LOG_I("shell", "async: compositor state changed");
+    else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_THERMAL_STATE_CHANGED) == 0) {
+        PLAYOS_LOG_I("shell", "async: thermal state changed");
+        s->last_status_refresh.tv_sec = 0;
+        s->last_status_refresh.tv_nsec = 0;
+    }
+    else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_PERF_PROFILE_CHANGED) == 0) {
+        PLAYOS_LOG_I("shell", "async: performance profile changed");
+        {
+            int prof = (int)s->power_info.active_profile;
+            if (json_util_get_int(ev_json, "profile", &prof))
+                s->power_info.active_profile =
+                    (PlayOSPerfProfile)prof;
+        }
+        s->power_info_valid = true;
+        s->last_status_refresh.tv_sec = 0;
+        s->last_status_refresh.tv_nsec = 0;
+        settings_mark_dirty(s);
+    }
+    else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_INSTALL_PROGRESS) == 0) {
+        /* S14.5-T4: the worker's progress, relayed by init. */
+        s->install_stage_since = s->elapsed_time;
+        s->install_stage = SHELL_INSTALL_PROGRESS;
+        {
+            int v = 0;
+            if (json_util_get_int(ev_json, "step", &v))
+                s->install_step = v;
+            if (json_util_get_int(ev_json, "percent", &v))
+                s->install_percent = v;
+        }
+        if (s->install_count <= 0)
+            s->install_count = 8;
+        json_util_get_string(ev_json, "step_name", s->install_step_name,
+                       sizeof(s->install_step_name));
+        PLAYOS_LOG_I("shell", "install progress: step %d (%d%%) %s",
+                     s->install_step, s->install_percent,
+                     s->install_step_name);
+    } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_INSTALL_COMPLETE) == 0) {
+        s->install_stage = SHELL_INSTALL_COMPLETE;
+        s->install_stage_since = s->elapsed_time;
+        s->install_percent = 100;
+        PLAYOS_LOG_I("shell", "install complete - showing the success card");
+    } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_INSTALL_ERROR) == 0) {
+        s->install_stage = SHELL_INSTALL_ERROR;
+        s->install_stage_since = s->elapsed_time;
+        json_util_get_string(ev_json, "reason", s->install_error,
+                       sizeof(s->install_error));
+        if (!s->install_error[0])
+            snprintf(s->install_error, sizeof(s->install_error),
+                     "Install failed");
+        PLAYOS_LOG_W("shell", "install error: %s", s->install_error);
+    }
+    else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_CHECK_RESULT) == 0) {
+        char status[32] = {0};
+        char version[64] = {0};
+        char reason[64] = {0};
+        long long size = 0;
+
+        json_util_get_string(ev_json, "status", status, sizeof(status));
+        json_util_get_string(ev_json, "version", version, sizeof(version));
+        json_util_get_string(ev_json, "reason", reason, sizeof(reason));
+        (void)json_util_get_ll(ev_json, "size", &size);
+
+        if (strcmp(status, "error") == 0 &&
+            strcmp(reason, "no_network") == 0 &&
+            s->update_bundle_found) {
+            /* Offline bundle first: keep the USB offer usable. */
+            char local_version[64] = {0};
+            shell_bundle_version_from_path(s->update_bundle_path,
+                                           local_version,
+                                           sizeof(local_version));
+            shell_update_check_result(&s->update_flow, "staged",
+                                      local_version, 0, NULL);
+        } else if (strcmp(status, "error") == 0 &&
+                   strcmp(reason, "no_network") == 0 &&
+                   s->update_bundle_scanning) {
+            /* P1-S1: the async bundle scan is still in flight;
+             * decide once it completes (shell_probes_tick). */
+            s->offline_check_pending = true;
+            snprintf(s->offline_check_version,
+                     sizeof(s->offline_check_version), "%s",
+                     version);
+            snprintf(s->offline_check_reason,
+                     sizeof(s->offline_check_reason), "%s",
+                     reason);
+            s->offline_check_size = size;
+        } else {
+            shell_update_check_result(&s->update_flow, status,
+                                      version, size, reason);
+            if (strcmp(status, "staged") == 0) {
+                char subtitle[128];
+                snprintf(subtitle, sizeof(subtitle),
+                         "Version %s",
+                         version[0] ? version : "unknown");
+                shell_downloads_record_completed(
+                    &s->downloads, "update", "update",
+                    "System Update", subtitle, size,
+                    s->elapsed_time);
+            }
+            if (strcmp(status, "up_to_date") == 0) {
+                shell_set_toast(s, "PlayOS is up to date");
+            } else if (strcmp(status, "update_available") == 0) {
+                /* A newer release invalidates an older local
+                 * bundle; the user must download this one. */
+                s->update_bundle_found = false;
+                s->update_bundle_path[0] = '\0';
+                s->update_bundle_gen++; /* discard in-flight scan */
+                shell_set_toast(s, "Update available");
+            } else if (strcmp(status, "staged") == 0) {
+                (void)shell_probe_request_update_bundle(s);
+                shell_set_toast(s, "Update already downloaded");
+            }
+        }
+        PLAYOS_LOG_I("shell", "update check: %s %s", status, reason);
+    }
+    else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_PROGRESS) == 0) {
+        char step[32] = {0};
+        json_util_get_string(ev_json, "step", step, sizeof(step));
+        {
+            int pct = -1;
+            (void)json_util_get_int(ev_json, "percent", &pct);
+            shell_update_progress(&s->update_flow, step, pct);
+            shell_downloads_progress(&s->downloads, "update",
+                                     pct, -1, step,
+                                     s->elapsed_time);
+        }
+    }
+    else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_DOWNLOAD_COMPLETE) == 0) {
+        char path[512] = {0};
+        char version[64] = {0};
+        long long size = 0;
+
+        json_util_get_string(ev_json, "path", path, sizeof(path));
+        json_util_get_string(ev_json, "version", version, sizeof(version));
+        (void)json_util_get_ll(ev_json, "size", &size);
+        char upd_prefix[512];
+        shell_data_path(upd_prefix, sizeof(upd_prefix), "updates/");
+        if (strncmp(path, upd_prefix, strlen(upd_prefix)) == 0) {
+            snprintf(s->update_bundle_path,
+                     sizeof(s->update_bundle_path), "%s", path);
+            s->update_bundle_found = true;
+        }
+        shell_update_download_complete(&s->update_flow,
+                                       version, size);
+        {
+            char subtitle[128];
+            snprintf(subtitle, sizeof(subtitle), "Version %s",
+                     version[0] ? version : "unknown");
+            shell_downloads_record_completed(
+                &s->downloads, "update", "update",
+                "System Update", subtitle, size,
+                s->elapsed_time);
+        }
+        shell_set_toast(s, "Update downloaded - ready to apply");
+        PLAYOS_LOG_I("shell", "update downloaded: %s", path);
+    }
+    else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_COMPLETE) == 0) {
+        shell_update_apply_complete(&s->update_flow);
+        shell_refresh_boot_slot(s);
+        shell_set_toast(s, "Update ready - restart to apply");
+        PLAYOS_LOG_I("shell", "async: update applied");
+    }
+    else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_ERROR) == 0) {
+        char reason[64] = {0};
+        char toast[192];
+
+        json_util_get_string(ev_json, "reason", reason, sizeof(reason));
+        shell_update_error(&s->update_flow,
+                           reason[0] ? reason : "internal");
+        shell_downloads_fail(
+            &s->downloads, "update",
+            shell_update_reason_text(reason[0] ? reason : "internal"),
+            s->elapsed_time);
+        snprintf(toast, sizeof(toast), "Update failed: %.127s",
+                 s->update_flow.error);
+        shell_toast_push(s, toast, 5.0);
+        PLAYOS_LOG_W("shell", "async: update error (%s)",
+                     reason[0] ? reason : "unknown");
+    }
+}
+#endif
+
+static int
+shell_init(struct playos_shell *s, int argc, char **argv, int *listener_fd_out)
 {
     (void)argc; (void)argv;
 
-    struct playos_shell shell_state;
-    memset(&shell_state, 0, sizeof(shell_state));
-    struct playos_shell *s = &shell_state;
+    s->ui_audio = calloc(1, sizeof(*s->ui_audio));
+    s->capture = calloc(1, sizeof(*s->capture));
+    if (!s->ui_audio || !s->capture)
+        PLAYOS_LOG_W("shell", "runtime state allocation failed - audio/capture preview degraded");
+
     s->settings_pending_tab = -1;
     /* Sprint 135: desktop-hosted session — early gate from the launcher env;
      * the StatusReport below confirms it and carries the overlay flag. */
@@ -1283,7 +1526,7 @@ main(int argc, char *argv[])
         char cfg_dir[512];
         if (shell_data_path(cfg_dir, sizeof(cfg_dir), "config") != 0)
             snprintf(cfg_dir, sizeof(cfg_dir), "/data/config");
-        settings_init(cfg_dir);
+        settings_init(s, cfg_dir);
     }
     settings_load(s);
 
@@ -1297,7 +1540,7 @@ main(int argc, char *argv[])
     /* Persistent async-event listener (Sprint 7). Opened by
      * playos_trusted_register_shell() once trusted IPC is up; polled in
      * the main loop for GameStarted/GameExited/GameCrashed events. */
-    int shell_listener_fd = -1;
+    int listener_fd = -1;
 
     /* ── Banner ── */
     PLAYOS_LOG_I("shell", "PlayOS Shell v0.1.0 starting");
@@ -1318,7 +1561,7 @@ main(int argc, char *argv[])
     InitWindow(s->output_width, s->output_height, "PlayOS Shell");
     if (!IsWindowReady()) {
         PLAYOS_LOG_E("shell", "failed to initialize raylib window/backend");
-        return EXIT_FAILURE;
+        return 1;
     }
 
     /* Adopt the compositor-assigned (fullscreen) size. */
@@ -1343,7 +1586,7 @@ main(int argc, char *argv[])
     s->bg_anim_last = s->elapsed_time;
 
     /* ── UI sounds (Sprint 8) ── */
-    shell_audio_init();
+    shell_audio_init(s);
 
     /* ── Register as trusted shell ── */
     struct playos_manager_v1 *mgr = platform_get_playos_manager();
@@ -1375,10 +1618,10 @@ main(int argc, char *argv[])
 
         /* Register a PERSISTENT listener so playos-init can stream
          * GameStarted/GameExited/GameCrashed events to us (S7-T7). */
-        shell_listener_fd = playos_trusted_register_shell();
-        if (shell_listener_fd >= 0)
+        listener_fd = playos_trusted_register_shell();
+        if (listener_fd >= 0)
             PLAYOS_LOG_I("shell", "async event listener registered (fd %d)",
-                         shell_listener_fd);
+                         listener_fd);
         else
             PLAYOS_LOG_W("shell", "failed to register async event listener");
 #endif
@@ -1404,7 +1647,16 @@ main(int argc, char *argv[])
     signal(SIGINT,  handle_signal);
     signal(SIGUSR1, handle_screenshot_signal);
 
+    *listener_fd_out = listener_fd;
     PLAYOS_LOG_I("shell", "entering main loop");
+    return 0;
+
+}
+
+static void
+shell_loop(struct playos_shell *s, int shell_listener_fd)
+{
+    (void)shell_listener_fd;
 
     /* ── Main loop ── */
     int    frame_count = 0;
@@ -1539,9 +1791,9 @@ main(int argc, char *argv[])
         /* Audio bootstrap: (1) open the playback device once the late-
          * registering card appears, (2) apply unmute + default volume once the
          * mixer is available. */
-        shell_audio_resume_check();
-        shell_audio_bootstrap();
-        shell_audio_apply_defaults();
+        shell_audio_resume_check(s);
+        shell_audio_bootstrap(s);
+        shell_audio_apply_defaults(s);
         settings_flush(s);
         if (shell_downloads_dirty(&s->downloads) &&
             s->elapsed_time >= downloads_next_save) {
@@ -1596,227 +1848,7 @@ main(int argc, char *argv[])
                                                    sizeof(ev_type),
                                                    ev_json, sizeof(ev_json));
             if (r == 1) {
-                s->last_input_activity = s->elapsed_time;
-                if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_GAME_CRASHED) == 0) {
-                    PLAYOS_LOG_W("shell", "async: game crashed");
-                    char gid[128] = {0};
-                    json_util_get_string(ev_json, "game_id", gid, sizeof(gid));
-                    playtime_stop(s, gid);
-                    s->session_game_id[0] = '\0';
-                    s->is_suspended = false;
-                    s->game_running = false;
-                    /* Even a crash must hand the playback device back. */
-                    shell_audio_reacquire();
-                } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_GAME_EXITED) == 0) {
-                    PLAYOS_LOG_I("shell", "async: game exited");
-                    char gid[128] = {0};
-                    json_util_get_string(ev_json, "game_id", gid, sizeof(gid));
-                    playtime_stop(s, gid);
-                    s->session_game_id[0] = '\0';
-                    s->is_suspended = false;
-                    s->game_running = false;
-                    shell_audio_reacquire();
-                } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_GAME_STARTED) == 0) {
-                    PLAYOS_LOG_I("shell", "async: game started");
-                    char gid[128] = {0};
-                    json_util_get_string(ev_json, "game_id", gid, sizeof(gid));
-                    if (!gid[0])
-                        snprintf(gid, sizeof(gid), "%.*s",
-                                 (int)(sizeof(gid) - 1), s->session_game_id);
-                    playtime_start(s, gid);
-                    if (gid[0])
-                        snprintf(s->session_game_id,
-                                 sizeof(s->session_game_id), "%s", gid);
-                    s->game_running = true;
-                    /* A foreground game occludes the shell surface. Suspend
-                     * drawing so the main loop keeps polling evdev at full
-                     * cadence instead of blocking on Wayland frame callbacks
-                     * for an invisible window (the cause of in-game volume
-                     * keys not being drained until the game exits). */
-                    s->is_suspended = true;
-                    /* The game owns the playback PCM from here (ADR-0007). */
-                    shell_audio_release_for_game();
-                }
-                else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_COMPOSITOR_STATE_CHANGED) == 0)
-                    PLAYOS_LOG_I("shell", "async: compositor state changed");
-                else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_THERMAL_STATE_CHANGED) == 0) {
-                    PLAYOS_LOG_I("shell", "async: thermal state changed");
-                    s->last_status_refresh.tv_sec = 0;
-                    s->last_status_refresh.tv_nsec = 0;
-                }
-                else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_PERF_PROFILE_CHANGED) == 0) {
-                    PLAYOS_LOG_I("shell", "async: performance profile changed");
-                    {
-                        int prof = (int)s->power_info.active_profile;
-                        if (json_util_get_int(ev_json, "profile", &prof))
-                            s->power_info.active_profile =
-                                (PlayOSPerfProfile)prof;
-                    }
-                    s->power_info_valid = true;
-                    s->last_status_refresh.tv_sec = 0;
-                    s->last_status_refresh.tv_nsec = 0;
-                    settings_mark_dirty(s);
-                }
-                else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_INSTALL_PROGRESS) == 0) {
-                    /* S14.5-T4: the worker's progress, relayed by init. */
-                    s->install_stage_since = s->elapsed_time;
-                    s->install_stage = SHELL_INSTALL_PROGRESS;
-                    {
-                        int v = 0;
-                        if (json_util_get_int(ev_json, "step", &v))
-                            s->install_step = v;
-                        if (json_util_get_int(ev_json, "percent", &v))
-                            s->install_percent = v;
-                    }
-                    if (s->install_count <= 0)
-                        s->install_count = 8;
-                    json_util_get_string(ev_json, "step_name", s->install_step_name,
-                                   sizeof(s->install_step_name));
-                    PLAYOS_LOG_I("shell", "install progress: step %d (%d%%) %s",
-                                 s->install_step, s->install_percent,
-                                 s->install_step_name);
-                } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_INSTALL_COMPLETE) == 0) {
-                    s->install_stage = SHELL_INSTALL_COMPLETE;
-                    s->install_stage_since = s->elapsed_time;
-                    s->install_percent = 100;
-                    PLAYOS_LOG_I("shell", "install complete - showing the success card");
-                } else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_INSTALL_ERROR) == 0) {
-                    s->install_stage = SHELL_INSTALL_ERROR;
-                    s->install_stage_since = s->elapsed_time;
-                    json_util_get_string(ev_json, "reason", s->install_error,
-                                   sizeof(s->install_error));
-                    if (!s->install_error[0])
-                        snprintf(s->install_error, sizeof(s->install_error),
-                                 "Install failed");
-                    PLAYOS_LOG_W("shell", "install error: %s", s->install_error);
-                }
-                else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_CHECK_RESULT) == 0) {
-                    char status[32] = {0};
-                    char version[64] = {0};
-                    char reason[64] = {0};
-                    long long size = 0;
-
-                    json_util_get_string(ev_json, "status", status, sizeof(status));
-                    json_util_get_string(ev_json, "version", version, sizeof(version));
-                    json_util_get_string(ev_json, "reason", reason, sizeof(reason));
-                    (void)json_util_get_ll(ev_json, "size", &size);
-
-                    if (strcmp(status, "error") == 0 &&
-                        strcmp(reason, "no_network") == 0 &&
-                        s->update_bundle_found) {
-                        /* Offline bundle first: keep the USB offer usable. */
-                        char local_version[64] = {0};
-                        shell_bundle_version_from_path(s->update_bundle_path,
-                                                       local_version,
-                                                       sizeof(local_version));
-                        shell_update_check_result(&s->update_flow, "staged",
-                                                  local_version, 0, NULL);
-                    } else if (strcmp(status, "error") == 0 &&
-                               strcmp(reason, "no_network") == 0 &&
-                               s->update_bundle_scanning) {
-                        /* P1-S1: the async bundle scan is still in flight;
-                         * decide once it completes (shell_probes_tick). */
-                        s->offline_check_pending = true;
-                        snprintf(s->offline_check_version,
-                                 sizeof(s->offline_check_version), "%s",
-                                 version);
-                        snprintf(s->offline_check_reason,
-                                 sizeof(s->offline_check_reason), "%s",
-                                 reason);
-                        s->offline_check_size = size;
-                    } else {
-                        shell_update_check_result(&s->update_flow, status,
-                                                  version, size, reason);
-                        if (strcmp(status, "staged") == 0) {
-                            char subtitle[128];
-                            snprintf(subtitle, sizeof(subtitle),
-                                     "Version %s",
-                                     version[0] ? version : "unknown");
-                            shell_downloads_record_completed(
-                                &s->downloads, "update", "update",
-                                "System Update", subtitle, size,
-                                s->elapsed_time);
-                        }
-                        if (strcmp(status, "up_to_date") == 0) {
-                            shell_set_toast(s, "PlayOS is up to date");
-                        } else if (strcmp(status, "update_available") == 0) {
-                            /* A newer release invalidates an older local
-                             * bundle; the user must download this one. */
-                            s->update_bundle_found = false;
-                            s->update_bundle_path[0] = '\0';
-                            s->update_bundle_gen++; /* discard in-flight scan */
-                            shell_set_toast(s, "Update available");
-                        } else if (strcmp(status, "staged") == 0) {
-                            (void)shell_probe_request_update_bundle(s);
-                            shell_set_toast(s, "Update already downloaded");
-                        }
-                    }
-                    PLAYOS_LOG_I("shell", "update check: %s %s", status, reason);
-                }
-                else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_PROGRESS) == 0) {
-                    char step[32] = {0};
-                    json_util_get_string(ev_json, "step", step, sizeof(step));
-                    {
-                        int pct = -1;
-                        (void)json_util_get_int(ev_json, "percent", &pct);
-                        shell_update_progress(&s->update_flow, step, pct);
-                        shell_downloads_progress(&s->downloads, "update",
-                                                 pct, -1, step,
-                                                 s->elapsed_time);
-                    }
-                }
-                else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_DOWNLOAD_COMPLETE) == 0) {
-                    char path[512] = {0};
-                    char version[64] = {0};
-                    long long size = 0;
-
-                    json_util_get_string(ev_json, "path", path, sizeof(path));
-                    json_util_get_string(ev_json, "version", version, sizeof(version));
-                    (void)json_util_get_ll(ev_json, "size", &size);
-                    char upd_prefix[512];
-                    shell_data_path(upd_prefix, sizeof(upd_prefix), "updates/");
-                    if (strncmp(path, upd_prefix, strlen(upd_prefix)) == 0) {
-                        snprintf(s->update_bundle_path,
-                                 sizeof(s->update_bundle_path), "%s", path);
-                        s->update_bundle_found = true;
-                    }
-                    shell_update_download_complete(&s->update_flow,
-                                                   version, size);
-                    {
-                        char subtitle[128];
-                        snprintf(subtitle, sizeof(subtitle), "Version %s",
-                                 version[0] ? version : "unknown");
-                        shell_downloads_record_completed(
-                            &s->downloads, "update", "update",
-                            "System Update", subtitle, size,
-                            s->elapsed_time);
-                    }
-                    shell_set_toast(s, "Update downloaded - ready to apply");
-                    PLAYOS_LOG_I("shell", "update downloaded: %s", path);
-                }
-                else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_COMPLETE) == 0) {
-                    shell_update_apply_complete(&s->update_flow);
-                    shell_refresh_boot_slot(s);
-                    shell_set_toast(s, "Update ready - restart to apply");
-                    PLAYOS_LOG_I("shell", "async: update applied");
-                }
-                else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_ERROR) == 0) {
-                    char reason[64] = {0};
-                    char toast[192];
-
-                    json_util_get_string(ev_json, "reason", reason, sizeof(reason));
-                    shell_update_error(&s->update_flow,
-                                       reason[0] ? reason : "internal");
-                    shell_downloads_fail(
-                        &s->downloads, "update",
-                        shell_update_reason_text(reason[0] ? reason : "internal"),
-                        s->elapsed_time);
-                    snprintf(toast, sizeof(toast), "Update failed: %.127s",
-                             s->update_flow.error);
-                    shell_toast_push(s, toast, 5.0);
-                    PLAYOS_LOG_W("shell", "async: update error (%s)",
-                                 reason[0] ? reason : "unknown");
-                }
+                shell_handle_trusted_event(s, ev_type, ev_json);
             } else if (r < 0) {
                 PLAYOS_LOG_W("shell", "async listener closed by init");
                 playos_trusted_disconnect(shell_listener_fd);
@@ -1918,9 +1950,9 @@ main(int argc, char *argv[])
                  * preview and toast are drawn here. */
                 if (s->elapsed_time < s->screenshot_flash_until) {
                     shell_screenshot_thumb_draw(s);
-                } else if (g_shot_thumb_loaded) {
-                    UnloadTexture(g_shot_thumb);
-                    g_shot_thumb_loaded = false;
+                } else if (s->capture && s->capture->loaded) {
+                    UnloadTexture(s->capture->thumb);
+                    s->capture->loaded = false;
                 }
 
                 if (s->elapsed_time < s->toast_until)
@@ -2004,6 +2036,13 @@ main(int argc, char *argv[])
             shell_wait_for_events(s, shell_listener_fd, 1000);
     }
 
+}
+
+static void
+shell_shutdown(struct playos_shell *s, int shell_listener_fd)
+{
+    (void)shell_listener_fd;
+
     /* ── Cleanup ── */
     if (g_exit_signal) {
         PLAYOS_LOG_I("shell", "received signal %d, exiting",
@@ -2017,10 +2056,10 @@ main(int argc, char *argv[])
     settings_flush_now(s);
     if (shell_downloads_dirty(&s->downloads))
         (void)shell_downloads_save(&s->downloads, shell_downloads_path());
-    shell_audio_shutdown();
-    if (g_shot_thumb_loaded) {
-        UnloadTexture(g_shot_thumb);
-        g_shot_thumb_loaded = false;
+    shell_audio_shutdown(s);
+    if (s->capture && s->capture->loaded) {
+        UnloadTexture(s->capture->thumb);
+        s->capture->loaded = false;
     }
 
     /* Closes the raylib window: destroys EGL surface/context, the
@@ -2041,5 +2080,23 @@ main(int argc, char *argv[])
         playos_trusted_disconnect(shell_listener_fd);
 #endif
 
+    free(s->ui_audio);
+    s->ui_audio = NULL;
+    free(s->capture);
+    s->capture = NULL;
+}
+
+int
+main(int argc, char *argv[])
+{
+    struct playos_shell shell_state;
+    struct playos_shell *s = &shell_state;
+    int shell_listener_fd = -1;
+
+    memset(s, 0, sizeof(*s));
+    if (shell_init(s, argc, argv, &shell_listener_fd) != 0)
+        return EXIT_FAILURE;
+    shell_loop(s, shell_listener_fd);
+    shell_shutdown(s, shell_listener_fd);
     return EXIT_SUCCESS;
 }

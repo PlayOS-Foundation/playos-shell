@@ -43,16 +43,31 @@ struct shell_settings {
 
 struct playos_shell;
 
-void settings_init(const char *dir);          /* production: "/data/config" */
+/* P2-S5: owned settings-store context (one per shell, embedded in
+ * struct playos_shell; no settings.c file-scope globals). */
+struct shell_settings_ctx {
+    char dir[256];
+    char sys_path[320];
+    char profiles_root[256];
+    char profile_id[33];
+    char profile_dir[360];
+    char profile_path[400];
+    bool dirty;
+    double next_flush;
+    char time_zone[40];
+};
+
+void settings_init(struct playos_shell *s, const char *dir);
 /* Sprint 21: select the active profile store. Call after flushing the old
  * profile; then settings_load()/settings_apply() applies the new profile. */
-int  settings_set_profile(const char *profile_id);
-const char *settings_profile_id(void);
+int  settings_set_profile(struct playos_shell *s, const char *profile_id);
+const char *settings_profile_id(const struct playos_shell *s);
 /* P1-S2: select `requested` when it is a valid profile id, otherwise fall
  * back to "default"; returns the canonical active id (settings_profile_id()). */
-const char *settings_canonical_profile_id(const char *requested);
+const char *settings_canonical_profile_id(struct playos_shell *s,
+                                          const char *requested);
 /* Test/diagnostics seam: where profile dirs live (production "/data/profiles"). */
-void settings_set_profiles_root(const char *root);
+void settings_set_profiles_root(struct playos_shell *s, const char *root);
 
 void settings_load(struct playos_shell *s);   /* migrate if needed, then apply */
 void settings_apply(struct playos_shell *s);
@@ -62,16 +77,17 @@ void settings_flush_now(struct playos_shell *s);
 
 /* Sprint 49: the display time zone (IANA id). The system clock stays UTC
  * (ADR-0019); this only decides what the shell renders. */
-const char *settings_time_zone(void);
-int  settings_set_time_zone(const char *zone);
+const char *settings_time_zone(struct playos_shell *s);
+int  settings_set_time_zone(const struct playos_shell *s, const char *zone);
 
 /* Sprint 40: project the display policy to the compositor's contract file
  * (/data/config/hdmi-mode). Atomic write; "mirror" when mode is NULL/empty. */
-int  settings_write_hdmi_mode(const char *mode);
+int  settings_write_hdmi_mode(const struct playos_shell *s, const char *mode);
 
 /* Sprint 98: atomic one-value plain files under the config dir
  * (/data/config/<name>, name must not contain '/'). */
-int  settings_write_plain_file(const char *name, const char *value);
+int  settings_write_plain_file(const struct playos_shell *s,
+                               const char *name, const char *value);
 
 /* Sprint 98 pure hardware-policy helpers (host-tested). */
 int  settings_cycle_battery_limit(int current, int left);
@@ -81,8 +97,8 @@ int  settings_perf_row_count(int battery_supported, int tdp_supported);
 int  settings_perf_row_kind(int row, int battery_supported, int tdp_supported);
 
 /* Test/diagnostics helpers. */
-const char *settings_path(void);
-const char *settings_profile_path(void);
-bool settings_is_dirty(void);
+const char *settings_path(const struct playos_shell *s);
+const char *settings_profile_path(const struct playos_shell *s);
+bool settings_is_dirty(const struct playos_shell *s);
 
 #endif /* PLAYOS_SETTINGS_H */

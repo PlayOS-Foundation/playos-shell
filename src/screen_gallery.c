@@ -412,17 +412,14 @@ gallery_handle_osk(struct playos_shell *s)
     }
 }
 
-void
-screen_gallery_update(struct playos_shell *s)
+static bool
+gallery_update_modal(struct playos_shell *s)
 {
-    int album_rows;
-
-    if (s->is_suspended)
-        return;
+    int album_rows = 0;
 
     if (s->gallery.osk_open) {
         gallery_handle_osk(s);
-        return;
+        return true;
     }
 
     if (s->gallery.confirm_kind == 1) {
@@ -444,7 +441,7 @@ screen_gallery_update(struct playos_shell *s)
             shell_hold_confirm_reset(&s->gallery.confirm_hold);
             s->gallery.confirm_kind = 0;
         }
-        return;
+        return true;
     }
 
     if (s->gallery.confirm_kind == 2) {
@@ -458,7 +455,7 @@ screen_gallery_update(struct playos_shell *s)
             shell_hold_confirm_reset(&s->gallery.confirm_hold);
             s->gallery.confirm_kind = 0;
         }
-        return;
+        return true;
     }
 
     if (s->gallery.modal == GK_ALBUMS) {
@@ -500,7 +497,7 @@ screen_gallery_update(struct playos_shell *s)
             shell_hold_confirm_reset(&s->gallery.confirm_hold);
             s->gallery.confirm_kind = 2;
         }
-        return;
+        return true;
     }
 
     if (s->gallery.modal == GK_MOVE) {
@@ -523,7 +520,7 @@ screen_gallery_update(struct playos_shell *s)
                     if (move_entry_to(s, &e, ""))
                         show_message(s, "Removed from album", 3.0);
                     s->gallery.modal = GK_NONE;
-                    return;
+                    return true;
                 }
                 row--;
             }
@@ -539,9 +536,15 @@ screen_gallery_update(struct playos_shell *s)
                 open_osk(s, OSK_MOVE_CREATE, 1);
             }
         }
-        return;
+        return true;
     }
 
+    return false;
+}
+
+static bool
+gallery_update_viewer(struct playos_shell *s)
+{
     if (s->gallery.viewing) {
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT) &&
             s->gallery.cursor > 0) {
@@ -558,9 +561,15 @@ screen_gallery_update(struct playos_shell *s)
             unload_full();
             load_page(s);
         }
-        return;
+        return true;
     }
 
+    return false;
+}
+
+static void
+gallery_update_grid(struct playos_shell *s)
+{
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
         enum playos_screen back = (s->previous_screen == SCREEN_MEDIA)
                                 ? SCREEN_MEDIA : SCREEN_HOME;
@@ -623,6 +632,19 @@ screen_gallery_update(struct playos_shell *s)
         s->gallery.confirm_kind = 1;
     }
 }
+
+void
+screen_gallery_update(struct playos_shell *s)
+{
+    if (s->is_suspended)
+        return;
+    if (gallery_update_modal(s))
+        return;
+    if (gallery_update_viewer(s))
+        return;
+    gallery_update_grid(s);
+}
+
 
 /* ── Drawing ───────────────────────────────────────────────────────────── */
 

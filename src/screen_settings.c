@@ -310,7 +310,7 @@ settings_change_battery_limit(struct playos_shell *s, int left)
         return;
     }
     s->hw_battery_limit = next;
-    (void)settings_write_plain_file("battery-limit", value);
+    (void)settings_write_plain_file(s, "battery-limit", value);
     shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
     PLAYOS_LOG_I("shell", "battery limit -> %d%%", next);
 }
@@ -333,7 +333,7 @@ settings_change_tdp_preset(struct playos_shell *s, int left)
         return;
     }
     snprintf(s->hw_tdp_preset, sizeof(s->hw_tdp_preset), "%s", next);
-    (void)settings_write_plain_file("tdp-preset", next);
+    (void)settings_write_plain_file(s, "tdp-preset", next);
     shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
     PLAYOS_LOG_I("shell", "tdp preset -> %s", next);
 }
@@ -351,7 +351,7 @@ settings_change_panel_overdrive(struct playos_shell *s)
         return;
     }
     s->hw_panel_overdrive = next;
-    (void)settings_write_plain_file("panel-overdrive", value);
+    (void)settings_write_plain_file(s, "panel-overdrive", value);
     shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
     PLAYOS_LOG_I("shell", "panel overdrive -> %d", next);
 }
@@ -426,103 +426,98 @@ screen_settings_enter(struct playos_shell *s)
     shell_refresh_boot_slot(s);
 }
 
-void
-screen_settings_update(struct playos_shell *s)
+static void
+settings_update_hub(struct playos_shell *s)
 {
-    if (s->settings_storage_summary[0] == '\0' ||
-        s->elapsed_time >= s->settings_storage_refresh_at)
-        settings_storage_refresh(s);
+    /* S115: the hub shows the Bluetooth card summary, so poll status at
+     * 1 Hz while the Settings hub is visible. */
+    if (s->settings_bt_next_poll <= s->elapsed_time) {
+        s->settings_bt_next_poll = s->elapsed_time + 1.0;
+        settings_bt_poll(s);
+    }
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
+        s->settings_hub_cursor = settings_hub_move_h(
+            s->settings_hub_cursor, -1, SETTINGS_HUB_CARDS);
+        shell_ui_tone_play(s, SHELL_TONE_MOVE);
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
+        s->settings_hub_cursor = settings_hub_move_h(
+            s->settings_hub_cursor, 1, SETTINGS_HUB_CARDS);
+        shell_ui_tone_play(s, SHELL_TONE_MOVE);
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
+        if (settings_hub_card_row(s->settings_hub_cursor) == 0) {
+            shell_topbar_focus_enter(s);
+            return;
+        }
+        s->settings_hub_cursor = settings_hub_move_v(
+            s->settings_hub_cursor, -1, SETTINGS_HUB_CARDS);
+        shell_ui_tone_play(s, SHELL_TONE_MOVE);
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
+        int prev = s->settings_hub_cursor;
 
-    if (s->power_confirm || s->update_restart_confirm) {
-        screen_system_update_modal(s);
-        return;
+        s->settings_hub_cursor = settings_hub_move_v(
+            s->settings_hub_cursor, 1, SETTINGS_HUB_CARDS);
+        if (s->settings_hub_cursor != prev)
+            shell_ui_tone_play(s, SHELL_TONE_MOVE);
     }
 
-    if (!s->settings_hub_open) {
-        /* S115: the hub shows the Bluetooth card summary, so poll status at
-         * 1 Hz while the Settings hub is visible. */
-        if (s->settings_bt_next_poll <= s->elapsed_time) {
-            s->settings_bt_next_poll = s->elapsed_time + 1.0;
-            settings_bt_poll(s);
-        }
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT)) {
-            s->settings_hub_cursor = settings_hub_move_h(
-                s->settings_hub_cursor, -1, SETTINGS_HUB_CARDS);
-            shell_ui_tone_play(s, SHELL_TONE_MOVE);
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT)) {
-            s->settings_hub_cursor = settings_hub_move_h(
-                s->settings_hub_cursor, 1, SETTINGS_HUB_CARDS);
-            shell_ui_tone_play(s, SHELL_TONE_MOVE);
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
-            if (settings_hub_card_row(s->settings_hub_cursor) == 0) {
-                shell_topbar_focus_enter(s);
-                return;
-            }
-            s->settings_hub_cursor = settings_hub_move_v(
-                s->settings_hub_cursor, -1, SETTINGS_HUB_CARDS);
-            shell_ui_tone_play(s, SHELL_TONE_MOVE);
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
-            int prev = s->settings_hub_cursor;
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        int idx = s->settings_hub_cursor;
+        int tab = settings_area_tab(idx);
 
-            s->settings_hub_cursor = settings_hub_move_v(
-                s->settings_hub_cursor, 1, SETTINGS_HUB_CARDS);
-            if (s->settings_hub_cursor != prev)
-                shell_ui_tone_play(s, SHELL_TONE_MOVE);
+        shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+        if (tab >= 0) {
+            settings_open_area(s, tab);
+        } else if (idx == 6) {
+            shell_switch_screen(s, SCREEN_NETWORK);
+        } else if (idx == 7) {
+            shell_switch_screen(s, SCREEN_STORAGE);
+        } else if (idx == 8) {
+            shell_switch_screen(s, SCREEN_SYSTEM);
         }
-
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            int idx = s->settings_hub_cursor;
-            int tab = settings_area_tab(idx);
-
-            shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
-            if (tab >= 0) {
-                settings_open_area(s, tab);
-            } else if (idx == 6) {
-                shell_switch_screen(s, SCREEN_NETWORK);
-            } else if (idx == 7) {
-                shell_switch_screen(s, SCREEN_STORAGE);
-            } else if (idx == 8) {
-                shell_switch_screen(s, SCREEN_SYSTEM);
-            }
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            shell_switch_screen(s, SCREEN_HOME);
-        }
-        return;
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+        shell_switch_screen(s, SCREEN_HOME);
     }
+    return;
+}
 
-    if (s->settings_font_open) {
-        int count = shell_font_count();
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP))
-            s->settings_font_cursor =
-                (s->settings_font_cursor + count - 1) % count;
-        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN))
-            s->settings_font_cursor =
-                (s->settings_font_cursor + 1) % count;
-        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            const struct shell_font_desc *fd =
-                shell_font_at(s->settings_font_cursor);
-            if (fd) {
-                if (render_font_family_available(fd->id)) {
-                    shell_font_apply(fd->id);
-                    settings_mark_dirty(s);
-                    shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
-                } else {
-                    shell_toast_push(s, "Font files are unavailable", 2.2);
-                    shell_ui_tone_play(s, SHELL_TONE_ERROR);
-                }
+static void
+settings_update_font(struct playos_shell *s)
+{
+    int count = shell_font_count();
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP))
+        s->settings_font_cursor =
+            (s->settings_font_cursor + count - 1) % count;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN))
+        s->settings_font_cursor =
+            (s->settings_font_cursor + 1) % count;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        const struct shell_font_desc *fd =
+            shell_font_at(s->settings_font_cursor);
+        if (fd) {
+            if (render_font_family_available(fd->id)) {
+                shell_font_apply(fd->id);
+                settings_mark_dirty(s);
+                shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+            } else {
+                shell_toast_push(s, "Font files are unavailable", 2.2);
+                shell_ui_tone_play(s, SHELL_TONE_ERROR);
             }
-            s->settings_font_open = 0;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            s->settings_font_open = 0;
-            shell_ui_tone_play(s, SHELL_TONE_BACK);
         }
-        return;
+        s->settings_font_open = 0;
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+        s->settings_font_open = 0;
+        shell_ui_tone_play(s, SHELL_TONE_BACK);
     }
+    return;
+}
 
+static bool
+settings_update_tabs(struct playos_shell *s)
+{
     if ((s->settings_tab == TAB_AUDIO || s->settings_tab == TAB_INPUT) &&
         shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
         shell_topbar_focus_enter(s);
-        return;
+        return true;
     }
 
     if (s->settings_hub_cursor == 5)
@@ -530,11 +525,11 @@ screen_settings_update(struct playos_shell *s)
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_L1)) {
         settings_select_tab(s, (s->settings_tab + TAB_COUNT - 1) % TAB_COUNT);
-        return;
+        return true;
     }
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_R1)) {
         settings_select_tab(s, (s->settings_tab + 1) % TAB_COUNT);
-        return;
+        return true;
     }
 
     if (s->settings_tab == TAB_DISPLAY) {
@@ -558,7 +553,7 @@ screen_settings_update(struct playos_shell *s)
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
             if (*cursor == 0) {
                 shell_topbar_focus_enter(s);
-                return;
+                return true;
             }
             (*cursor)--;
         }
@@ -577,7 +572,7 @@ screen_settings_update(struct playos_shell *s)
                 external = !external;
                 snprintf(s->hdmi_mode, sizeof(s->hdmi_mode), "%s",
                          external ? "external" : "mirror");
-                (void)settings_write_hdmi_mode(s->hdmi_mode);
+                (void)settings_write_hdmi_mode(s, s->hdmi_mode);
                 settings_mark_dirty(s);
             }
         } else if (*cursor == 2 && s->hw_cap_panel_overdrive) {
@@ -598,7 +593,7 @@ screen_settings_update(struct playos_shell *s)
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
             if (*cursor == 0) {
                 shell_topbar_focus_enter(s);
-                return;
+                return true;
             }
             (*cursor)--;
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
@@ -659,7 +654,7 @@ screen_settings_update(struct playos_shell *s)
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP)) {
             if (*cursor == 0) {
                 shell_topbar_focus_enter(s);
-                return;
+                return true;
             }
             (*cursor)--;
         }
@@ -750,15 +745,46 @@ screen_settings_update(struct playos_shell *s)
 
     } else if (s->settings_tab == TAB_BLUETOOTH) {
         if (settings_bt_update(s))
-            return;
+            return true;
     }
+        return false;}
 
+static void
+settings_update_back(struct playos_shell *s)
+{
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
         s->settings_hub_cursor = settings_hub_from_tab(s->settings_tab);
         s->settings_hub_open = 0;
         s->settings_content_scroll = 0.0f;
         s->settings_tab_scroll = 0.0f;
+    }}
+
+void
+screen_settings_update(struct playos_shell *s)
+{
+    if (s->settings_storage_summary[0] == '\0' ||
+        s->elapsed_time >= s->settings_storage_refresh_at)
+        settings_storage_refresh(s);
+
+    if (s->power_confirm || s->update_restart_confirm) {
+        screen_system_update_modal(s);
+        return;
     }
+
+    if (!s->settings_hub_open) {
+        settings_update_hub(s);
+        return;
+    }
+
+    if (s->settings_font_open) {
+        settings_update_font(s);
+        return;
+    }
+
+    if (settings_update_tabs(s))
+        return;
+
+    settings_update_back(s);
 }
 
 struct settings_layout {

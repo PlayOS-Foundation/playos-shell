@@ -34,6 +34,8 @@
 #include "playos/playos_display.h"
 
 struct cloud_worker;
+struct shell_ui_audio;
+struct shell_capture;
 /* Forward declaration: bound by the Raylib PlayOS backend (rcore_playos.c)
  * and consumed by main.c for the trusted-shell registration handshake. */
 struct playos_manager_v1;
@@ -123,6 +125,11 @@ struct playos_shell {
     struct shell_store_sources_state store_sources;
     struct shell_store_downloads_state store_downloads;
     struct cloud_worker            *cloud_worker;
+    /* P2-S5: raylib-aware runtime blocks (defined in main.c; shell.h stays
+     * raylib-free) and the owned settings-store context. */
+    struct shell_ui_audio          *ui_audio;
+    struct shell_capture           *capture;
+    struct shell_settings_ctx       settings_ctx;
     int    cloud_generation;      /* monotonic request generation (S113) */
     int    gd_cloud_cursor;       /* Game Detail focus: 0 launch, 1 trophies, 2 boards */
     int    gd_cloud_has_trophies;

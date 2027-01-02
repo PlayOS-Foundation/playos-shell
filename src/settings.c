@@ -40,14 +40,6 @@
 #define SETTINGS_MAX_BYTES 16384
 #define SETTINGS_VERSION   1
 
-static char g_dir[256];
-static char g_sys_path[320];
-static char g_profiles_root[256];
-static char g_profile_id[33] = "default";
-static char g_profile_dir[360];
-static char g_profile_path[400];
-static bool g_dirty;
-static double g_next_flush;
 
 static const char *const k_themes[] = {
     "blue", "dark", "high-contrast", "oled", "midnight"
@@ -89,49 +81,50 @@ profile_id_valid(const char *id)
 }
 
 static void
-ensure_roots(void)
+ensure_roots(struct shell_settings_ctx *c)
 {
-    if (g_dir[0] == '\0')
-        (void)shell_data_path(g_dir, sizeof(g_dir), "config");
-    if (g_profiles_root[0] == '\0')
-        (void)shell_data_path(g_profiles_root, sizeof(g_profiles_root), "profiles");
+    if (c->dir[0] == '\0')
+        (void)shell_data_path(c->dir, sizeof(c->dir), "config");
+    if (c->profiles_root[0] == '\0')
+        (void)shell_data_path(c->profiles_root, sizeof(c->profiles_root),
+                              "profiles");
 }
 
 static void
-make_paths(void)
+make_paths(struct shell_settings_ctx *c)
 {
-    ensure_roots();
-    snprintf(g_sys_path, sizeof(g_sys_path), "%s/settings.json", g_dir);
-    if (!profile_id_valid(g_profile_id))
-        snprintf(g_profile_id, sizeof(g_profile_id), "default");
-    snprintf(g_profile_dir, sizeof(g_profile_dir), "%s/%s/settings",
-             g_profiles_root, g_profile_id);
-    snprintf(g_profile_path, sizeof(g_profile_path), "%s/settings.json",
-             g_profile_dir);
+    ensure_roots(c);
+    snprintf(c->sys_path, sizeof(c->sys_path), "%s/settings.json", c->dir);
+    if (!profile_id_valid(c->profile_id))
+        snprintf(c->profile_id, sizeof(c->profile_id), "default");
+    snprintf(c->profile_dir, sizeof(c->profile_dir), "%s/%s/settings",
+             c->profiles_root, c->profile_id);
+    snprintf(c->profile_path, sizeof(c->profile_path), "%s/settings.json",
+             c->profile_dir);
 }
 
 const char *
-settings_path(void)
+settings_path(const struct playos_shell *s)
 {
-    return g_sys_path;
+    return s ? s->settings_ctx.sys_path : "";
 }
 
 const char *
-settings_profile_path(void)
+settings_profile_path(const struct playos_shell *s)
 {
-    return g_profile_path;
+    return s ? s->settings_ctx.profile_path : "";
 }
 
 const char *
-settings_profile_id(void)
+settings_profile_id(const struct playos_shell *s)
 {
-    return g_profile_id;
+    return s ? s->settings_ctx.profile_id : "";
 }
 
 bool
-settings_is_dirty(void)
+settings_is_dirty(const struct playos_shell *s)
 {
-    return g_dirty;
+    return s && s->settings_ctx.dirty;
 }
 
 static int
@@ -306,10 +299,11 @@ parse_profile_fields(const char *json, struct shell_settings *st)
 /* ── Legacy migration ─────────────────────────────────────────────────── */
 
 static int
-read_line_file(const char *name, char *out, size_t out_sz)
+read_line_file(const struct shell_settings_ctx *c, const char *name,
+               char *out, size_t out_sz)
 {
     char path[320];
-    snprintf(path, sizeof(path), "%s/%s", g_dir, name);
+    snprintf(path, sizeof(path), "%s/%s", c->dir, name);
 
     FILE *f = fopen(path, "r");
     if (!f)
@@ -324,10 +318,10 @@ read_line_file(const char *name, char *out, size_t out_sz)
 }
 
 static int
-read_bool_file(const char *name, bool *out)
+read_bool_file(const struct shell_settings_ctx *c, const char *name, bool *out)
 {
     char buf[8];
-    if (read_line_file(name, buf, sizeof(buf)) != 0)
+    if (read_line_file(c, name, buf, sizeof(buf)) != 0)
         return -1;
     if (buf[0] == '1') { *out = true;  return 0; }
     if (buf[0] == '0') { *out = false; return 0; }
@@ -335,24 +329,24 @@ read_bool_file(const char *name, bool *out)
 }
 
 static int
-migrate_legacy(struct shell_settings *st)
+migrate_legacy(const struct shell_settings_ctx *c, struct shell_settings *st)
 {
     char buf[64];
     int found = 0;
 
-    if (read_line_file("theme", buf, sizeof(buf)) == 0 &&
+    if (read_line_file(c, "theme", buf, sizeof(buf)) == 0 &&
         in_list(buf, k_themes, sizeof(k_themes) / sizeof(k_themes[0]))) {
         snprintf(st->theme, sizeof(st->theme), "%.*s", (int)sizeof(st->theme) - 1, buf);
         found = 1;
     }
 
-    if (read_line_file("accent", buf, sizeof(buf)) == 0 &&
+    if (read_line_file(c, "accent", buf, sizeof(buf)) == 0 &&
         in_list(buf, k_accents, sizeof(k_accents) / sizeof(k_accents[0]))) {
         snprintf(st->accent, sizeof(st->accent), "%.*s", (int)sizeof(st->accent) - 1, buf);
         found = 1;
     }
 
-    if (read_line_file("status-bar", buf, sizeof(buf)) == 0) {
+    if (read_line_file(c, "status-bar", buf, sizeof(buf)) == 0) {
         if (strcmp(buf, "compact") == 0) {
             snprintf(st->status_bar, sizeof(st->status_bar), "compact");
             found = 1;
@@ -365,15 +359,15 @@ migrate_legacy(struct shell_settings *st)
         }
     }
 
-    if (read_bool_file("screenshot", &st->screenshot) == 0)
+    if (read_bool_file(c, "screenshot", &st->screenshot) == 0)
         found = 1;
-    if (read_bool_file("reduce-motion", &st->reduce_motion) == 0)
+    if (read_bool_file(c, "reduce-motion", &st->reduce_motion) == 0)
         found = 1;
-    if (read_bool_file("ui-sounds", &st->ui_sounds) == 0)
+    if (read_bool_file(c, "ui-sounds", &st->ui_sounds) == 0)
         found = 1;
 
     char path[320];
-    snprintf(path, sizeof(path), "%s/favorites", g_dir);
+    snprintf(path, sizeof(path), "%s/favorites", c->dir);
     FILE *f = fopen(path, "r");
     if (f) {
         char line[SETTINGS_FAVORITE_LEN + 8];
@@ -511,21 +505,23 @@ save_json(const char *path, const char *json,
 }
 
 static int
-save_system_store(const struct shell_settings *st)
+save_system_store(const struct shell_settings_ctx *c,
+                  const struct shell_settings *st)
 {
     char json[SETTINGS_MAX_BYTES];
     if (build_system_json(json, sizeof(json), st) != 0)
         return -1;
-    return save_json(g_sys_path, json, parse_system_fields, st);
+    return save_json(c->sys_path, json, parse_system_fields, st);
 }
 
 static int
-save_profile_store(const struct shell_settings *st)
+save_profile_store(const struct shell_settings_ctx *c,
+                   const struct shell_settings *st)
 {
     char json[SETTINGS_MAX_BYTES];
     if (build_profile_json(json, sizeof(json), st) != 0)
         return -1;
-    return save_json(g_profile_path, json, parse_profile_fields, st);
+    return save_json(c->profile_path, json, parse_profile_fields, st);
 }
 
 /* Load one JSON store. Returns 0 ok, 1 missing, -1 corrupt/unreadable. */
@@ -598,7 +594,7 @@ apply_to_shell(struct playos_shell *s, const struct shell_settings *st)
     s->status_hz = st->status_hz;
     s->waves_stars = st->waves_stars;
     snprintf(s->hdmi_mode, sizeof(s->hdmi_mode), "%s", st->hdmi_mode);
-    (void)settings_write_hdmi_mode(s->hdmi_mode);
+    (void)settings_write_hdmi_mode(s, s->hdmi_mode);
     s->screenshot_enabled = st->screenshot;
     s->reduce_motion = st->reduce_motion;
 
@@ -641,6 +637,7 @@ apply_to_shell(struct playos_shell *s, const struct shell_settings *st)
 void
 settings_apply(struct playos_shell *s)
 {
+    struct shell_settings_ctx *c = &s->settings_ctx;
     struct shell_settings st;
     char json[SETTINGS_MAX_BYTES];
     int sys_rc;
@@ -649,7 +646,8 @@ settings_apply(struct playos_shell *s)
     set_defaults(&st);
 
     /* System store: combined legacy files still carry these keys too. */
-    sys_rc = load_json(g_sys_path, json, sizeof(json), parse_system_fields, &st);
+    sys_rc = load_json(c->sys_path, json, sizeof(json), parse_system_fields,
+                       &st);
     if (sys_rc < 0) {
         /* corrupt with no usable backup: defaults */
         set_defaults(&st);
@@ -663,12 +661,12 @@ settings_apply(struct playos_shell *s)
         struct shell_settings combined = st;
         char sys_json[SETTINGS_MAX_BYTES];
         int have_sys_json = (sys_rc == 0) &&
-            load_json(g_sys_path, sys_json, sizeof(sys_json),
+            load_json(c->sys_path, sys_json, sizeof(sys_json),
                       parse_system_fields, &combined) == 0;
 
-        prof_rc = load_json(g_profile_path, json, sizeof(json),
+        prof_rc = load_json(c->profile_path, json, sizeof(json),
                             parse_profile_fields, &st);
-        if (prof_rc != 0 && strcmp(g_profile_id, "default") == 0) {
+        if (prof_rc != 0 && strcmp(c->profile_id, "default") == 0) {
             int migrated = 0;
             if (have_sys_json && strstr(sys_json, "\"theme\"") != NULL &&
                 settings_version_ok(sys_json)) {
@@ -686,12 +684,12 @@ settings_apply(struct playos_shell *s)
                 st.ui_sounds = old.ui_sounds;
                 migrated = 1;
                 /* Slim the system file to system keys only. */
-                (void)save_system_store(&st);
+                (void)save_system_store(c, &st);
             }
             if (!migrated) {
-                (void)migrate_legacy(&st);
+                (void)migrate_legacy(c, &st);
             }
-            if (save_profile_store(&st) != 0)
+            if (save_profile_store(c, &st) != 0)
                 PLAYOS_LOG_W("settings", "profile store save failed");
         } else if (prof_rc < 0) {
             PLAYOS_LOG_W("settings", "profile store unusable; defaults applied");
@@ -699,7 +697,7 @@ settings_apply(struct playos_shell *s)
     }
 
     if (sys_rc == 1)
-        (void)save_system_store(&st);
+        (void)save_system_store(c, &st);
 
     apply_to_shell(s, &st);
     load_hw_policy(s);
@@ -739,7 +737,7 @@ capture_store(struct playos_shell *s, struct shell_settings *st)
                      ? s->audio_volume_percent : -1;
     /* Sprint 49: the zone is not part of the shell's UI state, so carry it
      * over explicitly — otherwise a theme switch would reset it to UTC. */
-    snprintf(st->time_zone, sizeof(st->time_zone), "%s", settings_time_zone());
+    snprintf(st->time_zone, sizeof(st->time_zone), "%s", settings_time_zone(s));
     st->favorite_count = s->favorite_count;
     for (int i = 0; i < s->favorite_count && i < SETTINGS_MAX_FAVORITES; i++)
         snprintf(st->favorites[i], SETTINGS_FAVORITE_LEN, "%s",
@@ -747,17 +745,19 @@ capture_store(struct playos_shell *s, struct shell_settings *st)
 }
 
 int
-settings_write_hdmi_mode(const char *mode)
+settings_write_hdmi_mode(const struct playos_shell *s, const char *mode)
 {
     char path[340], tmp[340];
 
+    if (!s)
+        return -1;
     if (!mode || !mode[0])
         mode = "mirror";
     if (strcmp(mode, "external") != 0)
         mode = "mirror";
 
-    snprintf(path, sizeof(path), "%s/hdmi-mode", g_dir);
-    snprintf(tmp, sizeof(tmp), "%s/hdmi-mode.tmp", g_dir);
+    snprintf(path, sizeof(path), "%s/hdmi-mode", s->settings_ctx.dir);
+    snprintf(tmp, sizeof(tmp), "%s/hdmi-mode.tmp", s->settings_ctx.dir);
 
     FILE *f = fopen(tmp, "w");
     if (!f)
@@ -773,17 +773,22 @@ settings_write_hdmi_mode(const char *mode)
 }
 
 int
-settings_write_plain_file(const char *name, const char *value)
+settings_write_plain_file(const struct playos_shell *s, const char *name,
+                          const char *value)
 {
     char path[340], tmp[340];
+    const char *dir;
     FILE *f;
     int ok;
 
+    if (!s)
+        return -1;
+    dir = s->settings_ctx.dir;
     if (!name || !name[0] || strchr(name, '/') != NULL || !value)
         return -1;
-    if (snprintf(path, sizeof(path), "%s/%s", g_dir, name) >=
+    if (snprintf(path, sizeof(path), "%s/%s", dir, name) >=
             (int)sizeof(path) ||
-        snprintf(tmp, sizeof(tmp), "%s/%s.tmp", g_dir, name) >=
+        snprintf(tmp, sizeof(tmp), "%s/%s.tmp", dir, name) >=
             (int)sizeof(tmp))
         return -1;
     f = fopen(tmp, "w");
@@ -800,7 +805,8 @@ settings_write_plain_file(const char *name, const char *value)
 }
 
 static int
-read_plain_line(const char *name, char *out, size_t out_sz)
+read_plain_line(const struct shell_settings_ctx *c, const char *name,
+                char *out, size_t out_sz)
 {
     char path[340];
     FILE *f;
@@ -808,7 +814,7 @@ read_plain_line(const char *name, char *out, size_t out_sz)
 
     if (!name || !out || out_sz == 0)
         return -1;
-    if (snprintf(path, sizeof(path), "%s/%s", g_dir, name) >=
+    if (snprintf(path, sizeof(path), "%s/%s", c->dir, name) >=
         (int)sizeof(path))
         return -1;
     f = fopen(path, "r");
@@ -834,7 +840,7 @@ load_hw_policy(struct playos_shell *s)
     char buf[32];
 
     s->hw_battery_limit = 100;
-    if (read_plain_line("battery-limit", buf, sizeof(buf)) == 0) {
+    if (read_plain_line(&s->settings_ctx, "battery-limit", buf, sizeof(buf)) == 0) {
         int v = atoi(buf);
         if (v == 60 || v == 80 || v == 100)
             s->hw_battery_limit = v;
@@ -844,7 +850,7 @@ load_hw_policy(struct playos_shell *s)
     }
 
     snprintf(s->hw_tdp_preset, sizeof(s->hw_tdp_preset), "auto");
-    if (read_plain_line("tdp-preset", buf, sizeof(buf)) == 0) {
+    if (read_plain_line(&s->settings_ctx, "tdp-preset", buf, sizeof(buf)) == 0) {
         if (strcmp(buf, "auto") == 0 || strcmp(buf, "low") == 0 ||
             strcmp(buf, "balanced") == 0 || strcmp(buf, "performance") == 0)
             snprintf(s->hw_tdp_preset, sizeof(s->hw_tdp_preset), "%.15s", buf);
@@ -854,7 +860,7 @@ load_hw_policy(struct playos_shell *s)
     }
 
     s->hw_panel_overdrive = 0;
-    if (read_plain_line("panel-overdrive", buf, sizeof(buf)) == 0) {
+    if (read_plain_line(&s->settings_ctx, "panel-overdrive", buf, sizeof(buf)) == 0) {
         if (strcmp(buf, "0") == 0 || strcmp(buf, "1") == 0)
             s->hw_panel_overdrive = atoi(buf);
         else
@@ -932,110 +938,128 @@ settings_perf_row_kind(int row, int battery_supported, int tdp_supported)
 void
 settings_mark_dirty(struct playos_shell *s)
 {
-    (void)s;
-    g_dirty = true;
+    if (s)
+        s->settings_ctx.dirty = true;
 }
 
 /* ── Sprint 47: clock display offset ──────────────────────────────────── */
 
 static void
-load_system_raw(struct shell_settings *st)
+load_system_raw(const struct shell_settings_ctx *c, struct shell_settings *st)
 {
     char json[SETTINGS_MAX_BYTES];
 
     set_defaults(st);
-    if (load_json(g_sys_path, json, sizeof(json), parse_system_fields, st) < 0)
+    if (load_json(c->sys_path, json, sizeof(json), parse_system_fields, st) < 0)
         set_defaults(st);
 }
 
 const char *
-settings_time_zone(void)
+settings_time_zone(struct playos_shell *s)
 {
-    static char zone[40];
     struct shell_settings st;
 
-    load_system_raw(&st);
-    snprintf(zone, sizeof(zone), "%s", st.time_zone);
-    return zone;
+    if (!s)
+        return "";
+    load_system_raw(&s->settings_ctx, &st);
+    snprintf(s->settings_ctx.time_zone, sizeof(s->settings_ctx.time_zone),
+             "%s", st.time_zone);
+    return s->settings_ctx.time_zone;
 }
 
 int
-settings_set_time_zone(const char *tz)
+settings_set_time_zone(const struct playos_shell *s, const char *tz)
 {
     struct shell_settings st;
 
-    if (!tz_valid(tz))
+    if (!s || !tz_valid(tz))
         return -1;
-    load_system_raw(&st);
+    load_system_raw(&s->settings_ctx, &st);
     snprintf(st.time_zone, sizeof(st.time_zone), "%s", tz);
-    return save_system_store(&st);
+    return save_system_store(&s->settings_ctx, &st);
 }
 
 void
 settings_flush(struct playos_shell *s)
 {
+    struct shell_settings_ctx *c;
     struct shell_settings st;
 
-    if (!g_dirty || s->elapsed_time < g_next_flush)
+    if (!s)
+        return;
+    c = &s->settings_ctx;
+    if (!c->dirty || s->elapsed_time < c->next_flush)
         return;
 
     capture_store(s, &st);
-    if (save_system_store(&st) != 0)
+    if (save_system_store(c, &st) != 0)
         PLAYOS_LOG_W("settings", "system save failed");
-    if (save_profile_store(&st) != 0)
+    if (save_profile_store(c, &st) != 0)
         PLAYOS_LOG_W("settings", "profile save failed");
-    g_dirty = false;
-    g_next_flush = s->elapsed_time + 1.0;
+    c->dirty = false;
+    c->next_flush = s->elapsed_time + 1.0;
 }
 
 void
 settings_flush_now(struct playos_shell *s)
 {
+    struct shell_settings_ctx *c;
     struct shell_settings st;
 
-    if (!g_dirty)
+    if (!s)
+        return;
+    c = &s->settings_ctx;
+    if (!c->dirty)
         return;
     capture_store(s, &st);
-    (void)save_system_store(&st);
-    (void)save_profile_store(&st);
-    g_dirty = false;
+    (void)save_system_store(c, &st);
+    (void)save_profile_store(c, &st);
+    c->dirty = false;
 }
 
 void
-settings_init(const char *dir)
+settings_init(struct playos_shell *s, const char *dir)
 {
-    g_dir[0] = '\0';
-    g_profiles_root[0] = '\0';
+    struct shell_settings_ctx *c;
+
+    if (!s)
+        return;
+    c = &s->settings_ctx;
+    memset(c, 0, sizeof(*c));
     if (dir && dir[0])
-        snprintf(g_dir, sizeof(g_dir), "%s", dir);
-    snprintf(g_profile_id, sizeof(g_profile_id), "default");
-    make_paths();
-    g_dirty = false;
-    g_next_flush = 0.0;
+        snprintf(c->dir, sizeof(c->dir), "%s", dir);
+    snprintf(c->profile_id, sizeof(c->profile_id), "default");
+    make_paths(c);
+    c->dirty = false;
+    c->next_flush = 0.0;
 }
 
 void
-settings_set_profiles_root(const char *root)
+settings_set_profiles_root(struct playos_shell *s, const char *root)
 {
+    if (!s)
+        return;
     if (root && root[0])
-        snprintf(g_profiles_root, sizeof(g_profiles_root), "%s", root);
-    make_paths();
+        snprintf(s->settings_ctx.profiles_root,
+                 sizeof(s->settings_ctx.profiles_root), "%s", root);
+    make_paths(&s->settings_ctx);
 }
 
 int
-settings_set_profile(const char *profile_id)
+settings_set_profile(struct playos_shell *s, const char *profile_id)
 {
-    if (!profile_id_valid(profile_id))
+    if (!s || !profile_id_valid(profile_id))
         return -1;
-    snprintf(g_profile_id, sizeof(g_profile_id), "%s", profile_id);
-    make_paths();
+    snprintf(s->settings_ctx.profile_id,
+             sizeof(s->settings_ctx.profile_id), "%s", profile_id);
+    make_paths(&s->settings_ctx);
     return 0;
 }
 
 const char *
-settings_canonical_profile_id(const char *requested)
+settings_canonical_profile_id(struct playos_shell *s, const char *requested)
 {
-    if (settings_set_profile(requested) != 0)
-        (void)settings_set_profile("default");
-    return settings_profile_id();
+    if (settings_set_profile(s, requested) != 0)
+        (void)settings_set_profile(s, "default");
+    return settings_profile_id(s);
 }

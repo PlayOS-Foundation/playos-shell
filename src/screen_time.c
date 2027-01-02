@@ -124,7 +124,7 @@ screen_time_enter(struct playos_shell *s)
 {
     shell_time_state_reset(&s->time);
     s->time.sel = TIME_ROW_SYNC;
-    snprintf(s->time.zone, sizeof(s->time.zone), "%s", settings_time_zone());
+    snprintf(s->time.zone, sizeof(s->time.zone), "%s", settings_time_zone(s));
     time_refresh(s);
 }
 
@@ -152,7 +152,7 @@ choose_zone(struct playos_shell *s, int index)
     char msg[96];
 
     s->time.picking = 0;
-    if (settings_set_time_zone(id) != 0) {
+    if (settings_set_time_zone(s, id) != 0) {
         shell_set_toast(s, "Could not save the time zone");
         return;
     }

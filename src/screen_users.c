@@ -209,7 +209,7 @@ users_sign_in(struct playos_shell *s, const char *id, const char *name,
     /* P1-S2: validate once and use the canonical id everywhere (state and
      * PLAYOS_PROFILE_ID); an invalid request falls back to "default". */
     {
-        const char *canon = settings_canonical_profile_id(id);
+        const char *canon = settings_canonical_profile_id(s, id);
         char pid[33];
 
         if (!canon || !canon[0])
@@ -491,11 +491,185 @@ users_anim_tick(struct playos_shell *s)
                                      shell_motion_enabled(s));
 }
 
+static void
+users_update_picker(struct playos_shell *s)
+{
+int total = s->users.count + 2;
+
+
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) ||
+        shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT))
+        s->users.cursor = (s->users.cursor + total - 1) % total;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) ||
+             shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT))
+        s->users.cursor = (s->users.cursor + 1) % total;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_L1)) {
+        s->users.cursor = (s->users.cursor + total - 1) % total;
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_R1)) {
+        s->users.cursor = (s->users.cursor + 1) % total;
+    }
+
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        users_activate_tile(s, s->users.cursor);
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
+        if (s->users.cursor >= 1 && s->users.cursor <= s->users.count) {
+            int u = s->users.cursor - 1;
+            snprintf(s->users.target_id, sizeof(s->users.target_id), "%s",
+                     s->users.users[u].id);
+            snprintf(s->users.target_name, sizeof(s->users.target_name), "%s",
+                     s->users.users[u].name);
+            snprintf(s->users.target_color, sizeof(s->users.target_color), "%s",
+                     s->users.users[u].color);
+            s->users.manage_cursor = 0;
+            s->users.mode = UM_MANAGE;
+        } else {
+            show_message(s, "Guest and Create New User cannot be managed");
+        }
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+        if (s->users_from_switch) {
+            s->users_from_switch = 0;
+            shell_switch_screen(s, SCREEN_HOME);
+        }
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST) ||
+               shell_input_button_pressed(s, PLAYOS_BUTTON_START)) {
+        s->users.power_cursor = 0;
+        s->users.power_confirm = 0;
+        shell_hold_confirm_reset(&s->users.power_hold);
+        s->users.target_color[0] = '\0';
+        s->users.mode = UM_POWER;
+    }
+    return;
+}
+
+static void
+users_update_power(struct playos_shell *s)
+{
+
+    if (s->users.power_confirm) {
+        if (shell_hold_confirm_update(&s->users.power_hold,
+                shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
+                s->elapsed_time, SHELL_HOLD_CONFIRM_DEFAULT_S)) {
+            int cursor = s->users.power_cursor;
+            settings_flush_now(s);
+#ifdef PLAYOS_TRUSTED_IPC
+            if (cursor == 1) {
+                PLAYOS_LOG_I("users", "power: restart confirmed");
+                playos_trusted_reboot(-1);
+            } else {
+                PLAYOS_LOG_I("users", "power: power-off confirmed");
+                playos_trusted_shutdown(-1);
+            }
+#endif
+            shell_hold_confirm_reset(&s->users.power_hold);
+            s->users.power_confirm = 0;
+            s->users.mode = UM_PICKER;
+        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+            shell_hold_confirm_reset(&s->users.power_hold);
+            s->users.power_confirm = 0;
+        }
+        return;
+    }
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) &&
+        s->users.power_cursor > 0)
+        s->users.power_cursor--;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
+             s->users.power_cursor < 2)
+        s->users.power_cursor++;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+        s->users.mode = UM_PICKER;
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        if (s->users.power_cursor == 0) {
+            settings_flush_now(s);
+#ifdef PLAYOS_TRUSTED_IPC
+            PLAYOS_LOG_I("users", "power: rest mode requested");
+            (void)playos_trusted_suspend(-1);
+#endif
+            s->users.mode = UM_PICKER;
+        } else {
+            s->users.power_confirm = 1;
+            shell_hold_confirm_reset(&s->users.power_hold);
+        }
+    }
+    return;
+}
+
+static void
+users_update_manage(struct playos_shell *s)
+{
+
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) &&
+        s->users.manage_cursor > 0)
+        s->users.manage_cursor--;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
+             s->users.manage_cursor < 2)
+        s->users.manage_cursor++;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+        s->users.mode = UM_PICKER;
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        if (s->users.manage_cursor == 0) {
+            users_open_osk(s, OSK_RENAME);
+            if (s->users.osk_open)
+                s->users.mode = UM_PICKER;
+        } else if (s->users.manage_cursor == 1) {
+            s->users.pending_create = 0;
+            s->users.color_cursor = color_index(s->users.target_color);
+            s->users.mode = UM_COLOR;
+        } else {
+            s->users.delete_cursor = 0;
+            shell_hold_confirm_reset(&s->users.delete_hold);
+            s->users.mode = UM_DELETE;
+        }
+    }
+    return;
+}
+
+static void
+users_update_color(struct playos_shell *s)
+{
+
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT))
+        s->users.color_cursor = (s->users.color_cursor + 7) % 8;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT))
+        s->users.color_cursor = (s->users.color_cursor + 1) % 8;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+        s->users.mode = UM_PICKER;
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        if (s->users.pending_create) {
+            char cname[16];
+            snprintf(cname, sizeof(cname), "%s", k_colors[s->users.color_cursor]);
+            users_create_and_sign_in(s, s->users.pending_name, cname);
+        } else {
+            users_update_profile(s, s->users.target_id, s->users.target_name,
+                                 k_colors[s->users.color_cursor]);
+        }
+    }
+    return;
+}
+
+static void
+users_update_delete(struct playos_shell *s)
+{
+
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) ||
+        shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
+        s->users.delete_cursor = !s->users.delete_cursor;
+        shell_hold_confirm_reset(&s->users.delete_hold);
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+        shell_hold_confirm_reset(&s->users.delete_hold);
+        s->users.mode = UM_PICKER;
+    } else if (shell_hold_confirm_update(&s->users.delete_hold,
+            shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
+            s->elapsed_time, SHELL_HOLD_CONFIRM_DEFAULT_S)) {
+        shell_hold_confirm_reset(&s->users.delete_hold);
+        users_delete_profile(s, s->users.target_id,
+                             s->users.delete_cursor == 0);
+    }
+    return;
+}
+
 void
 screen_users_update(struct playos_shell *s)
 {
-    int total = s->users.count + 2;
-
     if (s->is_suspended)
         return;
 
@@ -507,164 +681,27 @@ screen_users_update(struct playos_shell *s)
     }
 
     if (s->users.mode == UM_PICKER) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) ||
-            shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT))
-            s->users.cursor = (s->users.cursor + total - 1) % total;
-        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) ||
-                 shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT))
-            s->users.cursor = (s->users.cursor + 1) % total;
-        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_L1)) {
-            s->users.cursor = (s->users.cursor + total - 1) % total;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_R1)) {
-            s->users.cursor = (s->users.cursor + 1) % total;
-        }
-
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            users_activate_tile(s, s->users.cursor);
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_NORTH)) {
-            if (s->users.cursor >= 1 && s->users.cursor <= s->users.count) {
-                int u = s->users.cursor - 1;
-                snprintf(s->users.target_id, sizeof(s->users.target_id), "%s",
-                         s->users.users[u].id);
-                snprintf(s->users.target_name, sizeof(s->users.target_name), "%s",
-                         s->users.users[u].name);
-                snprintf(s->users.target_color, sizeof(s->users.target_color), "%s",
-                         s->users.users[u].color);
-                s->users.manage_cursor = 0;
-                s->users.mode = UM_MANAGE;
-            } else {
-                show_message(s, "Guest and Create New User cannot be managed");
-            }
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            if (s->users_from_switch) {
-                s->users_from_switch = 0;
-                shell_switch_screen(s, SCREEN_HOME);
-            }
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST) ||
-                   shell_input_button_pressed(s, PLAYOS_BUTTON_START)) {
-            s->users.power_cursor = 0;
-            s->users.power_confirm = 0;
-            shell_hold_confirm_reset(&s->users.power_hold);
-            s->users.target_color[0] = '\0';
-            s->users.mode = UM_POWER;
-        }
+        users_update_picker(s);
         return;
     }
-
     if (s->users.mode == UM_POWER) {
-        if (s->users.power_confirm) {
-            if (shell_hold_confirm_update(&s->users.power_hold,
-                    shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
-                    s->elapsed_time, SHELL_HOLD_CONFIRM_DEFAULT_S)) {
-                int cursor = s->users.power_cursor;
-                settings_flush_now(s);
-#ifdef PLAYOS_TRUSTED_IPC
-                if (cursor == 1) {
-                    PLAYOS_LOG_I("users", "power: restart confirmed");
-                    playos_trusted_reboot(-1);
-                } else {
-                    PLAYOS_LOG_I("users", "power: power-off confirmed");
-                    playos_trusted_shutdown(-1);
-                }
-#endif
-                shell_hold_confirm_reset(&s->users.power_hold);
-                s->users.power_confirm = 0;
-                s->users.mode = UM_PICKER;
-            } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-                shell_hold_confirm_reset(&s->users.power_hold);
-                s->users.power_confirm = 0;
-            }
-            return;
-        }
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) &&
-            s->users.power_cursor > 0)
-            s->users.power_cursor--;
-        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
-                 s->users.power_cursor < 2)
-            s->users.power_cursor++;
-        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            s->users.mode = UM_PICKER;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            if (s->users.power_cursor == 0) {
-                settings_flush_now(s);
-#ifdef PLAYOS_TRUSTED_IPC
-                PLAYOS_LOG_I("users", "power: rest mode requested");
-                (void)playos_trusted_suspend(-1);
-#endif
-                s->users.mode = UM_PICKER;
-            } else {
-                s->users.power_confirm = 1;
-                shell_hold_confirm_reset(&s->users.power_hold);
-            }
-        }
+        users_update_power(s);
         return;
     }
-
     if (s->users.mode == UM_MANAGE) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) &&
-            s->users.manage_cursor > 0)
-            s->users.manage_cursor--;
-        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) &&
-                 s->users.manage_cursor < 2)
-            s->users.manage_cursor++;
-        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            s->users.mode = UM_PICKER;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            if (s->users.manage_cursor == 0) {
-                users_open_osk(s, OSK_RENAME);
-                if (s->users.osk_open)
-                    s->users.mode = UM_PICKER;
-            } else if (s->users.manage_cursor == 1) {
-                s->users.pending_create = 0;
-                s->users.color_cursor = color_index(s->users.target_color);
-                s->users.mode = UM_COLOR;
-            } else {
-                s->users.delete_cursor = 0;
-                shell_hold_confirm_reset(&s->users.delete_hold);
-                s->users.mode = UM_DELETE;
-            }
-        }
+        users_update_manage(s);
         return;
     }
-
     if (s->users.mode == UM_COLOR) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_LEFT))
-            s->users.color_cursor = (s->users.color_cursor + 7) % 8;
-        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_RIGHT))
-            s->users.color_cursor = (s->users.color_cursor + 1) % 8;
-        else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            s->users.mode = UM_PICKER;
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
-            if (s->users.pending_create) {
-                char cname[16];
-                snprintf(cname, sizeof(cname), "%s", k_colors[s->users.color_cursor]);
-                users_create_and_sign_in(s, s->users.pending_name, cname);
-            } else {
-                users_update_profile(s, s->users.target_id, s->users.target_name,
-                                     k_colors[s->users.color_cursor]);
-            }
-        }
+        users_update_color(s);
         return;
     }
-
     if (s->users.mode == UM_DELETE) {
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP) ||
-            shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN)) {
-            s->users.delete_cursor = !s->users.delete_cursor;
-            shell_hold_confirm_reset(&s->users.delete_hold);
-        } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
-            shell_hold_confirm_reset(&s->users.delete_hold);
-            s->users.mode = UM_PICKER;
-        } else if (shell_hold_confirm_update(&s->users.delete_hold,
-                shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
-                s->elapsed_time, SHELL_HOLD_CONFIRM_DEFAULT_S)) {
-            shell_hold_confirm_reset(&s->users.delete_hold);
-            users_delete_profile(s, s->users.target_id,
-                                 s->users.delete_cursor == 0);
-        }
+        users_update_delete(s);
         return;
     }
 }
+
 
 /* ── Drawing ─────────────────────────────────────────────────────────── */
 

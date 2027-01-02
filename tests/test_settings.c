@@ -53,11 +53,23 @@ read_file(const char *dir, const char *name, char *out, size_t out_sz)
 }
 
 static void
-set_profiles_root(const char *base)
+init_shell(struct playos_shell *s, const char *dir)
 {
     char root[360];
-    snprintf(root, sizeof(root), "%s/profiles", base);
-    settings_set_profiles_root(root);
+
+    memset(s, 0, sizeof(*s));
+    settings_init(s, dir);
+    snprintf(root, sizeof(root), "%s/profiles", dir);
+    settings_set_profiles_root(s, root);
+}
+
+static void
+reset_shell(struct playos_shell *s)
+{
+    struct shell_settings_ctx keep = s->settings_ctx;
+
+    memset(s, 0, sizeof(*s));
+    s->settings_ctx = keep;
 }
 
 static int
@@ -80,9 +92,7 @@ main(void)
     }
 
     /* 1. Fresh directory → documented defaults. */
-    settings_init(dir);
-    set_profiles_root(dir);
-    memset(&s, 0, sizeof(s));
+    init_shell(&s, dir);
     s.elapsed_time = 10.0;
     icon_registry_set_pack(SHELL_ICON_PACK_PLAYOS);
     settings_load(&s);
@@ -110,8 +120,8 @@ main(void)
     read_file(dir, "hdmi-mode", policy, sizeof(policy));
     CHECK(strcmp(policy, "mirror\n") == 0, "policy file mirror");
     CHECK(file_exists(dir, "settings.json"), "system store written on first load");
-    CHECK(strstr(settings_profile_path(), "/profiles/default/settings/settings.json") != NULL &&
-          access(settings_profile_path(), F_OK) == 0,
+    CHECK(strstr(settings_profile_path(&s), "/profiles/default/settings/settings.json") != NULL &&
+          access(settings_profile_path(&s), F_OK) == 0,
           "default profile store written on first load");
 
     /* 2. Legacy migration. */
@@ -126,9 +136,7 @@ main(void)
     write_file(dir2, "ui-sounds", "0\n");
     write_file(dir2, "favorites", "hades\nceleste\nhades\n../bad\n");
 
-    settings_init(dir2);
-    set_profiles_root(dir2);
-    memset(&s, 0, sizeof(s));
+    init_shell(&s, dir2);
     s.elapsed_time = 20.0;
     settings_load(&s);
     CHECK(strcmp(shell_theme_id(), "midnight") == 0, "migrated theme");
@@ -139,7 +147,7 @@ main(void)
     CHECK(!s.ui_sounds, "migrated UI sounds");
     CHECK(s.favorite_count == 2, "favorites dedup + invalid dropped");
     CHECK(file_exists(dir2, "settings.json"), "migrated system store written");
-    CHECK(access(settings_profile_path(), F_OK) == 0,
+    CHECK(access(settings_profile_path(&s), F_OK) == 0,
           "migrated default profile store written");
 
     /* 3. Round-trip through capture + flush. */
@@ -148,9 +156,9 @@ main(void)
     snprintf(s.hdmi_mode, sizeof(s.hdmi_mode), "external");
     settings_mark_dirty(&s);
     settings_flush_now(&s);
-    CHECK(!settings_is_dirty(), "flush clears dirty");
+    CHECK(!settings_is_dirty(&s), "flush clears dirty");
 
-    memset(&s, 0, sizeof(s));
+    reset_shell(&s);
     settings_load(&s);
     CHECK(s.status_bar_mode == SHELL_STATUS_BAR_COMPACT, "round-trip status");
     CHECK(!s.reduce_motion, "round-trip reduce motion");
@@ -175,7 +183,7 @@ main(void)
         read_file(dir2, "settings.json", sysj, sizeof(sysj));
         {
             char ppath[400];
-            snprintf(ppath, sizeof(ppath), "%s", settings_profile_path());
+            snprintf(ppath, sizeof(ppath), "%s", settings_profile_path(&s));
             FILE *pf = fopen(ppath, "r");
             size_t n = pf ? fread(profj, 1, sizeof(profj) - 1, pf) : 0;
             if (pf)
@@ -199,7 +207,7 @@ main(void)
               strstr(profj, "\"status_hz\":false") != NULL &&
               strstr(profj, "\"waves_stars\":false") != NULL,
               "status/effects flags persisted per profile");
-        memset(&s, 0, sizeof(s));
+        reset_shell(&s);
         settings_load(&s);
         CHECK(s.audio_volume_percent == 45,
               "volume restored on settings load");
@@ -223,13 +231,13 @@ main(void)
 
     {
         char ppath[400];
-        snprintf(ppath, sizeof(ppath), "%s", settings_profile_path());
+        snprintf(ppath, sizeof(ppath), "%s", settings_profile_path(&s));
         FILE *cf = fopen(ppath, "w");
         if (cf) {
             fputs("{not json", cf);
             fclose(cf);
         }
-        memset(&s, 0, sizeof(s));
+        reset_shell(&s);
         settings_load(&s);
         CHECK(access("/tmp/unused", F_OK) != 0, "sanity");
         CHECK(s.status_bar_mode == SHELL_STATUS_BAR_COMPACT,
@@ -248,9 +256,7 @@ main(void)
             fprintf(f, "game-%02d\n", i);
         fclose(f);
     }
-    settings_init(dir3);
-    set_profiles_root(dir3);
-    memset(&s, 0, sizeof(s));
+    init_shell(&s, dir3);
     settings_load(&s);
     CHECK(s.favorite_count == 64, "favorites capped at 64");
 
@@ -265,9 +271,7 @@ main(void)
                    "\"screenshot\":false,\"reduce_motion\":true,"
                    "\"ui_sounds\":false,\"time_zone\":\"Europe/Athens\","
                    "\"favorites\":[\"hades\"]}\n");
-        settings_init(dir4);
-        set_profiles_root(dir4);
-        memset(&s, 0, sizeof(s));
+        init_shell(&s, dir4);
         settings_load(&s);
         CHECK(strcmp(shell_theme_id(), "midnight") == 0,
               "split: theme migrated to profile");
@@ -280,7 +284,7 @@ main(void)
         CHECK(s.favorite_count == 1, "split: favorites migrated to profile");
         CHECK(strcmp(s.hdmi_mode, "external") == 0,
               "split: hdmi stays in system store");
-        CHECK(strcmp(settings_time_zone(), "Europe/Athens") == 0,
+        CHECK(strcmp(settings_time_zone(&s), "Europe/Athens") == 0,
               "split: time zone stays in system store");
         char sysj[512], profj[512];
         read_file(dir4, "settings.json", sysj, sizeof(sysj));
@@ -289,7 +293,7 @@ main(void)
               "split: system file slimmed to system keys");
         {
             char ppath[400];
-            snprintf(ppath, sizeof(ppath), "%s", settings_profile_path());
+            snprintf(ppath, sizeof(ppath), "%s", settings_profile_path(&s));
             FILE *pf = fopen(ppath, "r");
             size_t n = pf ? fread(profj, 1, sizeof(profj) - 1, pf) : 0;
             if (pf)
@@ -305,38 +309,38 @@ main(void)
         s.reduce_motion = false;
         settings_mark_dirty(&s);
         settings_flush_now(&s);
-        CHECK(settings_set_profile("u2") == 0, "switch: valid profile id");
-        memset(&s, 0, sizeof(s));
+        CHECK(settings_set_profile(&s, "u2") == 0, "switch: valid profile id");
+        reset_shell(&s);
         settings_load(&s);
         CHECK(strcmp(shell_theme_id(), "blue") == 0 &&
               s.status_bar_mode == SHELL_STATUS_BAR_FULL &&
               s.reduce_motion == false,
               "switch: new profile starts from defaults");
-        CHECK(strcmp(settings_time_zone(), "Europe/Athens") == 0,
+        CHECK(strcmp(settings_time_zone(&s), "Europe/Athens") == 0,
               "switch: system settings remain");
         s.reduce_motion = true;
         settings_mark_dirty(&s);
         settings_flush_now(&s);
 
-        CHECK(settings_set_profile("default") == 0, "switch: back to default");
-        memset(&s, 0, sizeof(s));
+        CHECK(settings_set_profile(&s, "default") == 0, "switch: back to default");
+        reset_shell(&s);
         settings_load(&s);
         CHECK(strcmp(shell_theme_id(), "midnight") == 0 &&
               s.reduce_motion == false && s.status_bar_mode == SHELL_STATUS_BAR_COMPACT,
               "switch: default profile state restored");
 
-        CHECK(settings_set_profile("../bad") != 0,
+        CHECK(settings_set_profile(&s, "../bad") != 0,
               "switch: invalid profile id rejected");
         {
-            const char *canon = settings_canonical_profile_id("../bad");
+            const char *canon = settings_canonical_profile_id(&s, "../bad");
             CHECK(canon && strcmp(canon, "default") == 0,
                   "canonical: invalid id falls back to default");
-            canon = settings_canonical_profile_id("u2");
+            canon = settings_canonical_profile_id(&s, "u2");
             CHECK(canon && strcmp(canon, "u2") == 0,
                   "canonical: valid id kept");
         }
-        CHECK(settings_set_profile("guest") == 0, "switch: guest id valid");
-        memset(&s, 0, sizeof(s));
+        CHECK(settings_set_profile(&s, "guest") == 0, "switch: guest id valid");
+        reset_shell(&s);
         settings_load(&s);
         CHECK(strcmp(shell_theme_id(), "blue") == 0,
               "guest: starts from defaults");
@@ -345,14 +349,14 @@ main(void)
     /* 7. Sprint 79: text_scale clamps to 100..120. */
     {
         char ppath[400];
-        CHECK(settings_set_profile("default") == 0, "clamp test profile");
-        snprintf(ppath, sizeof(ppath), "%s", settings_profile_path());
+        CHECK(settings_set_profile(&s, "default") == 0, "clamp test profile");
+        snprintf(ppath, sizeof(ppath), "%s", settings_profile_path(&s));
         FILE *cf = fopen(ppath, "w");
         if (cf) {
             fputs("{\"v\":1,\"text_scale\":150}", cf);
             fclose(cf);
         }
-        memset(&s, 0, sizeof(s));
+        reset_shell(&s);
         settings_load(&s);
         CHECK(s.text_scale == 120, "text scale clamps high to 120");
         cf = fopen(ppath, "w");
@@ -360,7 +364,7 @@ main(void)
             fputs("{\"v\":1,\"text_scale\":50}", cf);
             fclose(cf);
         }
-        memset(&s, 0, sizeof(s));
+        reset_shell(&s);
         settings_load(&s);
         CHECK(s.text_scale == 100, "text scale clamps low to 100");
         cf = fopen(ppath, "w");
@@ -368,7 +372,7 @@ main(void)
             fputs("{\"v\":1,\"font\":\"bogus\"}", cf);
             fclose(cf);
         }
-        memset(&s, 0, sizeof(s));
+        reset_shell(&s);
         settings_load(&s);
         CHECK(strcmp(shell_font_id(), "default") == 0,
               "invalid font falls back to default");
@@ -376,26 +380,26 @@ main(void)
 
     /* 8. Sprint 98: hardware-policy plain files and pure row/cycling helpers. */
     {
-        CHECK(settings_write_plain_file("battery-limit", "80") == 0,
+        CHECK(settings_write_plain_file(&s, "battery-limit", "80") == 0,
               "hw: write battery-limit plain file");
-        CHECK(settings_write_plain_file("tdp-preset", "low") == 0,
+        CHECK(settings_write_plain_file(&s, "tdp-preset", "low") == 0,
               "hw: write tdp-preset plain file");
-        CHECK(settings_write_plain_file("panel-overdrive", "1") == 0,
+        CHECK(settings_write_plain_file(&s, "panel-overdrive", "1") == 0,
               "hw: write panel-overdrive plain file");
-        CHECK(settings_write_plain_file("bad/name", "1") != 0,
+        CHECK(settings_write_plain_file(&s, "bad/name", "1") != 0,
               "hw: plain file name with slash rejected");
 
-        memset(&s, 0, sizeof(s));
+        reset_shell(&s);
         settings_load(&s);
         CHECK(s.hw_battery_limit == 80, "hw: battery limit loaded");
         CHECK(strcmp(s.hw_tdp_preset, "low") == 0, "hw: tdp preset loaded");
         CHECK(s.hw_panel_overdrive == 1, "hw: panel overdrive loaded");
 
-        CHECK(settings_write_plain_file("battery-limit", "55") == 0 &&
-              settings_write_plain_file("tdp-preset", "turbo") == 0 &&
-              settings_write_plain_file("panel-overdrive", "7") == 0,
+        CHECK(settings_write_plain_file(&s, "battery-limit", "55") == 0 &&
+              settings_write_plain_file(&s, "tdp-preset", "turbo") == 0 &&
+              settings_write_plain_file(&s, "panel-overdrive", "7") == 0,
               "hw: write invalid fixtures");
-        memset(&s, 0, sizeof(s));
+        reset_shell(&s);
         settings_load(&s);
         CHECK(s.hw_battery_limit == 100, "hw: invalid battery falls back 100");
         CHECK(strcmp(s.hw_tdp_preset, "auto") == 0,

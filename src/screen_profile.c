@@ -282,7 +282,7 @@ screen_profile_draw(struct playos_shell *s)
     float left_w, right_w, left_x, right_x;
     float radius;
     const char *name = (s->profile_name[0]) ? s->profile_name : "Guest";
-    const char *zone = settings_time_zone();
+    const char *zone = settings_time_zone(s);
     const char *model = playos_system_device_model();
     const char *bio = "Local profile on this PlayOS handheld";
     char handle[48];
