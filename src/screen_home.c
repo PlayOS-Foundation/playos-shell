@@ -674,18 +674,6 @@ screen_home_draw(struct playos_shell *s)
                                                  preview_bottom - preview_top,
                                                  s->home.title_alpha);
         }
-        if (s->library.filter[0] && s->home.count == 0) {
-            const char *msg = shell_str(SHELL_STR_HOME_NO_SEARCH);
-            float scale = xmb_font_scale(28.0f, u);
-            float px = (float)render_font_size(scale);
-            float tw = render_text_width_face(RENDER_FONT_DISPLAY, msg,
-                                              scale);
-            render_draw_text_face(RENDER_FONT_DISPLAY, msg,
-                                  (w - tw) * 0.5f,
-                                  sel_cy - px * 0.5f, scale,
-                                  XMB_ON_SURF_R, XMB_ON_SURF_G,
-                                  XMB_ON_SURF_B, 0.90f);
-        }
     }
 
 }

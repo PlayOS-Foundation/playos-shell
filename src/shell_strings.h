@@ -103,7 +103,6 @@
     X(HOME_STORE_LABEL, "PLAYOS STORE") \
     X(HOME_LIBRARY_LABEL, "GAME LIBRARY") \
     X(HOME_GAME_FALLBACK, "Game") \
-    X(HOME_NO_SEARCH, "No games match your search") \
     /* Library screen */ \
     X(LIB_STORAGE_UNAVAILABLE, "Storage unavailable") \
     X(LIB_FILTER_ALL, "All Games") \
