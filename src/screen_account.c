@@ -52,6 +52,7 @@ static const char *error_text(int rc)
     case -EACCES: return "Sign-in failed";
     case -EAGAIN: return "Too many attempts; try again shortly";
     case -EEXIST: return "This profile is linked to another account";
+    case -EKEYREJECTED: return "This account is in Early Bird mode - not linked";
     case -EBUSY: return "Another sign-in is already in progress";
     case -ENETUNREACH: return "Offline - check the network";
     case -ETIMEDOUT: return "The account service timed out";
@@ -68,7 +69,7 @@ static void account_message(struct playos_shell *s, const char *msg, int error)
     a->message_until = s->elapsed_time + 6.0;
 }
 
-static void account_refresh(struct playos_shell *s)
+void shell_account_refresh(struct playos_shell *s)
 {
     struct shell_account_state *a = &s->account_ui;
     int st = PLAYOS_ACCOUNT_STATE_UNLINKED;
@@ -168,7 +169,7 @@ static void account_handle_osk(struct playos_shell *s)
                                                           a->email, a->password);
                     account_zero_password(a);
                     if (rc == 0) {
-                        account_refresh(s);
+                        shell_account_refresh(s);
                         account_message(s, "Account linked", 0);
                     } else {
                         account_message(s, error_text(rc), 1);
@@ -236,7 +237,7 @@ static void account_start_code(struct playos_shell *s)
     int rc;
 
     if (a->phase == SHELL_ACCOUNT_PHASE_ERROR) {
-        account_refresh(s);
+        shell_account_refresh(s);
         if (a->phase == SHELL_ACCOUNT_PHASE_ERROR)
             return;
     }
@@ -259,7 +260,7 @@ static void account_start_code(struct playos_shell *s)
         a->focus = 0;
         account_message(s, "", 0);
     } else if (rc == -EEXIST) {
-        account_refresh(s);
+        shell_account_refresh(s);
     } else {
         account_message(s, error_text(rc), 1);
         if (rc == -ENOTSUP || rc == -ENETUNREACH || rc == -ETIMEDOUT)
@@ -298,7 +299,7 @@ screen_account_enter(struct playos_shell *s)
 {
     shell_account_state_reset(&s->account_ui);
     s->account_ui.phase = SHELL_ACCOUNT_PHASE_CHECKING;
-    account_refresh(s);
+    shell_account_refresh(s);
 }
 
 bool
@@ -326,7 +327,7 @@ screen_account_update(struct playos_shell *s)
             int rc = playos_account_unlink(profile_id(s));
             a->confirm_unlink = 0;
             if (rc == 0) {
-                account_refresh(s);
+                shell_account_refresh(s);
                 account_message(s, "Account unlinked", 0);
             } else {
                 account_message(s, error_text(rc), 1);
@@ -344,13 +345,18 @@ screen_account_update(struct playos_shell *s)
             int rc = playos_account_link_poll(&linked);
             a->next_poll = s->elapsed_time + 1.0;
             if (rc == 0 && linked) {
-                account_refresh(s);
+                shell_account_refresh(s);
                 account_message(s, "Account linked", 0);
+            } else if (rc == -EKEYREJECTED) {
+                (void)playos_account_cancel();
+                a->phase = SHELL_ACCOUNT_PHASE_UNLINKED;
+                account_clear_code(a);
+                account_message(s, error_text(rc), 1);
             } else if (rc != 0) {
                 int st = PLAYOS_ACCOUNT_STATE_UNLINKED;
                 (void)playos_account_link_state(profile_id(s), &st, NULL, 0);
                 if (st == PLAYOS_ACCOUNT_STATE_LINKED) {
-                    account_refresh(s);
+                    shell_account_refresh(s);
                 } else {
                     a->phase = SHELL_ACCOUNT_PHASE_UNLINKED;
                     account_clear_code(a);
@@ -377,7 +383,7 @@ screen_account_update(struct playos_shell *s)
     if (a->phase == SHELL_ACCOUNT_PHASE_LINKED ||
         a->phase == SHELL_ACCOUNT_PHASE_REAUTH) {
         if (s->elapsed_time >= a->next_state)
-            account_refresh(s);
+            shell_account_refresh(s);
     }
 
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
@@ -506,6 +512,7 @@ account_draw_identity(struct playos_shell *s, float x, float y, float w,
     const char *name = (s->profile_name[0]) ? s->profile_name : "Guest";
     const char *state_text = "Checking";
     const char *state_desc = "";
+    char code_desc[160] = "";
     const char *badge_color = "amber";
     char initial[4] = "P";
     float pr = 0.30f, pg = 0.60f, pb = 1.0f;
@@ -517,7 +524,12 @@ account_draw_identity(struct playos_shell *s, float x, float y, float w,
     case SHELL_ACCOUNT_PHASE_REAUTH:
         state_text = "Sign in again"; state_desc = "Re-enter your password to refresh this link"; badge_color = "amber"; break;
     case SHELL_ACCOUNT_PHASE_CODE:
-        state_text = "Waiting for code"; state_desc = "Finish the link on your phone or PC"; badge_color = "blue"; break;
+        state_text = "Waiting for code";
+        snprintf(code_desc, sizeof(code_desc),
+                 "Link %s to a PlayOSUniverse account - finish on your phone or PC",
+                 name);
+        state_desc = code_desc;
+        badge_color = "blue"; break;
     case SHELL_ACCOUNT_PHASE_UNLINKED:
         state_text = "Not linked"; state_desc = "Linking is optional - offline play stays local"; badge_color = "slate"; break;
     case SHELL_ACCOUNT_PHASE_ERROR:
@@ -668,7 +680,15 @@ account_draw_code(struct playos_shell *s, float x, float y, float w, float h,
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     yc += title_px + 6.0f * u;
     {
+        const char *pname = s->profile_name[0] ? s->profile_name : "this profile";
+        char link_line[128];
         float ds = xmb_font_scale(13.0f, u);
+        snprintf(link_line, sizeof(link_line),
+                 "Link %s to a PlayOSUniverse account.", pname);
+        render_draw_text_face_clipped(RENDER_FONT_BODY, link_line,
+            x + pad, yc, ds, w - pad * 2.0f,
+            XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
+        yc += (float)render_font_size(ds) + 4.0f * u;
         render_draw_text_face_clipped(RENDER_FONT_BODY,
             "Scan the QR code with your phone camera and approve in your browser.",
             x + pad, yc, ds, w - pad * 2.0f,

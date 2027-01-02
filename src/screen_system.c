@@ -269,6 +269,7 @@ screen_system_activate(struct playos_shell *s, int item)
         shell_switch_screen(s, SCREEN_ACCOUNT);
         break;
     case 9: /* Switch User (Sprint 21) */
+        shell_account_state_reset(&s->account_ui);
         s->users_from_switch = 1;
         shell_switch_screen(s, SCREEN_USERS);
         break;
@@ -278,6 +279,7 @@ screen_system_activate(struct playos_shell *s, int item)
         s->profile_id[0] = '\0';
         s->profile_name[0] = '\0';
         s->profile_color[0] = '\0';
+        shell_account_state_reset(&s->account_ui);
         s->users_from_switch = 0;
         shell_switch_screen(s, SCREEN_USERS);
         break;

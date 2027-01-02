@@ -233,6 +233,9 @@ users_sign_in(struct playos_shell *s, const char *id, const char *name,
 
         PLAYOS_LOG_I("users", "signed in as %s (%s)", s->profile_name, pid);
     }
+    /* Sprint 182: load this profile's PlayOSUniverse link state right away so
+     * System -> Account (and the cloud screens) show it without opening Account. */
+    shell_account_refresh(s);
     shell_switch_screen(s, SCREEN_HOME);
 }
 

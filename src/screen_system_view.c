@@ -37,6 +37,8 @@ void
 screen_system_view_enter(struct playos_shell *s)
 {
     shell_system_view_state_reset(&s->system_view);
+    /* Sprint 182: keep the Account row's link state/name current. */
+    shell_account_refresh(s);
 }
 
 bool

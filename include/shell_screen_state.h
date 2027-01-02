@@ -353,6 +353,8 @@ void shell_users_state_reset(struct shell_users_state *st);
 void shell_gallery_state_reset(struct shell_gallery_state *st);
 void shell_about_state_reset(struct shell_about_state *st);
 void shell_storage_state_reset(struct shell_storage_state *st);
+struct playos_shell;
+void shell_account_refresh(struct playos_shell *s);
 void shell_account_state_reset(struct shell_account_state *st);
 void shell_account_register_state_reset(struct shell_account_register_state *st);
 void shell_time_state_reset(struct shell_time_state *st);
