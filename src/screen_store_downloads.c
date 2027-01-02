@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 #include "store_model.h"
@@ -207,7 +208,7 @@ screen_store_downloads_update(struct playos_shell *s)
             st->action = 0;
             shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
         } else if (it) {
-            shell_toast_push(s, "Download is in progress", 2.2);
+            shell_toast_push(s, shell_str(SHELL_STR_DOWNLOAD_IS_IN_PROGRESS), 2.2);
         }
         return;
     }
@@ -323,7 +324,7 @@ screen_store_downloads_draw(struct playos_shell *s)
     xmb_draw_home_backdrop(s, u);
     xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
 
-    render_draw_text_face(RENDER_FONT_DISPLAY, "Downloads",
+    render_draw_text_face(RENDER_FONT_DISPLAY, shell_str(SHELL_STR_DOWNLOADS),
                           safe_x, safe_y + 76.0f * u,
                           xmb_font_scale(34.0f, u),
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
@@ -338,12 +339,12 @@ screen_store_downloads_draw(struct playos_shell *s)
     vis = dl_visible_rows(s);
     if (total <= 0) {
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
-                              "No downloads",
+                              shell_str(SHELL_STR_NO_DOWNLOADS),
                               safe_x, (XMB_SAFE_Y + SDL_LIST_TOP + 20.0f) * u,
                               xmb_font_scale(22.0f, u),
                               XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
         render_draw_text_face(RENDER_FONT_BODY,
-                              "Games you download or update from the Store appear here.",
+                              shell_str(SHELL_STR_GAMES_YOU_DOWNLOAD_OR_UPDATE_FROM_THE_STORE_APPE),
                               safe_x, (XMB_SAFE_Y + SDL_LIST_TOP + 62.0f) * u,
                               xmb_font_scale(14.0f, u),
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
@@ -430,5 +431,5 @@ screen_store_downloads_draw(struct playos_shell *s)
         }
     }
     store_ui_hints(s, u, h - safe_y - 26.0f * u,
-                   "A Actions   B Back   X Clear completed");
+                   shell_str(SHELL_STR_A_ACTIONS_B_BACK_X_CLEAR_COMPLETED));
 }

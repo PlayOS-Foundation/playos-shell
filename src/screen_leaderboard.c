@@ -10,6 +10,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 #include "cloud_data.h"
@@ -295,7 +296,7 @@ screen_leaderboard_draw(struct playos_shell *s)
 
     float header_y = safe_y + 66.0f * u;
     float title_scale = xmb_font_scale(34.0f, u);
-    render_draw_text_face(RENDER_FONT_DISPLAY, "Leaderboards", safe_x,
+    render_draw_text_face(RENDER_FONT_DISPLAY, shell_str(SHELL_STR_LEADERBOARDS), safe_x,
                           header_y, title_scale, XMB_ON_SURF_R,
                           XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     float px = (float)render_font_size(title_scale);
@@ -320,13 +321,13 @@ screen_leaderboard_draw(struct playos_shell *s)
     if (l->nboards == 0) {
         lb_panel(safe_x, content_top, w - 2.0f * safe_x, 120.0f * u, u, 0);
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
-                              "No leaderboards",
+                              shell_str(SHELL_STR_NO_LEADERBOARDS),
                               safe_x + 22.0f * u, content_top + 24.0f * u,
                               xmb_font_scale(20.0f, u),
                               XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
         render_draw_text_face(RENDER_FONT_BODY,
                               l->message[0] ? l->message
-                              : "This game does not define any leaderboards.",
+                              : shell_str(SHELL_STR_THIS_GAME_DOES_NOT_DEFINE_ANY_LEADERBOARDS),
                               safe_x + 22.0f * u, content_top + 64.0f * u,
                               xmb_font_scale(13.0f, u),
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
@@ -375,7 +376,7 @@ screen_leaderboard_draw(struct playos_shell *s)
             if (l->view.nrows == 0) {
                 lb_panel(safe_x, top, left_w, 100.0f * u, u, 0);
                 render_draw_text_face(RENDER_FONT_BODY,
-                                      "No scores yet - be the first!",
+                                      shell_str(SHELL_STR_NO_SCORES_YET_BE_THE_FIRST),
                                       safe_x + 20.0f * u, top + 38.0f * u,
                                       xmb_font_scale(14.0f, u),
                                       XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
@@ -441,14 +442,14 @@ screen_leaderboard_draw(struct playos_shell *s)
                                       XMB_PRIMARY_B, 1.0f);
                 if (lb->pending)
                     render_draw_text_face(RENDER_FONT_MONO,
-                                          "Pending sync",
+                                          shell_str(SHELL_STR_PENDING_SYNC),
                                           safe_x + pad, top + 108.0f * u,
                                           xmb_font_scale(12.0f, u),
                                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                                           XMB_ON_SURF_VAR_B, 0.85f);
             } else {
                 render_draw_text_face(RENDER_FONT_BODY,
-                                      "No local score recorded yet.",
+                                      shell_str(SHELL_STR_NO_LOCAL_SCORE_RECORDED_YET),
                                       safe_x + pad, top + 66.0f * u,
                                       xmb_font_scale(13.0f, u),
                                       XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
@@ -502,7 +503,7 @@ screen_leaderboard_draw(struct playos_shell *s)
         }
         if (!l->linked) {
             render_draw_text_face(RENDER_FONT_BODY,
-                                  "Link your account to sync scores and see the global board.",
+                                  shell_str(SHELL_STR_LINK_YOUR_ACCOUNT_TO_SYNC_SCORES_AND_SEE_THE_GLO),
                                   safe_x + left_w + gap + rp,
                                   top + h_avail - 78.0f * u,
                                   xmb_font_scale(12.5f, u),

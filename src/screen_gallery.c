@@ -11,6 +11,7 @@
 
 #include "shell_paths.h"
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_background.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
@@ -59,7 +60,7 @@ static struct gallery_resources s_res;
 static void
 show_message(struct playos_shell *s, const char *msg, double secs)
 {
-    shell_toast_push(s, msg ? msg : "", secs);
+    shell_toast_push(s, msg ? msg : shell_str(SHELL_STR_EMPTY), secs);
 }
 
 static void
@@ -675,7 +676,7 @@ draw_grid(struct playos_shell *s)
             render_draw_rect(x, y, cell_w, cell_h,
                              SHELL_COLOR_SURFACE_R, SHELL_COLOR_SURFACE_G,
                              SHELL_COLOR_SURFACE_B, 1.0f);
-            render_draw_text("?", x + cell_w * 0.45f, y + cell_h * 0.35f,
+            render_draw_text(shell_str(SHELL_STR_QUESTION), x + cell_w * 0.45f, y + cell_h * 0.35f,
                              meta_scale * 1.5f, t->dim_r, t->dim_g, t->dim_b,
                              1.0f);
         }
@@ -764,7 +765,7 @@ draw_confirm(struct playos_shell *s)
                                       ts, bw * 0.86f,
                                       t->text_r, t->text_g, t->text_b, 1.0f);
         render_draw_text_clipped(
-            "Screenshots in it move back to All Screenshots.",
+            shell_str(SHELL_STR_SCREENSHOTS_IN_IT_MOVE_BACK_TO_ALL_SCREENSHOTS),
             bx + bw * 0.07f, by + bh * 0.42f, ss, bw * 0.86f,
             t->dim_r, t->dim_g, t->dim_b, 0.9f);
     } else {
@@ -829,7 +830,7 @@ draw_albums_modal(struct playos_shell *s)
     float rh = h * 0.060f;
     float rx = bx + bw * 0.06f;
     float rw = bw * 0.88f;
-    render_draw_text_bold("Albums", bx + bw * 0.06f, by + bh * 0.05f,
+    render_draw_text_bold(shell_str(SHELL_STR_ALBUMS), bx + bw * 0.06f, by + bh * 0.05f,
                           ts, t->text_r, t->text_g, t->text_b, 1.0f);
 
     int top_row = s->gallery.album_cursor - vis / 2;
@@ -892,7 +893,7 @@ draw_move_modal(struct playos_shell *s)
     float rh = h * 0.060f;
     float rx = bx + bw * 0.06f;
     float rw = bw * 0.88f;
-    render_draw_text_bold("Move to Album", bx + bw * 0.06f, by + bh * 0.06f,
+    render_draw_text_bold(shell_str(SHELL_STR_MOVE_TO_ALBUM), bx + bw * 0.06f, by + bh * 0.06f,
                           ts, t->text_r, t->text_g, t->text_b, 1.0f);
     if (s->gallery.count > 0)
         render_draw_text_clipped(s->gallery.entries[s->gallery.cursor].name,
@@ -956,8 +957,8 @@ screen_gallery_draw(struct playos_shell *s)
 
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
     shell_background_draw(s);
-    ui_header_draw(s, "Screenshots", s->gallery.scope[0] ? s->gallery.scope
-                                                 : "All Screenshots");
+    ui_header_draw(s, shell_str(SHELL_STR_SCREENSHOTS), s->gallery.scope[0] ? s->gallery.scope
+                                                 : shell_str(SHELL_STR_ALL_SCREENSHOTS));
 
     if (s->gallery.count <= 0) {
         if (s->gallery.scope[0]) {

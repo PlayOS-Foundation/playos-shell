@@ -12,6 +12,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "ui_chrome.h"
 #include "downloads_ui.h"
 #include "shell_tokens.h"
@@ -69,7 +70,7 @@ network_restart_wifi(struct playos_shell *s)
     if (rc == 0) {
         snprintf(s->network.message, sizeof(s->network.message), "%s",
                  "Restarting Wi-Fi...");
-        shell_toast_push(s, "Restarting Wi-Fi", 2.5);
+        shell_toast_push(s, shell_str(SHELL_STR_RESTARTING_WI_FI), 2.5);
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
         PLAYOS_LOG_I("shell", "network: restart wifi");
     } else {
@@ -210,12 +211,12 @@ screen_network_view_update(struct playos_shell *s)
                     n->view_tab = NET_TAB_CLOUD;
                     return;
                 }
-                ui_unavailable_toast(s, "Remote Play");
+                ui_unavailable_toast(s, shell_str(SHELL_STR_REMOTE_PLAY));
                 return;
             }
         } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
             if (n->view_tab == NET_TAB_CLOUD) {
-                ui_unavailable_toast(s, "Cloud & Remote");
+                ui_unavailable_toast(s, shell_str(SHELL_STR_CLOUD_REMOTE));
                 shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
             }
             return;
@@ -500,7 +501,7 @@ draw_wifi_left_panel(struct playos_shell *s, float u, float x, float y,
     if (card_h < 120.0f * u)
         card_h = 120.0f * u;
 
-    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, "Current Connection",
+    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, shell_str(SHELL_STR_CURRENT_CONNECTION),
                           x, y, heading_scale,
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     if (have_ap && ap.security[0]) {
@@ -600,7 +601,7 @@ draw_wifi_left_panel(struct playos_shell *s, float u, float x, float y,
                                        16.0f * u, 1.0f * u,
                                        XMB_OUTLINE_VAR_R, XMB_OUTLINE_VAR_G,
                                        XMB_OUTLINE_VAR_B, 0.80f);
-        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, "Wi-Fi Radio",
+        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, shell_str(SHELL_STR_WI_FI_RADIO),
                               x + pad, adapter_y + 14.0f * u,
                               xmb_font_scale(15.0f, u),
                               XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
@@ -657,7 +658,7 @@ draw_passphrase_card(struct playos_shell *s, float u, float x, float y,
     render_draw_text_face(RENDER_FONT_MONO, net_pass_masked(s), x + pad,
                           y + 52.0f * u, pass_scale,
                           XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
-    render_draw_text_face(RENDER_FONT_BODY, "Use the on-screen keyboard",
+    render_draw_text_face(RENDER_FONT_BODY, shell_str(SHELL_STR_USE_THE_ON_SCREEN_KEYBOARD),
                           x + pad, y + 102.0f * u, label_scale,
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                           XMB_ON_SURF_VAR_B, 0.95f);
@@ -1761,7 +1762,7 @@ network_draw_wifi(struct playos_shell *s, float u, float safe_x,
                          heading_scale);
 
     render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
-                          "Available Networks", right_x, spot_y,
+                          shell_str(SHELL_STR_AVAILABLE_NETWORKS), right_x, spot_y,
                           heading_scale, XMB_ON_SURF_R, XMB_ON_SURF_G,
                           XMB_ON_SURF_B, 1.0f);
     {
@@ -1842,7 +1843,7 @@ network_draw_downloads(struct playos_shell *s, float u, float safe_x,
     int top;
     char note[64];
 
-    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, "Download Queue",
+    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, shell_str(SHELL_STR_DOWNLOAD_QUEUE),
                           safe_x, spot_y, heading_scale,
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
                           1.0f);

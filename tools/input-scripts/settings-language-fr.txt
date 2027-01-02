@@ -1,0 +1,34 @@
+# P4-S5 localization UI: Appearance -> Language dropdown -> Français.
+# Debug screen: appearance (cursor 0). 13 DPAD_DOWN -> Language row (13).
+400 press DPAD_DOWN
+440 release DPAD_DOWN
+600 press DPAD_DOWN
+640 release DPAD_DOWN
+800 press DPAD_DOWN
+840 release DPAD_DOWN
+1000 press DPAD_DOWN
+1040 release DPAD_DOWN
+1200 press DPAD_DOWN
+1240 release DPAD_DOWN
+1400 press DPAD_DOWN
+1440 release DPAD_DOWN
+1600 press DPAD_DOWN
+1640 release DPAD_DOWN
+1800 press DPAD_DOWN
+1840 release DPAD_DOWN
+2000 press DPAD_DOWN
+2040 release DPAD_DOWN
+2200 press DPAD_DOWN
+2240 release DPAD_DOWN
+2400 press DPAD_DOWN
+2440 release DPAD_DOWN
+2600 press DPAD_DOWN
+2640 release DPAD_DOWN
+2800 press DPAD_DOWN
+2840 release DPAD_DOWN
+3000 press SOUTH
+3040 release SOUTH
+3200 press DPAD_DOWN
+3240 release DPAD_DOWN
+3400 press SOUTH
+3440 release SOUTH

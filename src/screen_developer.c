@@ -9,6 +9,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_background.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
@@ -114,9 +115,9 @@ dev_action_toggle(int kind, struct playos_shell *s)
             s->dev_ssh_enabled = next;
         else
             s->dev_devd_enabled = next;
-        shell_toast_push(s, is_ssh ? (next ? "SSH enabled" : "SSH disabled")
-                                   : (next ? "Developer companion enabled"
-                                           : "Developer companion disabled"),
+        shell_toast_push(s, is_ssh ? (next ? shell_str(SHELL_STR_SSH_ENABLED) : shell_str(SHELL_STR_SSH_DISABLED))
+                                   : (next ? shell_str(SHELL_STR_DEVELOPER_COMPANION_ENABLED)
+                                           : shell_str(SHELL_STR_DEVELOPER_COMPANION_DISABLED)),
                          2.2);
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
         s->dev_next_poll = 0.0;
@@ -142,8 +143,8 @@ dev_action_restart(int kind, struct playos_shell *s)
     snprintf(reason, sizeof(reason), "unavailable");
 #endif
     if (rc == 0) {
-        shell_toast_push(s, is_ssh ? "Restarting SSH"
-                                   : "Restarting developer companion", 2.2);
+        shell_toast_push(s, is_ssh ? shell_str(SHELL_STR_RESTARTING_SSH)
+                                   : shell_str(SHELL_STR_RESTARTING_DEVELOPER_COMPANION), 2.2);
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
         s->dev_next_poll = 0.0;
         PLAYOS_LOG_I("shell", "developer: restart %s", is_ssh ? "ssh" : "devd");
@@ -298,11 +299,11 @@ screen_developer_draw(struct playos_shell *s)
     xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
 
     main_top = safe_y + 62.0f * u;
-    render_draw_text_face(RENDER_FONT_DISPLAY, "Developer Companion", safe_x,
+    render_draw_text_face(RENDER_FONT_DISPLAY, shell_str(SHELL_STR_DEVELOPER_COMPANION), safe_x,
                           main_top, xmb_font_scale(42.0f, u),
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     render_draw_text_face(RENDER_FONT_BODY,
-                          "Dev-image services and shell access",
+                          shell_str(SHELL_STR_DEV_IMAGE_SERVICES_AND_SHELL_ACCESS),
                           safe_x, main_top + title_px + 6.0f * u,
                           xmb_font_scale(15.0f, u),
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
@@ -323,7 +324,7 @@ screen_developer_draw(struct playos_shell *s)
 
     if (rows < 1) {
         render_draw_text_face(RENDER_FONT_BODY,
-                              "No developer services present on this image",
+                              shell_str(SHELL_STR_NO_DEVELOPER_SERVICES_PRESENT_ON_THIS_IMAGE),
                               safe_x, row_y, xmb_font_scale(17.0f, u),
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                               XMB_ON_SURF_VAR_B, 1.0f);

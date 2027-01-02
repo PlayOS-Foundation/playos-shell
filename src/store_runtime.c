@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "shell.h"
+#include "shell_strings.h"
 #include "store_backend.h"
 #include "store_model.h"
 #include "downloads_ui.h"
@@ -161,11 +162,11 @@ shell_store_refresh_active(struct playos_shell *s)
         return;
     sid = store_active_id(s);
     if (!sid[0]) {
-        shell_set_toast(s, "No store source configured");
+        shell_set_toast(s, shell_str(SHELL_STR_NO_STORE_SOURCE_CONFIGURED));
         return;
     }
     if (s->store.op_active) {
-        shell_set_toast(s, "Another store operation is in progress");
+        shell_set_toast(s, shell_str(SHELL_STR_ANOTHER_STORE_OPERATION_IS_IN_PROGRESS));
         return;
     }
     ops = store_backend_ops();
@@ -181,7 +182,7 @@ shell_store_refresh_active(struct playos_shell *s)
         s->store.op_app[0] = '\0';
         s->store.op_started_at = s->elapsed_time;
     } else if (rc == -EBUSY) {
-        shell_set_toast(s, "Another store operation is in progress");
+        shell_set_toast(s, shell_str(SHELL_STR_ANOTHER_STORE_OPERATION_IS_IN_PROGRESS));
     } else {
         store_set_error(s, "catalog_fetch_failed", "refresh request failed");
         store_error_toast(s, "catalog_fetch_failed");
@@ -194,7 +195,7 @@ shell_store_retry(struct playos_shell *s)
     if (!s)
         return;
     if (s->store.source_count <= 0) {
-        shell_toast_push(s, "Add a store source first", 2.5);
+        shell_toast_push(s, shell_str(SHELL_STR_ADD_A_STORE_SOURCE_FIRST), 2.5);
         return;
     }
     store_clear_error(s);
@@ -329,7 +330,7 @@ shell_store_start_action(struct playos_shell *s, const PlayOSStoreItem *it,
     existing = store_model_queue_item(&s->downloads, app_id);
     if (existing && (existing->state == SHELL_DOWNLOAD_ACTIVE ||
                      existing->state == SHELL_DOWNLOAD_QUEUED)) {
-        shell_set_toast(s, "This game is already downloading");
+        shell_set_toast(s, shell_str(SHELL_STR_THIS_GAME_IS_ALREADY_DOWNLOADING));
         return 1;
     }
     sid = store_active_id(s);
@@ -346,13 +347,13 @@ shell_store_start_action(struct playos_shell *s, const PlayOSStoreItem *it,
                               is_update ? "update" : "install",
                               it->version, s->elapsed_time);
     if (!q) {
-        shell_toast_push(s, "Download queue is full", 2.5);
+        shell_toast_push(s, shell_str(SHELL_STR_DOWNLOAD_QUEUE_IS_FULL), 2.5);
         shell_ui_tone_play(s, SHELL_TONE_ERROR);
         return -1;
     }
     shell_store_kick_queue(s);
     if (q->state == SHELL_DOWNLOAD_QUEUED)
-        shell_toast_push(s, "Added to download queue", 2.2);
+        shell_toast_push(s, shell_str(SHELL_STR_ADDED_TO_DOWNLOAD_QUEUE), 2.2);
     return 0;
 }
 
@@ -365,7 +366,7 @@ shell_store_start_uninstall(struct playos_shell *s, const char *app_id)
     if (!s || !app_id || !app_id[0])
         return -1;
     if (s->store.op_active) {
-        shell_set_toast(s, "Another store operation is in progress");
+        shell_set_toast(s, shell_str(SHELL_STR_ANOTHER_STORE_OPERATION_IS_IN_PROGRESS));
         return -1;
     }
     ops = store_backend_ops();
@@ -379,7 +380,7 @@ shell_store_start_uninstall(struct playos_shell *s, const char *app_id)
         s->store.op_started_at = s->elapsed_time;
         return 0;
     }
-    shell_toast_push(s, "Could not start uninstall", 2.5);
+    shell_toast_push(s, shell_str(SHELL_STR_COULD_NOT_START_UNINSTALL), 2.5);
     shell_ui_tone_play(s, SHELL_TONE_ERROR);
     return rc;
 }
@@ -399,13 +400,13 @@ store_launch_game(struct playos_shell *s, const char *app_id)
             PLAYOS_LOG_I("store", "launch accepted for '%s'", app_id);
         } else {
             PLAYOS_LOG_E("store", "launch failed for '%s'", app_id);
-            shell_toast_push(s, "Could not launch game", 2.5);
+            shell_toast_push(s, shell_str(SHELL_STR_COULD_NOT_LAUNCH_GAME), 2.5);
             shell_ui_tone_play(s, SHELL_TONE_ERROR);
         }
     }
 #else
     PLAYOS_LOG_W("store", "launch requested for '%s' (IPC unavailable)", app_id);
-    shell_toast_push(s, "Launch unavailable", 2.5);
+    shell_toast_push(s, shell_str(SHELL_STR_LAUNCH_UNAVAILABLE), 2.5);
 #endif
 }
 
@@ -469,7 +470,7 @@ shell_store_detail_primary(struct playos_shell *s)
         if (shell_downloads_requeue(&s->downloads, s->store_detail.app_id,
                                     s->elapsed_time)) {
             shell_store_kick_queue(s);
-            shell_toast_push(s, "Added to download queue", 2.2);
+            shell_toast_push(s, shell_str(SHELL_STR_ADDED_TO_DOWNLOAD_QUEUE), 2.2);
         }
         break;
     case STORE_ACTION_UPDATE:
@@ -517,7 +518,7 @@ store_finish_event(struct playos_shell *s, const PlayOSStoreEvent *ev)
         s->store.library_dirty = 1;
         shell_store_load_items(s);
         store_clear_error(s);
-        shell_toast_push(s, was_update ? "Game updated" : "Game installed", 2.5);
+        shell_toast_push(s, was_update ? shell_str(SHELL_STR_GAME_UPDATED) : shell_str(SHELL_STR_GAME_INSTALLED), 2.5);
         PLAYOS_LOG_I("store", "%s app=%s", was_update ? "updated" : "installed",
                      app);
     } else if (s->store.op == SHELL_STORE_OP_UNINSTALL) {
@@ -532,7 +533,7 @@ store_finish_event(struct playos_shell *s, const PlayOSStoreEvent *ev)
             s->store_detail.message[0] = '\0';
             s->store_detail.message_error = 0;
         }
-        shell_toast_push(s, "Game uninstalled", 2.5);
+        shell_toast_push(s, shell_str(SHELL_STR_GAME_UNINSTALLED), 2.5);
         PLAYOS_LOG_I("store", "uninstalled app=%s", app);
     }
     s->store.op_active = 0;

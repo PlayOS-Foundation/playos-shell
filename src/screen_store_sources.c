@@ -9,6 +9,7 @@
  */
 #include "shell_paths.h"
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 #include "store_backend.h"
@@ -195,7 +196,7 @@ sources_finish_add(struct playos_shell *s)
         snprintf(st->message, sizeof(st->message), "Store added and refreshing");
         st->message_error = 0;
         st->message_at = s->elapsed_time;
-        shell_toast_push(s, "Store added", 2.4);
+        shell_toast_push(s, shell_str(SHELL_STR_STORE_ADDED), 2.4);
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
     } else if (rc == -EEXIST) {
         snprintf(st->message, sizeof(st->message),
@@ -308,7 +309,7 @@ screen_store_sources_update(struct playos_shell *s)
                 snprintf(st->message, sizeof(st->message), "Store removed");
                 st->message_error = 0;
                 st->message_at = s->elapsed_time;
-                shell_toast_push(s, "Store removed", 2.2);
+                shell_toast_push(s, shell_str(SHELL_STR_STORE_REMOVED), 2.2);
             } else {
                 snprintf(st->message, sizeof(st->message),
                          "Could not remove store");
@@ -423,7 +424,7 @@ screen_store_sources_draw(struct playos_shell *s)
     xmb_draw_home_backdrop(s, u);
     xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
 
-    render_draw_text_face(RENDER_FONT_DISPLAY, "Store Sources",
+    render_draw_text_face(RENDER_FONT_DISPLAY, shell_str(SHELL_STR_STORE_SOURCES),
                           safe_x, safe_y + 76.0f * u,
                           xmb_font_scale(34.0f, u),
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
@@ -439,12 +440,12 @@ screen_store_sources_draw(struct playos_shell *s)
     vis = sources_visible_rows(s);
     if (count == 0) {
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
-                              "No store sources configured",
+                              shell_str(SHELL_STR_STORE_NO_SOURCES_TITLE),
                               safe_x, (XMB_SAFE_Y + SRC_LIST_TOP + 20.0f) * u,
                               xmb_font_scale(22.0f, u),
                               XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
         render_draw_text_face(RENDER_FONT_BODY,
-                              "Press X to add a store source.",
+                              shell_str(SHELL_STR_PRESS_X_TO_ADD_A_STORE_SOURCE),
                               safe_x, (XMB_SAFE_Y + SRC_LIST_TOP + 62.0f) * u,
                               xmb_font_scale(14.0f, u),
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
@@ -502,7 +503,7 @@ screen_store_sources_draw(struct playos_shell *s)
         sources_add_rect(s, &bx, &by, &bw, &bh);
         store_ui_panel(bx, by, bw, bh, 16.0f * u, u, 0);
         render_draw_text_face(RENDER_FONT_BODY_MEDIUM,
-                              "X   Add Store  (ID, Name, Catalog URL, Public key)",
+                              shell_str(SHELL_STR_X_ADD_STORE_ID_NAME_CATALOG_URL_PUBLIC_KEY),
                               bx + 20.0f * u,
                               by + (bh - (float)render_font_size(
                                   xmb_font_scale(14.0f, u))) * 0.5f,
@@ -520,7 +521,7 @@ screen_store_sources_draw(struct playos_shell *s)
                                       0.95f);
     }
     store_ui_hints(s, u, h - safe_y - 26.0f * u,
-                   "A Select + Refresh   B Back   X Add Store   Y Remove");
+                   shell_str(SHELL_STR_A_SELECT_REFRESH_B_BACK_X_ADD_STORE_Y_REMOVE));
 
     if (st->add_active) {
         size_t sz = 0;
@@ -543,7 +544,7 @@ screen_store_sources_draw(struct playos_shell *s)
                                       XMB_ON_SURF_VAR_B, 0.95f);
         store_ui_panel(mx + 28.0f * u, my + 112.0f * u,
                        mw - 56.0f * u, 46.0f * u, 12.0f * u, u, 1);
-        render_draw_text_face_clipped(RENDER_FONT_MONO, buf[0] ? buf : "(typing...)",
+        render_draw_text_face_clipped(RENDER_FONT_MONO, buf[0] ? buf : shell_str(SHELL_STR_TYPING),
                                       mx + 46.0f * u, my + 126.0f * u,
                                       xmb_font_scale(12.0f, u),
                                       mw - 92.0f * u,
@@ -569,8 +570,8 @@ screen_store_sources_draw(struct playos_shell *s)
         store_ui_scrim(w, h);
         store_ui_panel(mx, my, mw, mh, 22.0f * u, u, 0);
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
-                              last ? "Remove last store source?"
-                                   : "Remove store source?",
+                              last ? shell_str(SHELL_STR_REMOVE_LAST_STORE_SOURCE)
+                                   : shell_str(SHELL_STR_REMOVE_STORE_SOURCE),
                               mx + 28.0f * u, my + 26.0f * u,
                               xmb_font_scale(24.0f, u),
                               XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
@@ -584,7 +585,7 @@ screen_store_sources_draw(struct playos_shell *s)
                               xmb_font_scale(14.0f, u), 3,
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                               XMB_ON_SURF_VAR_B, 0.95f);
-        render_draw_text_face(RENDER_FONT_MONO, "A Remove   B Cancel",
+        render_draw_text_face(RENDER_FONT_MONO, shell_str(SHELL_STR_A_REMOVE_B_CANCEL),
                               mx + 28.0f * u, b1 + 12.0f * u,
                               xmb_font_scale(12.0f, u),
                               XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.95f);

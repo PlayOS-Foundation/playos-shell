@@ -9,6 +9,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_tokens.h"
 #include "shell_effects.h"
 #include "xmb_ui.h"
@@ -182,7 +183,7 @@ screen_splash_draw(struct playos_shell *s)
         float lpx = (float)render_font_size(lscale);
         float tw = render_text_width_face(RENDER_FONT_DISPLAY_SEMIBOLD,
                                           "PLAYOS", lscale);
-        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, "PLAYOS",
+        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, shell_str(SHELL_STR_PLAYOS),
                               cx - tw * 0.5f, cy - lpx * 0.5f, lscale,
                               XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, alpha);
     }

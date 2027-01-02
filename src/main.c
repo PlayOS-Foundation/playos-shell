@@ -53,6 +53,7 @@ monotonic_ms(const struct timespec *ts)
     return (long long)ts->tv_sec * 1000LL + (long long)(ts->tv_nsec / 1000000L);
 }
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_screens.h"
 #include "shell_hud.h"
 #include "shell_theme.h"
@@ -677,9 +678,9 @@ shell_take_screenshot(struct playos_shell *s)
                 UnloadImage(thumb);
             }
         }
-        shell_toast_push(s, "Screenshot saved", 3.0);
+        shell_toast_push(s, shell_str(SHELL_STR_SCREENSHOT_SAVED), 3.0);
     } else {
-        shell_toast_push(s, "Screenshot failed", 3.0);
+        shell_toast_push(s, shell_str(SHELL_STR_SCREENSHOT_FAILED), 3.0);
     }
 
     s->screenshot_flash_until = s->elapsed_time + 3.0;
@@ -1481,17 +1482,17 @@ shell_handle_trusted_event(struct playos_shell *s, const char *ev_type,
                     s->elapsed_time);
             }
             if (strcmp(status, "up_to_date") == 0) {
-                shell_set_toast(s, "PlayOS is up to date");
+                shell_set_toast(s, shell_str(SHELL_STR_PLAYOS_IS_UP_TO_DATE));
             } else if (strcmp(status, "update_available") == 0) {
                 /* A newer release invalidates an older local
                  * bundle; the user must download this one. */
                 s->update_bundle_found = false;
                 s->update_bundle_path[0] = '\0';
                 s->update_bundle_gen++; /* discard in-flight scan */
-                shell_set_toast(s, "Update available");
+                shell_set_toast(s, shell_str(SHELL_STR_UPDATE_AVAILABLE));
             } else if (strcmp(status, "staged") == 0) {
                 (void)shell_probe_request_update_bundle(s);
-                shell_set_toast(s, "Update already downloaded");
+                shell_set_toast(s, shell_str(SHELL_STR_UPDATE_ALREADY_DOWNLOADED));
             }
         }
         PLAYOS_LOG_I("shell", "update check: %s %s", status, reason);
@@ -1534,13 +1535,13 @@ shell_handle_trusted_event(struct playos_shell *s, const char *ev_type,
                 "System Update", subtitle, size,
                 s->elapsed_time);
         }
-        shell_set_toast(s, "Update downloaded - ready to apply");
+        shell_set_toast(s, shell_str(SHELL_STR_UPDATE_DOWNLOADED_READY_TO_APPLY));
         PLAYOS_LOG_I("shell", "update downloaded: %s", path);
     }
     else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_COMPLETE) == 0) {
         shell_update_apply_complete(&s->update_flow);
         shell_refresh_boot_slot(s);
-        shell_set_toast(s, "Update ready - restart to apply");
+        shell_set_toast(s, shell_str(SHELL_STR_UPDATE_READY_RESTART_TO_APPLY));
         PLAYOS_LOG_I("shell", "async: update applied");
     }
     else if (strcmp(ev_type, PLAYOS_TRUSTED_EVENT_UPDATE_ERROR) == 0) {

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 #include "store_model.h"
@@ -136,9 +137,9 @@ screen_store_detail_update(struct playos_shell *s)
     }
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST)) {
         if (!item || item->installed == 0) {
-            shell_toast_push(s, "Game is not installed", 2.2);
+            shell_toast_push(s, shell_str(SHELL_STR_GAME_IS_NOT_INSTALLED), 2.2);
         } else if (s->store.op_active) {
-            shell_toast_push(s, "Another store operation is in progress", 2.4);
+            shell_toast_push(s, shell_str(SHELL_STR_ANOTHER_STORE_OPERATION_IS_IN_PROGRESS), 2.4);
         } else {
             d->confirm_uninstall = 1;
             shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
@@ -220,7 +221,7 @@ screen_store_detail_draw(struct playos_shell *s)
     xmb_draw_home_backdrop(s, u);
     xmb_draw_topbar(s, u, shell_topbar_selected_nav(s));
 
-    render_draw_text_face(RENDER_FONT_DISPLAY, "Store Detail",
+    render_draw_text_face(RENDER_FONT_DISPLAY, shell_str(SHELL_STR_STORE_DETAIL),
                           safe_x, safe_y + 76.0f * u,
                           xmb_font_scale(34.0f, u),
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
@@ -344,8 +345,8 @@ screen_store_detail_draw(struct playos_shell *s)
     }
     store_ui_hints(s, u, h - safe_y - 26.0f * u,
                    item && item->installed > 0
-                       ? "A Select   B Back   X Uninstall"
-                       : "A Select / Install   B Back");
+                       ? shell_str(SHELL_STR_A_SELECT_B_BACK_X_UNINSTALL)
+                       : shell_str(SHELL_STR_A_SELECT_INSTALL_B_BACK));
 
     if (d->confirm_uninstall) {
         float mx = w * 0.24f, my = h * 0.30f;
@@ -355,7 +356,7 @@ screen_store_detail_draw(struct playos_shell *s)
         store_ui_scrim(w, h);
         store_ui_panel(mx, my, mw, mh, 22.0f * u, u, 0);
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
-                              "Uninstall game?",
+                              shell_str(SHELL_STR_UNINSTALL_GAME),
                               mx + 28.0f * u, my + 26.0f * u,
                               xmb_font_scale(24.0f, u),
                               XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);

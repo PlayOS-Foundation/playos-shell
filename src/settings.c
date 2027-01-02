@@ -590,7 +590,11 @@ apply_to_shell(struct playos_shell *s, const struct shell_settings *st)
     shell_theme_apply(st->theme);
     shell_accent_apply(st->accent);
     shell_font_apply(shell_font_valid(st->font) ? st->font : "default");
-    (void)shell_strings_set_locale(st->language);
+    if (shell_strings_set_locale(st->language) != 0)
+        PLAYOS_LOG_W("settings", "invalid language '%s', using en",
+                     st->language);
+    else
+        PLAYOS_LOG_I("settings", "language: %s", shell_strings_locale());
     icon_registry_set_pack(strcmp(st->icon_pack, "playos") == 0
                            ? SHELL_ICON_PACK_PLAYOS
                            : SHELL_ICON_PACK_LUCIDE);

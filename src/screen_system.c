@@ -10,6 +10,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "system_model.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
@@ -38,11 +39,11 @@ system_send_check(struct playos_shell *s)
 #ifdef PLAYOS_TRUSTED_IPC
     if (playos_trusted_check_update(-1, NULL) != 0) {
         shell_update_error(&s->update_flow, "internal");
-        shell_set_toast(s, "Update check failed");
+        shell_set_toast(s, shell_str(SHELL_STR_UPDATE_CHECK_FAILED));
     }
 #else
     shell_update_error(&s->update_flow, "internal");
-    shell_set_toast(s, "Update check unavailable");
+    shell_set_toast(s, shell_str(SHELL_STR_UPDATE_CHECK_UNAVAILABLE));
 #endif
 }
 
@@ -50,7 +51,7 @@ static void
 system_check_update(struct playos_shell *s)
 {
     if (s->update_flow.phase == SHELL_UPDATE_APPLIED) {
-        shell_set_toast(s, "Restart to finish the update");
+        shell_set_toast(s, shell_str(SHELL_STR_RESTART_TO_FINISH_THE_UPDATE));
         return;
     }
     if (update_in_flight(s))
@@ -100,12 +101,12 @@ system_apply_update(struct playos_shell *s)
     if (s->update_flow.phase == SHELL_UPDATE_APPLYING)
         return;
     if (s->update_flow.phase == SHELL_UPDATE_APPLIED) {
-        shell_set_toast(s, "Already applied - restart to finish");
+        shell_set_toast(s, shell_str(SHELL_STR_ALREADY_APPLIED_RESTART_TO_FINISH));
         return;
     }
 
     if (!s->update_bundle_found || s->update_bundle_path[0] == '\0') {
-        shell_set_toast(s, "No update ready to apply");
+        shell_set_toast(s, shell_str(SHELL_STR_NO_UPDATE_READY_TO_APPLY));
         return;
     }
 
@@ -219,7 +220,7 @@ void
 screen_system_activate(struct playos_shell *s, int item)
 {
     if (s->session_mode && item >= 0 && item <= 3) {
-        shell_set_toast(s, "Not available in desktop session");
+        shell_set_toast(s, shell_str(SHELL_STR_NOT_AVAILABLE_IN_DESKTOP_SESSION));
         return;
     }
     switch (item) {
@@ -234,7 +235,7 @@ screen_system_activate(struct playos_shell *s, int item)
             s->update_restart_confirm = true;
             shell_hold_confirm_reset(&s->power_hold);
         } else
-            shell_set_toast(s, "No update ready to apply");
+            shell_set_toast(s, shell_str(SHELL_STR_NO_UPDATE_READY_TO_APPLY));
         break;
     case 3: /* Install PlayOS */
         if (s->install_payload_present) {
@@ -244,9 +245,9 @@ screen_system_activate(struct playos_shell *s, int item)
             if (!s->install_payload_checking &&
                 !shell_probe_request_install_payload(s)) {
                 s->install_payload_nav_pending = false;
-                shell_set_toast(s, "No install payload found");
+                shell_set_toast(s, shell_str(SHELL_STR_NO_INSTALL_PAYLOAD_FOUND));
             } else {
-                shell_set_toast(s, "Checking for install payload...");
+                shell_set_toast(s, shell_str(SHELL_STR_CHECKING_FOR_INSTALL_PAYLOAD));
             }
         }
         break;
@@ -388,7 +389,7 @@ screen_power_activate(struct playos_shell *s, int item)
         PLAYOS_LOG_I("shell", "power: sleep requested");
         (void)playos_trusted_suspend(-1);
 #else
-        shell_set_toast(s, "Suspend unavailable");
+        shell_set_toast(s, shell_str(SHELL_STR_SUSPEND_UNAVAILABLE));
 #endif
         break;
     case 1: /* Restart */

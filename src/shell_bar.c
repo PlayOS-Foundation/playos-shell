@@ -14,6 +14,7 @@
 #include "shell_icons.h"
 #include "icon_registry.h"
 #include "shell_tokens.h"
+#include "shell_strings.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -120,7 +121,8 @@ shell_bar_draw_status(struct playos_shell *s, float right_x, float y, float u)
     if (pct >= 0)
         snprintf(batt_text, sizeof(batt_text), "%d%%", pct);
     else
-        snprintf(batt_text, sizeof(batt_text), "--");
+        snprintf(batt_text, sizeof(batt_text), "%s",
+                 shell_str(SHELL_STR_DASH));
 
     {
         int have_time = s->status_time && s->status_bar_mode != SHELL_STATUS_BAR_OFF;

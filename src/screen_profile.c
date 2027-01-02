@@ -10,6 +10,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "ui_chrome.h"
 #include "shell_tokens.h"
 #include "shell_icons.h"
@@ -177,7 +178,7 @@ screen_profile_update(struct playos_shell *s)
         st->focus = (st->focus + 1) % 5;
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
         if (st->focus == 0) {
-            ui_unavailable_toast(s, "Profile editing");
+            ui_unavailable_toast(s, shell_str(SHELL_STR_PROFILE_EDITING));
         } else if (st->focus == 1) {
             s->users_from_switch = 1;
             shell_switch_screen(s, SCREEN_USERS);
@@ -535,7 +536,7 @@ screen_profile_draw(struct playos_shell *s)
                               XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
                               1.0f);
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
-                              "Account Details", x + pad + icon + 10.0f * u,
+                              shell_str(SHELL_STR_ACCOUNT_DETAILS), x + pad + icon + 10.0f * u,
                               y + pad, hscale, XMB_ON_SURF_R,
                               XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
         grid_y = y + pad + hpx + 14.0f * u;
@@ -571,7 +572,7 @@ screen_profile_draw(struct playos_shell *s)
                               XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B,
                               1.0f);
         render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
-                              "Privacy & Cloud Sync",
+                              shell_str(SHELL_STR_PRIVACY_CLOUD_SYNC),
                               x + pad + icon + 10.0f * u, y + pad, hscale,
                               XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B,
                               1.0f);

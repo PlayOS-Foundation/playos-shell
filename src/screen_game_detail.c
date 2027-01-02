@@ -8,6 +8,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_background.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
@@ -274,7 +275,7 @@ screen_game_detail_draw(struct playos_shell *s)
                                  ui_lerpf(t->bg_r, ar, 0.35f),
                                  ui_lerpf(t->bg_g, ag, 0.35f),
                                  ui_lerpf(t->bg_b, ab, 0.35f), 0.95f);
-        render_draw_text("?", ix + icon * 0.38f, iy + icon * 0.30f,
+        render_draw_text(shell_str(SHELL_STR_QUESTION), ix + icon * 0.38f, iy + icon * 0.30f,
                          icon / 62.0f, t->dim_r, t->dim_g, t->dim_b, 1.0f);
     }
 
@@ -385,7 +386,7 @@ screen_game_detail_draw(struct playos_shell *s)
                                                radius * 0.6f, 1.5f,
                                                ar, ag, ab, 0.95f);
             }
-            render_draw_text(is_trophy ? "Trophies" : "Leaderboards",
+            render_draw_text(is_trophy ? shell_str(SHELL_STR_SYS_TROPHIES) : shell_str(SHELL_STR_LEADERBOARDS),
                              safe.x + pad, ry, scale,
                              t->text_r, t->text_g, t->text_b, 1.0f);
             float vw = render_text_width(value, scale);

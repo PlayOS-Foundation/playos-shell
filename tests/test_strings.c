@@ -53,7 +53,9 @@ main(void)
 
     for (int i = 0; i < SHELL_STR_COUNT; i++) {
         const char *v = shell_str_en((enum shell_str_id)i);
-        CHECK(v != NULL && v[0] != '\0', "every id has text");
+        CHECK(v != NULL, "every id has text pointer");
+        if ((enum shell_str_id)i != SHELL_STR_EMPTY)
+            CHECK(v[0] != '\0', "every non-EMPTY id has text");
         CHECK(strstr(v, "%n") == NULL, "no %n conversion");
     }
 
@@ -71,25 +73,80 @@ main(void)
     CHECK(strstr(buf, "Page 2 / 5") != NULL &&
           strstr(buf, "42 games") != NULL, "library page format");
 
-    /* Locale validity and fallback to English. */
+    /* Locale registry, validation and fallback to English. */
     CHECK(strcmp(shell_strings_locale(), "en") == 0, "default locale en");
+    CHECK(shell_strings_lang_count() >= 2, "locale registry populated");
+    CHECK(shell_strings_lang_at(0) &&
+          strcmp(shell_strings_lang_at(0)->id, "en") == 0,
+          "first locale is en");
+    CHECK(shell_strings_lang_at(1) &&
+          strcmp(shell_strings_lang_at(1)->id, "fr") == 0 &&
+          shell_strings_lang_at(1)->label &&
+          shell_strings_lang_at(1)->label[0] != '\0',
+          "second locale is fr with a label");
+    CHECK(shell_strings_lang_at(-1) == NULL &&
+          shell_strings_lang_at(shell_strings_lang_count()) == NULL,
+          "lang_at bounds checked");
     CHECK(shell_strings_lang_valid("en"), "en is valid");
+    CHECK(shell_strings_lang_valid("fr"), "fr is valid (partial locale)");
     CHECK(!shell_strings_lang_valid(NULL), "NULL is invalid");
     CHECK(!shell_strings_lang_valid(""), "empty is invalid");
-    CHECK(!shell_strings_lang_valid("fr"), "unsupported locale is invalid");
+    CHECK(!shell_strings_lang_valid("xx"), "unknown locale is invalid");
     CHECK(!shell_strings_lang_valid("EN"), "locale ids are case-sensitive");
     CHECK(shell_strings_set_locale("en") == 0, "set en");
-    CHECK(shell_strings_set_locale("fr") == -1, "invalid locale rejected");
-    CHECK(strcmp(shell_strings_locale(), "en") == 0,
-          "invalid locale falls back to en");
+    CHECK(shell_strings_set_locale("fr") == 0, "set fr");
+    CHECK(strcmp(shell_strings_locale(), "fr") == 0, "active locale fr");
     CHECK(strcmp(shell_str_for_locale(NULL, SHELL_STR_ABOUT_TITLE),
                  "About") == 0, "NULL locale falls back");
     CHECK(strcmp(shell_str_for_locale("", SHELL_STR_ABOUT_TITLE),
                  "About") == 0, "empty locale falls back");
-    CHECK(strcmp(shell_str_for_locale("fr", SHELL_STR_ABOUT_TITLE),
+    CHECK(strcmp(shell_str_for_locale("xx", SHELL_STR_ABOUT_TITLE),
                  "About") == 0, "unknown locale falls back");
     CHECK(strcmp(shell_str_for_locale("en", SHELL_STR_ABOUT_TITLE),
                  "About") == 0, "en returns English");
+    CHECK(strcmp(shell_str_for_locale("fr", SHELL_STR_ABOUT_TITLE),
+                 "\xC3\x80 propos") == 0, "fr partial override");
+    CHECK(strcmp(shell_str_for_locale("fr", SHELL_STR_DASH),
+                 "--") == 0, "fr missing id falls back to English");
+    CHECK(strcmp(shell_str(SHELL_STR_ABOUT_TITLE),
+                 "\xC3\x80 propos") == 0,
+          "shell_str resolves the active locale");
+    CHECK(shell_strings_set_locale("xx") == -1, "invalid locale rejected");
+    CHECK(strcmp(shell_strings_locale(), "en") == 0,
+          "invalid locale falls back to en");
+    CHECK(strcmp(shell_str(SHELL_STR_ABOUT_TITLE), "About") == 0,
+          "shell_str returns English after fallback");
+
+    /* fr overrides keep every printf placeholder identical to English. */
+    for (int i = 0; i < SHELL_STR_COUNT; i++) {
+        const char *en = shell_str_en((enum shell_str_id)i);
+        const char *fr = shell_str_for_locale("fr", (enum shell_str_id)i);
+        const char *a = en;
+        const char *b = fr;
+        CHECK(fr != NULL, "fr lookup returns text pointer");
+        if ((enum shell_str_id)i != SHELL_STR_EMPTY)
+            CHECK(fr[0] != '\0', "fr lookup returns text");
+        for (;;) {
+            while (*a && *a != '%') a++;
+            while (*b && *b != '%') b++;
+            if (!*a || !*b) {
+                CHECK(*a == *b, "fr placeholder count matches English");
+                break;
+            }
+            /* Compare the conversion prefix (%s, %llu, %d, ...). */
+            {
+                const char *ae = a + 1;
+                const char *be = b + 1;
+                while (*ae && strchr("lu", *ae)) ae++;
+                while (*be && strchr("lu", *be)) be++;
+                CHECK(ae - a == be - b &&
+                      strncmp(a, b, (size_t)(ae - a)) == 0,
+                      "fr placeholder specifier matches English");
+                a = ae;
+                b = be;
+            }
+        }
+    }
 
     /* English default when the pseudo-locale is off. */
     unsetenv("PLAYOS_PSEUDO_LOCALE");
@@ -99,6 +156,14 @@ main(void)
 
     /* Dev pseudo-locale: wider text with accented glyphs, deterministic. */
     setenv("PLAYOS_PSEUDO_LOCALE", "1", 1);
+    shell_strings_set_locale("fr");
+    {
+        const char *pf = shell_str(SHELL_STR_ON);
+        CHECK(strncmp(pf, "[!! ", 4) == 0, "pseudo wraps localized text");
+        CHECK(strstr(pf, "\xC3\xA9") != NULL,
+              "pseudo expands localized accents");
+    }
+    shell_strings_set_locale("en");
     CHECK(shell_strings_pseudo_enabled(), "pseudo enabled by env");
     {
         const char *pseudo = shell_str(SHELL_STR_ABOUT_TITLE);

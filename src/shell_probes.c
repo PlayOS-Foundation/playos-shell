@@ -10,6 +10,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_probe.h"
 #include "shell_paths.h"
 #include "io_util.h"
@@ -475,7 +476,7 @@ shell_probes_tick(struct playos_shell *s)
                 if (s->current_screen == SCREEN_SYSTEM)
                     shell_switch_screen(s, SCREEN_INSTALLER);
             } else {
-                shell_set_toast(s, "No install payload found");
+                shell_set_toast(s, shell_str(SHELL_STR_NO_INSTALL_PAYLOAD_FOUND));
             }
         }
         free(jb);

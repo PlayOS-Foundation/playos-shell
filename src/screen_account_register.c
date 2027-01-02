@@ -10,6 +10,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 
@@ -280,7 +281,7 @@ static void reg_do_submit(struct playos_shell *s)
     reg_zero_password(r);
     r->confirm[0] = '\0';
     if (rc == 0) {
-        shell_toast_push(s, "Account created and linked", 3.0);
+        shell_toast_push(s, shell_str(SHELL_STR_ACCOUNT_CREATED_AND_LINKED), 3.0);
         shell_switch_screen(s, SCREEN_ACCOUNT);
     } else {
         r->step = SHELL_REG_STEP_REVIEW;
@@ -631,11 +632,11 @@ screen_account_register_draw(struct playos_shell *s)
     title_scale = xmb_font_scale(34.0f, u);
     title_px = (float)render_font_size(title_scale);
     render_draw_text_face(RENDER_FONT_DISPLAY,
-                          "Create a PlayOSUniverse account",
+                          shell_str(SHELL_STR_CREATE_A_PLAYOSUNIVERSE_ACCOUNT),
                           safe_x, header_y, title_scale,
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     render_draw_text_face(RENDER_FONT_BODY,
-                          "On-device registration - no browser needed",
+                          shell_str(SHELL_STR_ON_DEVICE_REGISTRATION_NO_BROWSER_NEEDED),
                           safe_x, header_y + title_px * 0.82f,
                           xmb_font_scale(14.0f, u),
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
@@ -749,7 +750,7 @@ screen_account_register_draw(struct playos_shell *s)
             reg_inline_key(card_x + pad + kw + 24.0f * u, prompt_y, "B",
                            "Back", u, NULL);
         } else if (r->step == SHELL_REG_STEP_SUBMITTING) {
-            render_draw_text_face(RENDER_FONT_MONO, "Please wait...",
+            render_draw_text_face(RENDER_FONT_MONO, shell_str(SHELL_STR_PLEASE_WAIT),
                                   card_x + pad, prompt_y + 8.0f * u, ms,
                                   XMB_PRIMARY_R, XMB_PRIMARY_G,
                                   XMB_PRIMARY_B, 0.95f);

@@ -9,6 +9,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "library_live.h"
 #include "playos/playos.h"
 #include "playos/playos_storage.h"
@@ -521,7 +522,7 @@ library_search_start(struct playos_shell *s)
     if (playos_input_request_text(&req) == 0)
         s->library_search_inflight = 1;
     else
-        shell_toast_push(s, "Search unavailable", 3.0);
+        shell_toast_push(s, shell_str(SHELL_STR_SEARCH_UNAVAILABLE), 3.0);
 }
 
 int
@@ -576,14 +577,14 @@ library_favorite_toggle(struct playos_shell *s, int game_index)
             memmove(s->favorite_ids[i], s->favorite_ids[i + 1],
                     sizeof(s->favorite_ids[0]));
         s->favorite_count--;
-        shell_toast_push(s, "Removed from Favorites", 3.0);
+        shell_toast_push(s, shell_str(SHELL_STR_REMOVED_FROM_FAVORITES), 3.0);
     } else if (s->favorite_count < LIBRARY_MAX_FAVORITES) {
         char copy[128];
         snprintf(copy, sizeof(copy), "%s", id);
         snprintf(s->favorite_ids[s->favorite_count],
                  sizeof(s->favorite_ids[0]), "%s", copy);
         s->favorite_count++;
-        shell_toast_push(s, "Added to Favorites", 3.0);
+        shell_toast_push(s, shell_str(SHELL_STR_ADDED_TO_FAVORITES), 3.0);
     }
 
     settings_mark_dirty(s);

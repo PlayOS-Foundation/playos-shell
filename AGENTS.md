@@ -126,7 +126,8 @@ tools/check-test-flags.sh        ← asserts every executable host test compiles
 tools/session_harness.py         ← shared headless Weston + session lifecycle helpers (P3-S2/P3-S4)
 tools/check-strings.sh           ← localization seam coverage guard + allowlist (P3-S5)
 tools/check-strings.allowlist    ← files still holding UI literals (P3-S5 follow-up)
-tools/input-scripts/             ← scripted button flows for smoke-session.py (P4-S4)
+tools/input-scripts/             ← scripted button flows for smoke-session.py (P4-S4/P4-S5)
+tools/seed-locale-fr.json        ← French seed-settings payload for localization captures (P4-S5)
 tools/smoke-session.py           ← headless Weston shell smoke harness (P3-S2) + --resume-sim (P3-S4/P4-S4 input)
 tools/soak-session.py            ← headless shell soak harness: CPU/RSS/PERF thresholds (P3-S4)
 tools/subset-fonts.sh            ← deterministic font subsetting (--check/--update, P3-S3)
@@ -167,17 +168,20 @@ CMakeLists.txt
   (dev/session/CI only; `smoke-session.py --resume-sim S`); `PLAYOS_PERF_FORCE=1` emits PERF
   records in session mode only (soak harness). `tools/soak-session.py` is the long-run check
   (clean exit, p95 ≤ 1000 ms, steady-state idle fps 0.5–2.5, RSS growth ≤ 8 MB after 15 s warm-up).
-- **Localization seam (P3-S5):** user-visible text in audited modules/screens
-  (`shell_fonts`, `system_model`, `installer_model`, `storage_model`, `screen_about`,
-  `screen_storage`, `screen_home`, `screen_library_view`, `screen_store`) goes through
-  `shell_str()` (`src/shell_strings.c/.h`, `SHELL_STRINGS` X-macro table); unextracted
-  files are listed in `tools/check-strings.allowlist` and guarded by
-  `tools/check-strings.sh` (CI `verify`). The per-profile `language` setting defaults to
-  `en`; unknown/invalid locales fall back to English. `PLAYOS_PSEUDO_LOCALE=1` expands
-  strings with accented glyphs (2 = extra-wide overflow stress) and the `_clipped`
-  renderer logs `pseudo-locale clip:` while active. Glyphs come from the 291-codepoint
-  subset (`tools/font-codepoints.txt` → `src/shell_font_codepoints.h` +
-  `tools/subset-fonts.sh --update`).
+- **Localization seam (P3-S5/P4-S5):** all 40 files with UI draw/toast calls pass
+  user-visible text through `shell_str()` (`src/shell_strings.c/.h`, `SHELL_STRINGS`
+  X-macro table); `tools/check-strings.allowlist` is empty and `tools/check-strings.sh`
+  guards every audited file (CI `verify`, expected `OK (40 audited, 0 allowlisted)`).
+  Locales are registry-driven: `shell_strings_lang_count()`/`shell_strings_lang_at()`
+  return `en` + partial `fr` (`SHELL_FR_STRINGS` overrides, missing ids fall back to
+  English); `shell_strings_lang_valid()` is registry-backed. Settings → Appearance has
+  the `Language` row at cursor 13 (Icon pack moved to 14); `settings_lang_open`/
+  `settings_lang_cursor` mirror the font dropdown and reset alongside it. The
+  per-profile `language` setting defaults to `en`; invalid locales fall back to `en`.
+  `PLAYOS_PSEUDO_LOCALE=1` expands the localized string with accented glyphs (2 =
+  extra-wide overflow stress) and the `_clipped` renderer logs `pseudo-locale clip:`
+  while active. Glyphs come from the 291-codepoint subset (`tools/font-codepoints.txt`
+  → `src/shell_font_codepoints.h` + `tools/subset-fonts.sh --update`).
 - **Screen routing (S71)**: Home's top-nav Network pill opens `SCREEN_NETWORK`, Settings opens `SCREEN_SETTINGS` (whose `System & Updates` card opens `SCREEN_SYSTEM`; the old Home Y-to-System shortcut is gone), Media opens `SCREEN_MEDIA` (its Captures tile opens `SCREEN_GALLERY`), Settings opens `SCREEN_SETTINGS`, and the Library tile opens `SCREEN_LIBRARY`. The top-right user pill is both clickable (touch tap handled in `main.c` via the touch evdev wake fd + Raylib touch state) and selectable with D-pad in Home's top nav (Games → Media → Network → User → Settings); selecting it opens `SCREEN_PROFILE`; B returns to the previous screen and X switches profile. B returns to Home preserving `home.tile`/`focus`/`nav` from Network/System/Library. The classic Media Bar path is retired — do not reintroduce `media_bar*` modules, `home.legacy`, or the old hidden Network route. Recovery is a boot mode (`PLAYOS_RECOVERY=1`) and Installer is launched from System — both rail-less.
 
 ## Visual system (Sprint 60, shared kit in Sprint 68)
@@ -462,6 +466,13 @@ python3 tools/smoke-session.py --screens gallery --seed-screenshot \
 python3 tools/smoke-session.py --screens gallery --seed-screenshot \
   --input-script tools/input-scripts/gallery-hold-cancel.txt \
   --expect-log 'delete cancelled' --out smoke-artifacts/input-hold-cancel
+# P4-S5 localization (fr seed + scripted Language switch):
+python3 tools/smoke-session.py --screens about,storage,home,appearance \
+  --seed-settings tools/seed-locale-fr.json --expect-log 'language: fr' \
+  --out smoke-artifacts/locale-fr
+python3 tools/smoke-session.py --screens appearance \
+  --input-script tools/input-scripts/settings-language-fr.txt \
+  --expect-log 'language -> fr' --out smoke-artifacts/input-language
 python3 tools/smoke-session.py --game ../playos-samples/sdk-reference --game-build-dir /tmp/sdkref-build \
   --terminate-after 0.5 --expect-log 'async: game started' --expect-log 'async: game exited' \
   --expect-compositor-log '-> SHELL_FOREGROUND' --out smoke-artifacts/game-lifecycle

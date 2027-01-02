@@ -306,6 +306,8 @@ struct playos_shell {
     int    settings_appearance_cursor; /* 0 = palette, 1 = accent, ... 12 = font */
     int    settings_font_open;         /* Appearance font dropdown open */
     int    settings_font_cursor;       /* highlighted font in dropdown */
+    int    settings_lang_open;         /* Appearance language dropdown open */
+    int    settings_lang_cursor;       /* highlighted language in dropdown */
     int    settings_display_cursor;    /* 0 = brightness, 1 = HDMI output, 2 = panel overdrive (S98) */
     int    settings_perf_cursor;       /* S98 Performance & Power rows: 0 = profile, then battery/TDP */
 

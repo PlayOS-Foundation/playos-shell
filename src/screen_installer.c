@@ -16,6 +16,7 @@
  */
 #define _DEFAULT_SOURCE 1
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_background.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
@@ -70,7 +71,7 @@ installer_confirm_start(struct playos_shell *s)
                  "Starting install...");
     }
 #else
-    shell_set_toast(s, "Installer unavailable (no trusted IPC)");
+    shell_set_toast(s, shell_str(SHELL_STR_INSTALLER_UNAVAILABLE_NO_TRUSTED_IPC));
     shell_switch_screen(s, SCREEN_SETTINGS);
 #endif
 }
@@ -110,7 +111,7 @@ screen_installer_update(struct playos_shell *s)
             shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
             PLAYOS_LOG_I("shell", "installer: reboot requested from the card");
             (void)playos_trusted_reboot(-1);
-            shell_set_toast(s, "Rebooting...");
+            shell_set_toast(s, shell_str(SHELL_STR_REBOOTING));
             return;
         }
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH) ||
@@ -283,7 +284,7 @@ screen_installer_draw(struct playos_shell *s)
     float safe_top = layout_top_inset(h, s->status_bar_mode)
                      + h * UI_CONTENT_PAD_FRAC;
     float title_w = render_text_width("Install PlayOS", title_scale);
-    render_draw_text("Install PlayOS", (w - title_w) * 0.5f, safe_top,
+    render_draw_text(shell_str(SHELL_STR_SYS_INSTALL), (w - title_w) * 0.5f, safe_top,
                      title_scale, t->text_r, t->text_g, t->text_b, 1.0f);
 
     if (s->installer_scanning) {
@@ -396,7 +397,7 @@ screen_installer_draw(struct playos_shell *s)
                              1.0f);
             if (sel) {
                 float marker_w = render_text_width(">", body_scale);
-                render_draw_text(">", (w - tw) * 0.5f - marker_w * 1.6f,
+                render_draw_text(shell_str(SHELL_STR_CHEVRON), (w - tw) * 0.5f - marker_w * 1.6f,
                                  menu_top + i * item_step, body_scale,
                                  ar, ag, ab, 1.0f);
             }

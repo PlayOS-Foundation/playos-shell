@@ -9,6 +9,7 @@
 
 #include "shell_paths.h"
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
 #include "shell_icons.h"
@@ -324,7 +325,7 @@ settings_change_tdp_preset(struct playos_shell *s, int left)
     if (playos_trusted_set_hardware_policy(-1, "tdp_preset", next,
                                            reason, sizeof(reason)) != 0) {
         if (strcmp(reason, "thermal_denied") == 0) {
-            shell_toast_push(s, "TDP preset refused while hot", 2.8);
+            shell_toast_push(s, shell_str(SHELL_STR_TDP_PRESET_REFUSED_WHILE_HOT), 2.8);
             shell_ui_tone_play(s, SHELL_TONE_ERROR);
             PLAYOS_LOG_W("shell", "tdp preset denied: thermal");
         } else {
@@ -411,6 +412,7 @@ screen_settings_enter(struct playos_shell *s)
 
     s->settings_pending_tab = -1;
     s->settings_font_open = 0;
+    s->settings_lang_open = 0;
     settings_refresh_hw_caps(s);
     settings_storage_refresh(s);
     if (pending >= 0 && pending < TAB_COUNT) {
@@ -499,13 +501,42 @@ settings_update_font(struct playos_shell *s)
                 settings_mark_dirty(s);
                 shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
             } else {
-                shell_toast_push(s, "Font files are unavailable", 2.2);
+                shell_toast_push(s, shell_str(SHELL_STR_FONT_FILES_ARE_UNAVAILABLE), 2.2);
                 shell_ui_tone_play(s, SHELL_TONE_ERROR);
             }
         }
         s->settings_font_open = 0;
     } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
         s->settings_font_open = 0;
+        shell_ui_tone_play(s, SHELL_TONE_BACK);
+    }
+    return;
+}
+
+static void
+settings_update_lang(struct playos_shell *s)
+{
+    int count = shell_strings_lang_count();
+
+    if (count <= 0)
+        return;
+    if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_UP))
+        s->settings_lang_cursor =
+            (s->settings_lang_cursor + count - 1) % count;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN))
+        s->settings_lang_cursor =
+            (s->settings_lang_cursor + 1) % count;
+    else if (shell_input_button_pressed(s, PLAYOS_BUTTON_SOUTH)) {
+        const struct shell_lang_desc *ld =
+            shell_strings_lang_at(s->settings_lang_cursor);
+        if (ld && shell_strings_set_locale(ld->id) == 0) {
+            settings_mark_dirty(s);
+            shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+            PLAYOS_LOG_I("shell", "language -> %s", ld->id);
+        }
+        s->settings_lang_open = 0;
+    } else if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST)) {
+        s->settings_lang_open = 0;
         shell_ui_tone_play(s, SHELL_TONE_BACK);
     }
     return;
@@ -658,7 +689,7 @@ settings_update_tabs(struct playos_shell *s)
             }
             (*cursor)--;
         }
-        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 13)
+        if (shell_input_button_pressed(s, PLAYOS_BUTTON_DPAD_DOWN) && *cursor < 14)
             (*cursor)++;
 
         if (*cursor == 0 && (left || right || south)) {
@@ -745,6 +776,28 @@ settings_update_tabs(struct playos_shell *s)
                 }
             }
         } else if (*cursor == 13 && (left || right || south)) {
+            int count = shell_strings_lang_count();
+            int idx = 0;
+
+            for (int i = 0; i < count; i++)
+                if (shell_strings_lang_at(i) &&
+                    strcmp(shell_strings_lang_at(i)->id,
+                           shell_strings_locale()) == 0)
+                    idx = i;
+            if (south) {
+                s->settings_lang_open = 1;
+                s->settings_lang_cursor = idx;
+                shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
+            } else if (count > 0) {
+                idx = (idx + (left ? count - 1 : 1)) % count;
+                const struct shell_lang_desc *ld = shell_strings_lang_at(idx);
+                if (ld && shell_strings_set_locale(ld->id) == 0) {
+                    settings_mark_dirty(s);
+                    shell_ui_tone_play(s, SHELL_TONE_MOVE);
+                    PLAYOS_LOG_I("shell", "language -> %s", ld->id);
+                }
+            }
+        } else if (*cursor == 14 && (left || right || south)) {
             int pack = icon_registry_pack();
 
             if (left && !right)
@@ -794,6 +847,11 @@ screen_settings_update(struct playos_shell *s)
 
     if (s->settings_font_open) {
         settings_update_font(s);
+        return;
+    }
+
+    if (s->settings_lang_open) {
+        settings_update_lang(s);
         return;
     }
 
@@ -1321,12 +1379,12 @@ draw_audio_tab(struct playos_shell *s)
     draw_info(s, "Output", "ALSA (miniaudio)", l.x, &y, l.body);
     draw_info(s, "Mixer", "Hardware volume keys", l.x, &y, l.body);
     render_draw_text_face(RENDER_FONT_BODY,
-                          "In-game audio is controlled by the game;",
+                          shell_str(SHELL_STR_IN_GAME_AUDIO_IS_CONTROLLED_BY_THE_GAME),
                           l.x, y + l.meta_px * 0.9f, l.meta,
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                           XMB_ON_SURF_VAR_B, 0.90f);
     render_draw_text_face(RENDER_FONT_BODY,
-                          "the shell does not mix over a running title.",
+                          shell_str(SHELL_STR_THE_SHELL_DOES_NOT_MIX_OVER_A_RUNNING_TITLE),
                           l.x, y + l.meta_px * 2.4f, l.meta,
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                           XMB_ON_SURF_VAR_B, 0.90f);
@@ -1393,7 +1451,7 @@ draw_power_tab(struct playos_shell *s)
 
     if (s->power_info.thermal_state >= PLAYOS_THERMAL_HOT)
         render_draw_text_face(RENDER_FONT_BODY,
-                              "Thermal limit: performance may be refused",
+                              shell_str(SHELL_STR_THERMAL_LIMIT_PERFORMANCE_MAY_BE_REFUSED),
                               l.x, y + l.meta_px * 1.5f, l.meta,
                               SHELL_COLOR_WARN_R, SHELL_COLOR_WARN_G,
                               SHELL_COLOR_WARN_B, 0.95f);
@@ -1467,7 +1525,7 @@ settings_bt_notify_pair(struct playos_shell *s, const struct bt_status *st)
             return;
         snprintf(s->settings_bt_pair_notified,
                  sizeof(s->settings_bt_pair_notified), "%s", key);
-        shell_toast_push(s, "Device paired", 2.5);
+        shell_toast_push(s, shell_str(SHELL_STR_DEVICE_PAIRED), 2.5);
         shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
     } else {
         snprintf(key, sizeof(key), "%s|%s|%s", st->pair_address,
@@ -1695,7 +1753,7 @@ settings_bt_forget(struct playos_shell *s, const struct bt_device_info *d)
         snprintf(s->settings_bt_confirm_addr,
                  sizeof(s->settings_bt_confirm_addr), "%s", d->address);
         s->settings_bt_confirm_until = s->elapsed_time + 3.0;
-        shell_toast_push(s, "Press X again to forget device", 2.2);
+        shell_toast_push(s, shell_str(SHELL_STR_PRESS_X_AGAIN_TO_FORGET_DEVICE), 2.2);
         shell_ui_tone_play(s, SHELL_TONE_MOVE);
         return;
     }
@@ -1705,7 +1763,7 @@ settings_bt_forget(struct playos_shell *s, const struct bt_device_info *d)
         int rc = playos_trusted_bt_forget(-1, d->address, reason,
                                           sizeof(reason));
         if (rc == 0) {
-            shell_toast_push(s, "Device forgotten", 2.2);
+            shell_toast_push(s, shell_str(SHELL_STR_DEVICE_FORGOTTEN), 2.2);
             shell_ui_tone_play(s, SHELL_TONE_CONFIRM);
             s->settings_bt_next_poll = 0.0;
         } else {
@@ -1853,7 +1911,7 @@ draw_bluetooth_tab(struct playos_shell *s)
         y += row_h;
         if (pair_n <= 0) {
             render_draw_text_face(RENDER_FONT_BODY,
-                                  "Put your device in pairing mode",
+                                  shell_str(SHELL_STR_PUT_YOUR_DEVICE_IN_PAIRING_MODE),
                                   l.x, y, l.meta,
                                   XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                                   XMB_ON_SURF_VAR_B, 0.95f);
@@ -1937,13 +1995,13 @@ draw_input_tab(struct playos_shell *s)
              s->controller.axes[PLAYOS_AXIS_RIGHT_Y]);
     draw_info(s, "Right stick", buf, l.x, &y, l.body);
     render_draw_text_face(RENDER_FONT_BODY,
-                          "Live input diagnostic; animations keep full rate.",
+                          shell_str(SHELL_STR_LIVE_INPUT_DIAGNOSTIC_ANIMATIONS_KEEP_FULL_RATE),
                           l.x, y + l.meta_px * 0.9f, l.meta,
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                           XMB_ON_SURF_VAR_B, 0.90f);
     y += l.body_px * 0.9f + l.meta_px * 2.4f;
     render_draw_text_face(RENDER_FONT_BODY,
-                          "Bluetooth devices are managed in Settings -> Bluetooth.",
+                          shell_str(SHELL_STR_BLUETOOTH_DEVICES_ARE_MANAGED_IN_SETTINGS_BLUETO),
                           l.x, y, l.meta,
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                           XMB_ON_SURF_VAR_B, 0.90f);
@@ -2149,11 +2207,11 @@ draw_appearance_tab(struct playos_shell *s)
                                 l.x + 15.0f * l.u, l.y, l.meta,
                                 XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
                                 XMB_GLOW_CYAN_B, 0.24f);
-        render_draw_text_face(RENDER_FONT_BODY, "Palette",
+        render_draw_text_face(RENDER_FONT_BODY, shell_str(SHELL_STR_PALETTE),
                               l.x + 15.0f * l.u, l.y, l.meta,
                               XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
     } else {
-        render_draw_text_face(RENDER_FONT_BODY, "Palette", l.x, l.y,
+        render_draw_text_face(RENDER_FONT_BODY, shell_str(SHELL_STR_PALETTE), l.x, l.y,
                               l.meta, XMB_ON_SURF_VAR_R,
                               XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.95f);
     }
@@ -2179,11 +2237,11 @@ draw_appearance_tab(struct playos_shell *s)
                                 l.x + 15.0f * l.u, accent_y, l.meta,
                                 XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
                                 XMB_GLOW_CYAN_B, 0.24f);
-        render_draw_text_face(RENDER_FONT_BODY, "Accent",
+        render_draw_text_face(RENDER_FONT_BODY, shell_str(SHELL_STR_ACCENT),
                               l.x + 15.0f * l.u, accent_y, l.meta,
                               XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
     } else {
-        render_draw_text_face(RENDER_FONT_BODY, "Accent", l.x, accent_y,
+        render_draw_text_face(RENDER_FONT_BODY, shell_str(SHELL_STR_ACCENT), l.x, accent_y,
                               l.meta, XMB_ON_SURF_VAR_R,
                               XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.95f);
     }
@@ -2244,11 +2302,79 @@ draw_appearance_tab(struct playos_shell *s)
                               s->settings_font_open);
         }
         {
+            const struct shell_lang_desc *ld = NULL;
+            int count = shell_strings_lang_count();
+            for (int i = 0; i < count; i++)
+                if (shell_strings_lang_at(i) &&
+                    strcmp(shell_strings_lang_at(i)->id,
+                           shell_strings_locale()) == 0) {
+                    ld = shell_strings_lang_at(i);
+                    break;
+                }
+            draw_dropdown_row(s, "Language", ld ? ld->label : "English",
+                              toggle_y + step * 11.0f, cursor == 13,
+                              s->settings_lang_open);
+        }
+        {
             const char *pack_label =
                 icon_registry_pack() == SHELL_ICON_PACK_LUCIDE
                 ? "Lucide" : "PlayOS";
             draw_toggle_row(s, "Icon pack", pack_label, true,
-                            toggle_y + step * 11.0f, cursor == 13);
+                            toggle_y + step * 12.0f, cursor == 14);
+        }
+    }
+
+    /* Language dropdown overlay (opens upward from the Language row). */
+    if (s->settings_lang_open) {
+        int count = shell_strings_lang_count();
+        float item_h = 40.0f * l.u;
+        float pw = 240.0f * l.u;
+        float px = l.x + l.w - pw;
+        float py = toggle_y + step * 11.0f - item_h * (float)count
+                   - 4.0f * l.u;
+        if (py < l.panel_y + 8.0f * l.u)
+            py = l.panel_y + 8.0f * l.u;
+        ui_glass_panel(px, py, pw, item_h * (float)count, 12.0f * l.u,
+                       true, 1.0f);
+        for (int i = 0; i < count; i++) {
+            const struct shell_lang_desc *ld = shell_strings_lang_at(i);
+            float iy = py + (float)i * item_h;
+            int hi = (i == s->settings_lang_cursor);
+            int cur = ld && strcmp(ld->id, shell_strings_locale()) == 0;
+            float scale = l.body;
+            float ipx = (float)render_font_size(scale);
+            if (!ld)
+                continue;
+            if (hi)
+                render_draw_rect_rounded(px + 6.0f * l.u,
+                                         iy + 4.0f * l.u,
+                                         pw - 12.0f * l.u,
+                                         item_h - 8.0f * l.u,
+                                         8.0f * l.u,
+                                         XMB_SURF_HIGH_R, XMB_SURF_HIGH_G,
+                                         XMB_SURF_HIGH_B, 0.60f);
+            if (hi)
+                render_draw_rect_rounded_lines(px + 6.0f * l.u,
+                                               iy + 4.0f * l.u,
+                                               pw - 12.0f * l.u,
+                                               item_h - 8.0f * l.u,
+                                               8.0f * l.u, 1.5f * l.u,
+                                               XMB_FOCUS_R, XMB_FOCUS_G,
+                                               XMB_FOCUS_B, 0.70f);
+            render_draw_text_face(RENDER_FONT_BODY, ld->label,
+                                  px + 18.0f * l.u,
+                                  iy + (item_h - ipx) * 0.5f, scale,
+                                  hi ? XMB_FOCUS_R : XMB_ON_SURF_R,
+                                  hi ? XMB_FOCUS_G : XMB_ON_SURF_G,
+                                  hi ? XMB_FOCUS_B : XMB_ON_SURF_B,
+                                  hi ? 1.0f : 0.92f);
+            if (cur) {
+                float cx = px + pw - 24.0f * l.u;
+                float cy = iy + item_h * 0.5f;
+                render_draw_circle(cx, cy, 3.0f * l.u,
+                                   XMB_PRIMARY_R, XMB_PRIMARY_G,
+                                   XMB_PRIMARY_B, 1.0f);
+            }
         }
     }
 

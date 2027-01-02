@@ -528,14 +528,20 @@ draw_text_clipped_with(Font font, const char *text, float x, float y,
     }
 
     char buf[192];
+    const char *dots = shell_str(SHELL_STR_ELLIPSIS);
+    size_t dlen = strlen(dots);
     size_t len = strlen(text);
-    if (len >= sizeof(buf) - 4)
-        len = sizeof(buf) - 4;
+
+    if (dlen > 3)
+        dlen = 3;
+    if (len >= sizeof(buf) - dlen - 1)
+        len = sizeof(buf) - dlen - 1;
     memcpy(buf, text, len);
 
     while (len > 0) {
         buf[len] = '\0';
-        memcpy(buf + len, "...", 4);
+        memcpy(buf + len, dots, dlen);
+        buf[len + dlen] = '\0';
         sz = MeasureTextEx(font, buf, (float)size, spacing);
         if (sz.x <= max_w)
             break;
@@ -545,8 +551,10 @@ draw_text_clipped_with(Font font, const char *text, float x, float y,
             len--;
     }
     buf[len] = '\0';
-    if (len > 0)
-        memcpy(buf + len, "...", 4);
+    if (len > 0) {
+        memcpy(buf + len, dots, dlen);
+        buf[len + dlen] = '\0';
+    }
     DrawTextEx(font, buf, (Vector2){ floorf(x), floorf(y) },
                (float)size, spacing, color);
 }

@@ -10,6 +10,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 #include "cloud_data.h"
@@ -463,7 +464,7 @@ static void trophy_draw_item_row(struct playos_shell *s, float u,
                                  ((float)render_font_size(bs) + 8.0f * u) * 0.5f,
                                  XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
                                  XMB_GLOW_CYAN_B, 0.24f);
-        render_draw_text_face(RENDER_FONT_MONO, "NEW", bx, cy, bs,
+        render_draw_text_face(RENDER_FONT_MONO, shell_str(SHELL_STR_NEW), bx, cy, bs,
                               XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
     }
 }
@@ -478,7 +479,7 @@ static void trophy_draw_detail(struct playos_shell *s, float u, float x,
 
     if (t->scope_game < 0) {
         float ts = xmb_font_scale(20.0f, u);
-        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, "All games",
+        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, shell_str(SHELL_STR_ALL_GAMES),
                               x + pad, yc, ts, XMB_ON_SURF_R, XMB_ON_SURF_G,
                               XMB_ON_SURF_B, 1.0f);
         yc += (float)render_font_size(ts) + 10.0f * u;
@@ -491,7 +492,7 @@ static void trophy_draw_detail(struct playos_shell *s, float u, float x,
                               XMB_ON_SURF_VAR_B, 0.95f);
         yc += 28.0f * u;
         render_draw_text_face(RENDER_FONT_BODY,
-                              "Use Left/Right to pick a game, or A to open the selected game's trophies.",
+                              shell_str(SHELL_STR_USE_LEFT_RIGHT_TO_PICK_A_GAME_OR_A_TO_OPEN_THE_S),
                               x + pad, yc, xmb_font_scale(12.5f, u),
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                               XMB_ON_SURF_VAR_B, 0.85f);
@@ -499,12 +500,12 @@ static void trophy_draw_detail(struct playos_shell *s, float u, float x,
     }
 
     if (t->count == 0) {
-        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, "No trophies",
+        render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, shell_str(SHELL_STR_NO_TROPHIES),
                               x + pad, yc, xmb_font_scale(20.0f, u),
                               XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
         yc += 34.0f * u;
         render_draw_text_face(RENDER_FONT_BODY,
-                              "This game does not define any achievements.",
+                              shell_str(SHELL_STR_THIS_GAME_DOES_NOT_DEFINE_ANY_ACHIEVEMENTS),
                               x + pad, yc, xmb_font_scale(13.0f, u),
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                               XMB_ON_SURF_VAR_B, 0.9f);
@@ -582,7 +583,7 @@ static void trophy_draw_detail(struct playos_shell *s, float u, float x,
                                  ((float)render_font_size(bs) + 8.0f * u) * 0.5f,
                                  XMB_GLOW_CYAN_R, XMB_GLOW_CYAN_G,
                                  XMB_GLOW_CYAN_B, 0.24f);
-        render_draw_text_face(RENDER_FONT_MONO, "NEW",
+        render_draw_text_face(RENDER_FONT_MONO, shell_str(SHELL_STR_NEW),
                               x + w - pad - bw, y + pad, bs,
                               XMB_FOCUS_R, XMB_FOCUS_G, XMB_FOCUS_B, 1.0f);
     }
@@ -605,12 +606,12 @@ screen_trophies_draw(struct playos_shell *s)
 
     float header_y = safe_y + 66.0f * u;
     float title_scale = xmb_font_scale(34.0f, u);
-    render_draw_text_face(RENDER_FONT_DISPLAY, "Trophies", safe_x, header_y,
+    render_draw_text_face(RENDER_FONT_DISPLAY, shell_str(SHELL_STR_SYS_TROPHIES), safe_x, header_y,
                           title_scale, XMB_ON_SURF_R, XMB_ON_SURF_G,
                           XMB_ON_SURF_B, 1.0f);
     float px = (float)render_font_size(title_scale);
     render_draw_text_face(RENDER_FONT_BODY,
-                          "PlayOSUniverse achievements and progress",
+                          shell_str(SHELL_STR_PLAYOSUNIVERSE_ACHIEVEMENTS_AND_PROGRESS),
                           safe_x, header_y + px + 4.0f * u,
                           xmb_font_scale(14.0f, u), XMB_ON_SURF_VAR_R,
                           XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.92f);
@@ -675,7 +676,7 @@ screen_trophies_draw(struct playos_shell *s)
             float pad = 22.0f * u;
             trophy_panel(safe_x, list_top, left_w, 110.0f * u, u, 0);
             render_draw_text_face(RENDER_FONT_BODY,
-                                  "No games with trophies or leaderboards yet.",
+                                  shell_str(SHELL_STR_NO_GAMES_WITH_TROPHIES_OR_LEADERBOARDS_YET),
                                   safe_x + pad, list_top + 40.0f * u,
                                   xmb_font_scale(14.0f, u),
                                   XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
@@ -713,7 +714,7 @@ screen_trophies_draw(struct playos_shell *s)
         float pad = 22.0f * u;
         trophy_panel(safe_x, list_top, left_w, 110.0f * u, u, 0);
         render_draw_text_face(RENDER_FONT_BODY,
-                              "No achievements defined for this game.",
+                              shell_str(SHELL_STR_NO_ACHIEVEMENTS_DEFINED_FOR_THIS_GAME),
                               safe_x + pad, list_top + 40.0f * u,
                               xmb_font_scale(14.0f, u),
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,

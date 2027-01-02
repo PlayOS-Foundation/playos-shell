@@ -9,6 +9,7 @@
 #include "store_icon_cache.h"
 #include "shell_icons.h"
 #include "shell_tokens.h"
+#include "shell_strings.h"
 #include "xmb_ui.h"
 #include "raylib.h"
 
@@ -117,7 +118,7 @@ store_ui_draw_wrapped(const char *text, float x, float y, float max_w,
                       float line_h, float scale, int max_lines,
                       float r, float g, float b, float a)
 {
-    const char *p = text ? text : "";
+    const char *p = text ? text : shell_str(SHELL_STR_EMPTY);
     float py = y;
     int lines = 0;
 

@@ -459,6 +459,23 @@ jobs:
             --expect-log "screen -> home" \
             --out smoke-artifacts/input-hold-cancel
 
+      - name: Run localization smoke (P4-S5)
+        run: |
+          python3 tools/smoke-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
+            --screens about,storage,home,appearance \
+            --seed-settings tools/seed-locale-fr.json \
+            --expect-log "language: fr" \
+            --out smoke-artifacts/locale-fr
+          python3 tools/smoke-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
+            --screens appearance \
+            --input-script tools/input-scripts/settings-language-fr.txt \
+            --expect-log "language -> fr" \
+            --out smoke-artifacts/input-language
+
       - name: Run game lifecycle smoke (P4-S1)
         run: |
           python3 tools/smoke-session.py \

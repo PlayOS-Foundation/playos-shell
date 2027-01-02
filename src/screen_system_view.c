@@ -14,6 +14,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 
@@ -420,10 +421,10 @@ screen_system_view_draw(struct playos_shell *s)
     xmb_draw_home_backdrop(s, L.u);
     xmb_draw_topbar(s, L.u, shell_topbar_selected_nav(s));
 
-    render_draw_text_face(RENDER_FONT_DISPLAY, "System", L.safe_x,
+    render_draw_text_face(RENDER_FONT_DISPLAY, shell_str(SHELL_STR_SYSTEM), L.safe_x,
                           main_top, xmb_font_scale(42.0f, L.u),
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
-    render_draw_text_face(RENDER_FONT_BODY, "Updates, device and power",
+    render_draw_text_face(RENDER_FONT_BODY, shell_str(SHELL_STR_UPDATES_DEVICE_AND_POWER),
                           L.safe_x, main_top + title_px + 6.0f * L.u,
                           xmb_font_scale(15.0f, L.u),
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,

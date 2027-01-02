@@ -11,6 +11,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_background.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
@@ -153,7 +154,7 @@ choose_zone(struct playos_shell *s, int index)
 
     s->time.picking = 0;
     if (settings_set_time_zone(s, id) != 0) {
-        shell_set_toast(s, "Could not save the time zone");
+        shell_set_toast(s, shell_str(SHELL_STR_COULD_NOT_SAVE_THE_TIME_ZONE));
         return;
     }
 
@@ -199,7 +200,7 @@ commit_manual_edit(struct playos_shell *s)
     tm.tm_sec = 0;
     epoch = mktime(&tm);
     if (epoch <= 0) {
-        shell_set_toast(s, "That date is not valid");
+        shell_set_toast(s, shell_str(SHELL_STR_THAT_DATE_IS_NOT_VALID));
         return;
     }
 
@@ -207,16 +208,16 @@ commit_manual_edit(struct playos_shell *s)
     {
         char buf[512];
         if (playos_trusted_set_clock(-1, (long long)epoch, buf, sizeof(buf)) == 0) {
-            shell_set_toast(s, "Clock set manually");
+            shell_set_toast(s, shell_str(SHELL_STR_CLOCK_SET_MANUALLY));
             s->time.editing = 0;
             time_refresh(s);
         } else {
-            shell_set_toast(s, "Could not set the clock");
+            shell_set_toast(s, shell_str(SHELL_STR_COULD_NOT_SET_THE_CLOCK));
         }
     }
 #else
     (void)epoch;
-    shell_set_toast(s, "Trusted IPC not available");
+    shell_set_toast(s, shell_str(SHELL_STR_TRUSTED_IPC_NOT_AVAILABLE));
 #endif
 }
 
@@ -230,7 +231,7 @@ screen_time_update(struct playos_shell *s)
         time_refresh(s);
         if (s->time.synced || --s->time.polls <= 0) {
             s->time.busy = 0;
-            shell_set_toast(s, s->time.synced ? "Clock synced" : "Sync failed");
+            shell_set_toast(s, s->time.synced ? shell_str(SHELL_STR_CLOCK_SYNCED) : shell_str(SHELL_STR_SYNC_FAILED));
         } else {
             s->time.poll_next = s->elapsed_time + 0.5;
         }
@@ -350,7 +351,7 @@ screen_time_update(struct playos_shell *s)
             s->time.polls = 20;
             s->time.poll_next = s->elapsed_time + 0.5;
 #else
-            shell_set_toast(s, "Trusted IPC not available");
+            shell_set_toast(s, shell_str(SHELL_STR_TRUSTED_IPC_NOT_AVAILABLE));
 #endif
         } else if (s->time.sel == TIME_ROW_MANUAL) {
             begin_manual_edit(s);
@@ -408,7 +409,7 @@ screen_time_draw(struct playos_shell *s)
     render_begin_frame(t->bg_r, t->bg_g, t->bg_b, 1.0f);
     shell_background_draw(s);
 
-    ui_header_draw(s, "Date & Time", "Clock status, time zone and manual set");
+    ui_header_draw(s, shell_str(SHELL_STR_SYS_DATE_TIME), shell_str(SHELL_STR_CLOCK_STATUS_TIME_ZONE_AND_MANUAL_SET));
     ui_glass_panel((float)w * 0.08f, (float)h * 0.19f,
                    (float)w * 0.84f, (float)h * 0.75f,
                    (float)h * UI_CARD_RADIUS_FRAC, false, 0.72f);
@@ -450,7 +451,7 @@ screen_time_draw(struct playos_shell *s)
         if (end > tz_count())
             end = tz_count();
 
-        render_draw_text_bold("Time zone", (float)w * 0.13f,
+        render_draw_text_bold(shell_str(SHELL_STR_TIME_ZONE), (float)w * 0.13f,
                               (float)h * 0.26f,
                               ui_font_scale((float)h, UI_FONT_HEADER_FRAC),
                               t->text_r, t->text_g, t->text_b, 1.0f);
@@ -500,7 +501,7 @@ screen_time_draw(struct playos_shell *s)
     draw_row(s, TIME_ROW_MANUAL, "Set manually", "", y + step * 2.0f, scale,
              body_px * 1.7f);
 
-    render_draw_text("The zone changes the displayed time only; the system clock stays UTC.",
+    render_draw_text(shell_str(SHELL_STR_THE_ZONE_CHANGES_THE_DISPLAYED_TIME_ONLY_THE_SYS),
                      (float)w * 0.12f, (float)h * 0.78f, meta,
                      t->dim_r, t->dim_g, t->dim_b, 0.9f);
 }

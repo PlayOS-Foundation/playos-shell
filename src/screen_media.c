@@ -11,6 +11,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "motion.h"
 #include "ui_chrome.h"
 #include "shell_tokens.h"
@@ -466,7 +467,7 @@ screen_media_update(struct playos_shell *s)
         return;
     }
     if (shell_input_button_pressed(s, PLAYOS_BUTTON_WEST)) {
-        ui_unavailable_toast(s, "Media search");
+        ui_unavailable_toast(s, shell_str(SHELL_STR_MEDIA_SEARCH));
         return;
     }
 
@@ -504,7 +505,7 @@ screen_media_update(struct playos_shell *s)
                 "Watchlist is empty"
             };
             if (st->sub == 2)
-                ui_unavailable_toast(s, "Audio & HDR configuration");
+                ui_unavailable_toast(s, shell_str(SHELL_STR_AUDIO_HDR_CONFIGURATION));
             else
                 shell_toast_push(s, toasts[st->sub], 2.2);
         }
@@ -541,7 +542,7 @@ screen_media_draw(struct playos_shell *s)
     label_px = (float)render_font_size(label_scale);
     label_y = safe_y + 84.0f * u;
     render_draw_text_face(RENDER_FONT_BODY_MEDIUM,
-                          "MEDIA & ENTERTAINMENT", safe_x, label_y,
+                          shell_str(SHELL_STR_MEDIA_ENTERTAINMENT), safe_x, label_y,
                           label_scale, XMB_ON_SURF_VAR_R,
                           XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.95f);
 

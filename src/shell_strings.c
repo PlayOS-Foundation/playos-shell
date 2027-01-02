@@ -18,6 +18,11 @@ static const char *const k_en[SHELL_STR_COUNT] = {
 
 static char g_locale[8] = "en";
 
+static const struct shell_lang_desc k_langs[] = {
+    { "en", "English" },
+    { "fr", "Fran\303\247ais" },
+};
+
 const char *
 shell_str_en(enum shell_str_id id)
 {
@@ -26,18 +31,46 @@ shell_str_en(enum shell_str_id id)
     return k_en[id];
 }
 
+int
+shell_strings_lang_count(void)
+{
+    return (int)(sizeof(k_langs) / sizeof(k_langs[0]));
+}
+
+const struct shell_lang_desc *
+shell_strings_lang_at(int index)
+{
+    if (index < 0 || index >= shell_strings_lang_count())
+        return NULL;
+    return &k_langs[index];
+}
+
 const char *
 shell_str_for_locale(const char *locale, enum shell_str_id id)
 {
-    /* Only English exists today; missing/partial/unknown locales fall back. */
-    (void)locale;
+    if ((int)id < 0 || (int)id >= SHELL_STR_COUNT)
+        return "";
+    if (locale && strcmp(locale, "fr") == 0) {
+        switch (id) {
+#define SHELL_FR_CASE(name, text) case SHELL_STR_##name: return text;
+            SHELL_FR_STRINGS(SHELL_FR_CASE)
+#undef SHELL_FR_CASE
+        default:
+            break;
+        }
+    }
     return shell_str_en(id);
 }
 
 int
 shell_strings_lang_valid(const char *lang)
 {
-    return lang && strcmp(lang, "en") == 0;
+    if (!lang)
+        return 0;
+    for (int i = 0; i < shell_strings_lang_count(); i++)
+        if (strcmp(k_langs[i].id, lang) == 0)
+            return 1;
+    return 0;
 }
 
 int
@@ -80,15 +113,15 @@ pseudo_char(char c)
 {
     switch (c) {
     case 'a': return "\xC3\xA1"; /* á */
-    case 'e': return "\xC3\xA9"; /* é */
+    case 'e': return "\303\251"; /* é */
     case 'i': return "\xC3\xAD"; /* í */
     case 'o': return "\xC3\xB6"; /* ö */
     case 'u': return "\xC3\xBC"; /* ü */
     case 'n': return "\xC3\xB1"; /* ñ */
-    case 'c': return "\xC3\xA7"; /* ç */
+    case 'c': return "\303\247"; /* ç */
     case 'y': return "\xC3\xBD"; /* ý */
     case 'A': return "\xC3\x81"; /* Á */
-    case 'E': return "\xC3\x89"; /* É */
+    case 'E': return "\303\211"; /* É */
     case 'I': return "\xC3\x8D"; /* Í */
     case 'O': return "\xC3\x96"; /* Ö */
     case 'U': return "\xC3\x9C"; /* Ü */
@@ -153,9 +186,9 @@ pseudo_expand(const char *in, int level)
 const char *
 shell_str(enum shell_str_id id)
 {
-    const char *en = shell_str_en(id);
+    const char *base = shell_str_for_locale(g_locale, id);
     int level = pseudo_level();
     if (level == 0)
-        return en;
-    return pseudo_expand(en, level);
+        return base;
+    return pseudo_expand(base, level);
 }

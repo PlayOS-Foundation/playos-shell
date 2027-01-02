@@ -9,6 +9,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "shell.h"
+#include "shell_strings.h"
 #include "user_name.h"
 #include "motion.h"
 #include "shell_theme.h"
@@ -135,7 +136,7 @@ users_append(struct shell_users_state *st)
 static void
 show_message(struct playos_shell *s, const char *msg)
 {
-    shell_toast_push(s, msg ? msg : "", 3.5);
+    shell_toast_push(s, msg ? msg : shell_str(SHELL_STR_EMPTY), 3.5);
 }
 
 static int
@@ -1036,7 +1037,7 @@ users_draw_power(struct playos_shell *s)
         ui_rect box;
         ui_modal_begin(s, 0.42f, 0.30f, &box);
         bx = box.x; by = box.y; bw = box.w; bh = box.h;
-        render_draw_text_bold("POWER", bx + bw * 0.07f, by + bh * 0.09f,
+        render_draw_text_bold(shell_str(SHELL_STR_POWER), bx + bw * 0.07f, by + bh * 0.09f,
                               base * 0.28f, XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.85f);
         users_text_center(title, bx + bw * 0.5f, by + bh * 0.30f,
                           base * 0.50f, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f, true);
@@ -1064,9 +1065,9 @@ users_draw_power(struct playos_shell *s)
     ui_rect box;
     ui_modal_begin(s, 0.38f, 0.45f, &box);
     bx = box.x; by = box.y; bw = box.w; bh = box.h;
-    render_draw_text_bold("POWER", bx + bw * 0.07f, by + bh * 0.075f,
+    render_draw_text_bold(shell_str(SHELL_STR_POWER), bx + bw * 0.07f, by + bh * 0.075f,
                           base * 0.28f, XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.85f);
-    render_draw_text_bold("Console", bx + bw * 0.07f, by + bh * 0.17f,
+    render_draw_text_bold(shell_str(SHELL_STR_CONSOLE), bx + bw * 0.07f, by + bh * 0.17f,
                           base * 0.54f, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     for (i = 0; i < 3; i++) {
         float rx = bx + bw * 0.06f;
@@ -1111,7 +1112,7 @@ users_draw_manage(struct playos_shell *s)
     bx = box.x; by = box.y; bw = box.w; bh = box.h;
     shell_profile_color_rgb(s->users.target_color, &cr, &cg, &cb);
 
-    render_draw_text_bold("USER OPTIONS", bx + bw * 0.08f, by + bh * 0.075f,
+    render_draw_text_bold(shell_str(SHELL_STR_USER_OPTIONS), bx + bw * 0.08f, by + bh * 0.075f,
                           base * 0.28f, XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.85f);
     {
         float r = h * 0.028f;
@@ -1164,7 +1165,7 @@ users_draw_color(struct playos_shell *s)
     bx = box.x; by = box.y; bw = box.w; bh = box.h;
     snprintf(title, sizeof(title), "%s",
              s->users.pending_create ? s->users.pending_name : s->users.target_name);
-    render_draw_text_bold(s->users.pending_create ? "NEW USER" : "CHANGE COLOUR",
+    render_draw_text_bold(s->users.pending_create ? shell_str(SHELL_STR_NEW_USER) : shell_str(SHELL_STR_CHANGE_COLOUR),
                           bx + bw * 0.07f, by + bh * 0.085f,
                           base * 0.28f, XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.85f);
     render_draw_text_bold(title, bx + bw * 0.07f, by + bh * 0.18f,
@@ -1225,7 +1226,7 @@ users_draw_delete(struct playos_shell *s)
     ui_modal_begin(s, 0.47f, 0.42f, &box);
     bx = box.x; by = box.y; bw = box.w; bh = box.h;
     snprintf(title, sizeof(title), "Delete %s?", s->users.target_name);
-    render_draw_text_bold("DELETE USER", bx + bw * 0.07f, by + bh * 0.085f,
+    render_draw_text_bold(shell_str(SHELL_STR_DELETE_USER), bx + bw * 0.07f, by + bh * 0.085f,
                           base * 0.28f, 1.0f, 0.55f, 0.52f, 0.90f);
     render_draw_text_bold(title, bx + bw * 0.07f, by + bh * 0.18f,
                           base * 0.54f, XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);

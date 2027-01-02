@@ -10,6 +10,7 @@
 #include "shell_tokens.h"
 #include "layout_math.h"
 #include "hold_confirm.h"
+#include "shell_strings.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -189,7 +190,8 @@ ui_unavailable_toast(struct playos_shell *s, const char *feature)
 
     if (!s)
         return;
-    snprintf(msg, sizeof(msg), "%s is not available yet",
-             (feature && feature[0]) ? feature : "This feature");
+    snprintf(msg, sizeof(msg), shell_str(SHELL_STR_UNAVAILABLE_FMT),
+             (feature && feature[0]) ? feature
+                                     : shell_str(SHELL_STR_THIS_FEATURE));
     shell_toast_push(s, msg, 2.5);
 }

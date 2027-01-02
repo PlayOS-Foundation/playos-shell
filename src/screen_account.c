@@ -10,6 +10,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_tokens.h"
 #include "xmb_ui.h"
 #include "account_qr.h"
@@ -675,7 +676,7 @@ account_draw_code(struct playos_shell *s, float x, float y, float w, float h,
     int qr_layout = 0;
 
     account_panel(x, y, w, h, radius, 1, u);
-    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, "Link with a code",
+    render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD, shell_str(SHELL_STR_LINK_WITH_A_CODE),
                           x + pad, yc, title_s,
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     yc += title_px + 6.0f * u;
@@ -690,7 +691,7 @@ account_draw_code(struct playos_shell *s, float x, float y, float w, float h,
             XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
         yc += (float)render_font_size(ds) + 4.0f * u;
         render_draw_text_face_clipped(RENDER_FONT_BODY,
-            "Scan the QR code with your phone camera and approve in your browser.",
+            shell_str(SHELL_STR_SCAN_THE_QR_CODE_WITH_YOUR_PHONE_CAMERA_AND_APPR),
             x + pad, yc, ds, w - pad * 2.0f,
             XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.95f);
         yc += (float)render_font_size(ds) + 18.0f * u;
@@ -713,7 +714,7 @@ account_draw_code(struct playos_shell *s, float x, float y, float w, float h,
 
             account_draw_qr(x + pad, yc, side, a->qr_buf, a->qr_size, u);
             render_draw_text_face(RENDER_FONT_BODY_MEDIUM,
-                                  "Or enter this code at the link",
+                                  shell_str(SHELL_STR_OR_ENTER_THIS_CODE_AT_THE_LINK),
                                   rx, ry, ls, XMB_ON_SURF_VAR_R,
                                   XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.92f);
             ry += (float)render_font_size(ls) + 8.0f * u;
@@ -735,7 +736,7 @@ account_draw_code(struct playos_shell *s, float x, float y, float w, float h,
                 ry += (float)render_font_size(fs) + 8.0f * u;
             }
             render_draw_text_face(RENDER_FONT_BODY,
-                "No typing needed - scanning opens the link with the code filled in.",
+                shell_str(SHELL_STR_NO_TYPING_NEEDED_SCANNING_OPENS_THE_LINK_WITH_TH),
                 rx, ry, ms, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                 XMB_ON_SURF_VAR_B, 0.85f);
             qr_layout = 1;
@@ -770,7 +771,7 @@ account_draw_code(struct playos_shell *s, float x, float y, float w, float h,
                                   XMB_ON_SURF_VAR_B, 0.95f);
             yc += (float)render_font_size(fs) + 8.0f * u;
             render_draw_text_face(RENDER_FONT_BODY,
-                "This screen updates by itself once you approve.",
+                shell_str(SHELL_STR_THIS_SCREEN_UPDATES_BY_ITSELF_ONCE_YOU_APPROVE),
                 x + pad, yc, xmb_font_scale(11.5f, u), XMB_ON_SURF_VAR_R,
                 XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.85f);
         }
@@ -800,12 +801,12 @@ account_draw_confirm(struct playos_shell *s, float x, float y, float w,
                                   XMB_ON_SURF_B, 1.0f);
     yc += (float)render_font_size(ts) + 10.0f * u;
     render_draw_text_face_clipped(RENDER_FONT_BODY,
-        "This removes the account from this profile and revokes its refresh token.",
+        shell_str(SHELL_STR_THIS_REMOVES_THE_ACCOUNT_FROM_THIS_PROFILE_AND_R),
         x + pad, yc, bs, w - pad * 2.0f,
         XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.95f);
     yc += (float)render_font_size(bs) + 12.0f * u;
     render_draw_text_face(RENDER_FONT_BODY,
-        "Your saves, settings and screenshots stay on this device.",
+        shell_str(SHELL_STR_YOUR_SAVES_SETTINGS_AND_SCREENSHOTS_STAY_ON_THIS),
         x + pad, yc, bs, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
         XMB_ON_SURF_VAR_B, 0.90f);
     {
@@ -834,27 +835,27 @@ account_draw_osk_progress(struct playos_shell *s, float x, float y, float w,
 
     account_panel(x, y, w, h, radius, 1, u);
     render_draw_text_face(RENDER_FONT_DISPLAY_SEMIBOLD,
-                          "Sign in on this device", x + pad, yc, ts,
+                          shell_str(SHELL_STR_SIGN_IN_ON_THIS_DEVICE), x + pad, yc, ts,
                           XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     yc += (float)render_font_size(ts) + 8.0f * u;
     render_draw_text_face(RENDER_FONT_MONO, step, x + pad, yc, ms,
                           XMB_PRIMARY_R, XMB_PRIMARY_G, XMB_PRIMARY_B, 0.95f);
     yc += (float)render_font_size(ms) + 16.0f * u;
     render_draw_text_face(RENDER_FONT_BODY,
-        password ? "Enter your PlayOSUniverse password. It is sent once and never stored."
-                 : "Enter the email address for your PlayOSUniverse account.",
+        password ? shell_str(SHELL_STR_ENTER_YOUR_PLAYOSUNIVERSE_PASSWORD_IT_IS_SENT_ON)
+                 : shell_str(SHELL_STR_ENTER_THE_EMAIL_ADDRESS_FOR_YOUR_PLAYOSUNIVERSE),
         x + pad, yc, ds, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
         XMB_ON_SURF_VAR_B, 0.95f);
     yc += (float)render_font_size(ds) + 22.0f * u;
-    render_draw_text_face(RENDER_FONT_BODY, "Email", x + pad, yc, ms,
+    render_draw_text_face(RENDER_FONT_BODY, shell_str(SHELL_STR_EMAIL), x + pad, yc, ms,
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                           XMB_ON_SURF_VAR_B, 0.90f);
     yc += (float)render_font_size(ms) + 4.0f * u;
     render_draw_text_face_clipped(RENDER_FONT_MONO,
-        a->email[0] ? a->email : "-", x + pad, yc, ds, w - pad * 2.0f,
+        a->email[0] ? a->email : shell_str(SHELL_STR_HYPHEN), x + pad, yc, ds, w - pad * 2.0f,
         XMB_ON_SURF_R, XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
     yc += (float)render_font_size(ds) + 18.0f * u;
-    render_draw_text_face(RENDER_FONT_BODY, "Password", x + pad, yc, ms,
+    render_draw_text_face(RENDER_FONT_BODY, shell_str(SHELL_STR_PASSWORD), x + pad, yc, ms,
                           XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                           XMB_ON_SURF_VAR_B, 0.90f);
     yc += (float)render_font_size(ms) + 4.0f * u;
@@ -864,12 +865,12 @@ account_draw_osk_progress(struct playos_shell *s, float x, float y, float w,
         if (n > 16) n = 16;
         for (size_t i = 0; i < n; i++) dots[i] = '*';
         dots[n] = '\0';
-        render_draw_text_face(RENDER_FONT_MONO, n ? dots : "-", x + pad, yc,
+        render_draw_text_face(RENDER_FONT_MONO, n ? dots : shell_str(SHELL_STR_HYPHEN), x + pad, yc,
                               ds, XMB_ON_SURF_R, XMB_ON_SURF_G,
                               XMB_ON_SURF_B, 1.0f);
     }
     render_draw_text_face(RENDER_FONT_BODY,
-        "Use the on-screen keyboard to enter this step.",
+        shell_str(SHELL_STR_USE_THE_ON_SCREEN_KEYBOARD_TO_ENTER_THIS_STEP),
         x + pad, y + h - pad - (float)render_font_size(ms),
         ms, XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G, XMB_ON_SURF_VAR_B, 0.80f);
 }
@@ -914,7 +915,7 @@ account_draw_actions(struct playos_shell *s, float x, float y, float w,
     if (n == 0) {
         account_panel(x, y, w, 120.0f * u, radius, 0, u);
         render_draw_text_face(RENDER_FONT_BODY,
-                              "Checking account state...",
+                              shell_str(SHELL_STR_CHECKING_ACCOUNT_STATE),
                               x + pad, y + 44.0f * u, xmb_font_scale(15.0f, u),
                               XMB_ON_SURF_VAR_R, XMB_ON_SURF_VAR_G,
                               XMB_ON_SURF_VAR_B, 0.95f);
@@ -966,7 +967,7 @@ screen_account_draw(struct playos_shell *s)
         float bw = render_text_width_face(RENDER_FONT_MONO, state_badge, bs);
         float bx = w - safe_x - bw;
 
-        render_draw_text_face(RENDER_FONT_DISPLAY, "PlayOSUniverse", safe_x,
+        render_draw_text_face(RENDER_FONT_DISPLAY, shell_str(SHELL_STR_PLAYOSUNIVERSE), safe_x,
                               header_y, title_scale, XMB_ON_SURF_R,
                               XMB_ON_SURF_G, XMB_ON_SURF_B, 1.0f);
         render_draw_text_face_clipped(RENDER_FONT_BODY, sub,

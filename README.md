@@ -143,6 +143,23 @@ python3 tools/smoke-session.py --screens gallery --seed-screenshot \
   --expect-log 'delete cancelled' --out smoke-artifacts/input-hold-cancel
 ```
 
+P4-S5 completes localization: `shell_strings.h` now carries a locale registry
+(`en` + partial `fr`, `shell_strings_lang_count()`/`shell_strings_lang_at()`), `shell_str()`
+resolves the active locale before pseudo expansion, and Settings → Appearance has a
+`Language` row (A opens the dropdown, Up/Down selects, A applies; Left/Right cycles directly).
+Seed `{"v":1,"language":"fr"}` via `tools/seed-locale-fr.json` and capture sample screens; the
+scripted Language flow can also switch at runtime. `tools/check-strings.allowlist` is empty
+and all 40 audited files route UI text through `shell_str()`:
+
+```bash
+python3 tools/smoke-session.py --screens about,storage,home,appearance \
+  --seed-settings tools/seed-locale-fr.json --expect-log 'language: fr' \
+  --out smoke-artifacts/locale-fr
+python3 tools/smoke-session.py --screens appearance \
+  --input-script tools/input-scripts/settings-language-fr.txt \
+  --expect-log 'language -> fr' --out smoke-artifacts/input-language
+```
+
 For long-run evidence, `tools/soak-session.py` cycles screens under headless Weston,
 sampling shell CPU/RSS from `/proc` and `PERF`/`fps` records from `shell.log` (the session-only
 `PLAYOS_PERF_FORCE=1` gate), and validates the documented thresholds (clean exit, p95 frame

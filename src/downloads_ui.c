@@ -9,6 +9,7 @@
  */
 #include "downloads_ui.h"
 #include "shell.h"
+#include "shell_strings.h"
 #include "update_flow.h"
 
 #include <stdio.h>
@@ -89,9 +90,9 @@ shell_dl_apply_action(struct playos_shell *s,
         if (ok && shell_downloads_pause(&s->downloads, id, s->elapsed_time)) {
             if (is_update)
                 shell_update_pause(&s->update_flow);
-            shell_set_toast(s, "Download paused");
+            shell_set_toast(s, shell_str(SHELL_STR_DOWNLOAD_PAUSED));
         } else {
-            shell_set_toast(s, "Could not pause download");
+            shell_set_toast(s, shell_str(SHELL_STR_COULD_NOT_PAUSE_DOWNLOAD));
         }
         break;
     }
@@ -104,9 +105,9 @@ shell_dl_apply_action(struct playos_shell *s,
         if (ok && shell_downloads_resume(&s->downloads, id, s->elapsed_time)) {
             if (is_update)
                 shell_update_resume(&s->update_flow);
-            shell_set_toast(s, "Download resumed");
+            shell_set_toast(s, shell_str(SHELL_STR_DOWNLOAD_RESUMED));
         } else {
-            shell_set_toast(s, "Could not resume download");
+            shell_set_toast(s, shell_str(SHELL_STR_COULD_NOT_RESUME_DOWNLOAD));
         }
         break;
     }
@@ -118,7 +119,7 @@ shell_dl_apply_action(struct playos_shell *s,
         if (shell_downloads_stop(&s->downloads, id, s->elapsed_time)) {
             if (is_update)
                 shell_update_abort(&s->update_flow);
-            shell_set_toast(s, "Download stopped");
+            shell_set_toast(s, shell_str(SHELL_STR_DOWNLOAD_STOPPED));
         }
         break;
     }
@@ -126,9 +127,9 @@ shell_dl_apply_action(struct playos_shell *s,
         if (!is_update) {
             if (shell_downloads_requeue(&s->downloads, id, s->elapsed_time)) {
                 shell_store_kick_queue(s);
-                shell_set_toast(s, "Download queued");
+                shell_set_toast(s, shell_str(SHELL_STR_DOWNLOAD_QUEUED));
             } else {
-                shell_set_toast(s, "Could not retry download");
+                shell_set_toast(s, shell_str(SHELL_STR_COULD_NOT_RETRY_DOWNLOAD));
             }
         }
         break;
@@ -143,11 +144,11 @@ shell_dl_apply_action(struct playos_shell *s,
         if (is_update && was_live)
             shell_update_abort(&s->update_flow);
         if (!is_update && it->state == SHELL_DOWNLOAD_ACTIVE) {
-            shell_set_toast(s, "Download is active");
+            shell_set_toast(s, shell_str(SHELL_STR_DOWNLOAD_IS_ACTIVE));
             break;
         }
         shell_downloads_remove(&s->downloads, id);
-        shell_set_toast(s, "Download removed");
+        shell_set_toast(s, shell_str(SHELL_STR_DOWNLOAD_REMOVED));
         break;
     }
     default:

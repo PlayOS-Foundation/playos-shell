@@ -10,6 +10,7 @@
 #define _DEFAULT_SOURCE 1
 #include "shell_paths.h"
 #include "shell.h"
+#include "shell_strings.h"
 #include "shell_background.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
@@ -165,11 +166,11 @@ recovery_draw_log_list(struct playos_shell *s)
         char logdir[512];
         if (shell_data_path(logdir, sizeof(logdir), "log") != 0)
             snprintf(logdir, sizeof(logdir), "/data/log");
-        ui_header_draw(s, "System logs", logdir);
+        ui_header_draw(s, shell_str(SHELL_STR_SYSTEM_LOGS), logdir);
     }
 
     if (s->recovery_log_count == 0) {
-        render_draw_text("No logs available", x, y, scale,
+        render_draw_text(shell_str(SHELL_STR_NO_LOGS_AVAILABLE), x, y, scale,
                          SHELL_COLOR_DANGER_R, SHELL_COLOR_DANGER_G,
                          SHELL_COLOR_DANGER_B, 1.0f);
         return;
@@ -227,7 +228,7 @@ recovery_draw_log_content(struct playos_shell *s)
     float scale = ui_font_scale((float)s->output_height, UI_FONT_META_FRAC);
     float step = (float)render_font_size(scale) * 1.35f;
 
-    ui_header_draw(s, s->recovery_log_path, "Log tail (last 8 KB)");
+    ui_header_draw(s, s->recovery_log_path, shell_str(SHELL_STR_LOG_TAIL_LAST_8_KB));
 
     /* P1-S1: lines are cached when the content view opens; draw never
      * touches the file. */
@@ -260,12 +261,12 @@ recovery_rollback(struct playos_shell *s)
      * and clobbered the value's trailing comma, which corrupted the file so
      * init could not parse it — making the rollback a silent no-op. */
     if (playos_trusted_rollback_slot(-1) != 0) {
-        shell_set_toast(s, "Rollback failed");
+        shell_set_toast(s, shell_str(SHELL_STR_ROLLBACK_FAILED));
         return;
     }
 
     /* init reboots the system on success; this toast just covers the gap. */
-    shell_set_toast(s, "Rolling back - rebooting");
+    shell_set_toast(s, shell_str(SHELL_STR_ROLLING_BACK_REBOOTING));
     usleep(500000);
 }
 
@@ -340,7 +341,7 @@ screen_recovery_update(struct playos_shell *s)
             if (recovery_log_content_load(s) == 0)
                 s->recovery_log_content = 1;
             else
-                shell_set_toast(s, "Cannot open log");
+                shell_set_toast(s, shell_str(SHELL_STR_CANNOT_OPEN_LOG));
         }
         if (shell_input_button_pressed(s, PLAYOS_BUTTON_EAST))
             s->recovery_log_view = 0;
@@ -466,7 +467,7 @@ screen_recovery_draw(struct playos_shell *s)
         return;
     }
 
-    ui_header_draw(s, "Recovery Mode", "System recovery tools");
+    ui_header_draw(s, shell_str(SHELL_STR_RECOVERY_MODE), shell_str(SHELL_STR_SYSTEM_RECOVERY_TOOLS));
 
     {
         float item_scale = ui_font_scale(h, UI_FONT_FOCUS_FRAC);

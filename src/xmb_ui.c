@@ -5,6 +5,7 @@
  */
 
 #include "shell.h"
+#include "shell_strings.h"
 #include "xmb_ui.h"
 #include "ui_metrics.h"
 #include "shell_hud.h"
@@ -245,7 +246,11 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
     float safe_y = xmb_px(XMB_SAFE_Y, u);
     float pill_h = xmb_px(XMB_TOPBAR_PILL_H, u);
     float x = safe_x;
-    static const char *const nav[3] = { "Games", "Media", "Network" };
+    const char *nav[3] = {
+        shell_str(SHELL_STR_NAV_GAMES),
+        shell_str(SHELL_STR_NAV_MEDIA),
+        shell_str(SHELL_STR_NAV_NETWORK)
+    };
     float nav_scale = xmb_font_scale(17.0f, u);
     float nav_px = (float)render_font_size(nav_scale);
     float tele_x = shell_bar_draw_status(s, w - safe_x, safe_y, u);
@@ -343,7 +348,7 @@ xmb_draw_topbar(struct playos_shell *s, float u, int selected_nav)
     /* Active user mini pill. */
     {
         const char *pname = (s->profile_signed_in && s->profile_name[0])
-                          ? s->profile_name : "Guest";
+                          ? s->profile_name : shell_str(SHELL_STR_GUEST);
         float uscale = xmb_font_scale(15.0f, u);
         float upx = (float)render_font_size(uscale);
         float tw = render_text_width_face(RENDER_FONT_BODY_MEDIUM, pname,
