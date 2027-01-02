@@ -1277,6 +1277,11 @@ shell_debug_screen_override(struct playos_shell *s)
         shell_switch_screen(s, SCREEN_HOME);
     } else if (strcmp(wanted, "installer_confirm") == 0) {
         shell_switch_screen(s, SCREEN_INSTALLER);
+        /* screen_installer_enter() kicked off an async disk probe; invalidate
+         * its generation so the real scan cannot overwrite the synthetic
+         * confirm preset (it lands after the scan finishes). */
+        s->installer_disks_gen++;
+        s->installer_scanning = false;
         s->installer_count = 1;
         s->installer_cursor = 0;
         snprintf(s->installer_path[0], sizeof(s->installer_path[0]),

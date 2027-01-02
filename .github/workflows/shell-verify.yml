@@ -15,26 +15,40 @@ jobs:
         with:
           repository: PlayOS-Foundation/playos-platform-api
           path: _deps/playos-platform-api
-          ref: main
+          ref: ${{ steps.pins.outputs.platform_api }}
 
       - uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-runtime
           path: _deps/playos-runtime
-          ref: main
+          ref: ${{ steps.pins.outputs.runtime }}
 
-      - uses: actions/checkout@v4
+      - name: Checkout refdistro pins
+        uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-refdistro
           path: _deps/playos-refdistro
           ref: main
+
+      - name: Resolve dependency pins
+        id: pins
+        run: |
+          set -euo pipefail
+          lock=_deps/playos-refdistro/versions.lock
+          pin() { grep -E "^$1=" "$lock" | head -1 | cut -d= -f2 | awk '{print $1}'; }
+          for pair in "platform_api:PLAYOS_PLATFORM_API_COMMIT" "runtime:PLAYOS_RUNTIME_COMMIT" "init:PLAYOS_INIT_COMMIT" "compositor:PLAYOS_COMPOSITOR_COMMIT" "tools:PLAYOS_TOOLS_COMMIT" "samples:PLAYOS_SAMPLES_COMMIT"; do
+            name="${pair%%:*}"; key="${pair#*:}"
+            val="$(pin "$key")"
+            if [ -z "$val" ]; then echo "missing $key in versions.lock" >&2; exit 1; fi
+            echo "${name}=${val}" >> "$GITHUB_OUTPUT"
+          done
 
       - name: Checkout playos-init
         uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-init
           path: _deps/playos-init
-          ref: main
+          ref: ${{ steps.pins.outputs.init }}
 
       - name: Install host dependencies
         run: |
@@ -90,26 +104,40 @@ jobs:
         with:
           repository: PlayOS-Foundation/playos-platform-api
           path: _deps/playos-platform-api
-          ref: main
+          ref: ${{ steps.pins.outputs.platform_api }}
 
       - uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-runtime
           path: _deps/playos-runtime
-          ref: main
+          ref: ${{ steps.pins.outputs.runtime }}
 
-      - uses: actions/checkout@v4
+      - name: Checkout refdistro pins
+        uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-refdistro
           path: _deps/playos-refdistro
           ref: main
+
+      - name: Resolve dependency pins
+        id: pins
+        run: |
+          set -euo pipefail
+          lock=_deps/playos-refdistro/versions.lock
+          pin() { grep -E "^$1=" "$lock" | head -1 | cut -d= -f2 | awk '{print $1}'; }
+          for pair in "platform_api:PLAYOS_PLATFORM_API_COMMIT" "runtime:PLAYOS_RUNTIME_COMMIT" "init:PLAYOS_INIT_COMMIT" "compositor:PLAYOS_COMPOSITOR_COMMIT" "tools:PLAYOS_TOOLS_COMMIT" "samples:PLAYOS_SAMPLES_COMMIT"; do
+            name="${pair%%:*}"; key="${pair#*:}"
+            val="$(pin "$key")"
+            if [ -z "$val" ]; then echo "missing $key in versions.lock" >&2; exit 1; fi
+            echo "${name}=${val}" >> "$GITHUB_OUTPUT"
+          done
 
       - name: Checkout playos-init
         uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-init
           path: _deps/playos-init
-          ref: main
+          ref: ${{ steps.pins.outputs.init }}
 
       - name: Install host dependencies
         run: |
@@ -156,26 +184,40 @@ jobs:
         with:
           repository: PlayOS-Foundation/playos-platform-api
           path: _deps/playos-platform-api
-          ref: main
+          ref: ${{ steps.pins.outputs.platform_api }}
 
       - uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-runtime
           path: _deps/playos-runtime
-          ref: main
+          ref: ${{ steps.pins.outputs.runtime }}
 
-      - uses: actions/checkout@v4
+      - name: Checkout refdistro pins
+        uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-refdistro
           path: _deps/playos-refdistro
           ref: main
+
+      - name: Resolve dependency pins
+        id: pins
+        run: |
+          set -euo pipefail
+          lock=_deps/playos-refdistro/versions.lock
+          pin() { grep -E "^$1=" "$lock" | head -1 | cut -d= -f2 | awk '{print $1}'; }
+          for pair in "platform_api:PLAYOS_PLATFORM_API_COMMIT" "runtime:PLAYOS_RUNTIME_COMMIT" "init:PLAYOS_INIT_COMMIT" "compositor:PLAYOS_COMPOSITOR_COMMIT" "tools:PLAYOS_TOOLS_COMMIT" "samples:PLAYOS_SAMPLES_COMMIT"; do
+            name="${pair%%:*}"; key="${pair#*:}"
+            val="$(pin "$key")"
+            if [ -z "$val" ]; then echo "missing $key in versions.lock" >&2; exit 1; fi
+            echo "${name}=${val}" >> "$GITHUB_OUTPUT"
+          done
 
       - name: Checkout playos-init
         uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-init
           path: _deps/playos-init
-          ref: main
+          ref: ${{ steps.pins.outputs.init }}
 
       - name: Install host dependencies
         run: |
@@ -226,43 +268,57 @@ jobs:
         with:
           repository: PlayOS-Foundation/playos-platform-api
           path: _deps/playos-platform-api
-          ref: main
+          ref: ${{ steps.pins.outputs.platform_api }}
 
       - uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-runtime
           path: _deps/playos-runtime
-          ref: main
+          ref: ${{ steps.pins.outputs.runtime }}
 
-      - uses: actions/checkout@v4
+      - name: Checkout refdistro pins
+        uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-refdistro
           path: _deps/playos-refdistro
           ref: main
 
+      - name: Resolve dependency pins
+        id: pins
+        run: |
+          set -euo pipefail
+          lock=_deps/playos-refdistro/versions.lock
+          pin() { grep -E "^$1=" "$lock" | head -1 | cut -d= -f2 | awk '{print $1}'; }
+          for pair in "platform_api:PLAYOS_PLATFORM_API_COMMIT" "runtime:PLAYOS_RUNTIME_COMMIT" "init:PLAYOS_INIT_COMMIT" "compositor:PLAYOS_COMPOSITOR_COMMIT" "tools:PLAYOS_TOOLS_COMMIT" "samples:PLAYOS_SAMPLES_COMMIT"; do
+            name="${pair%%:*}"; key="${pair#*:}"
+            val="$(pin "$key")"
+            if [ -z "$val" ]; then echo "missing $key in versions.lock" >&2; exit 1; fi
+            echo "${name}=${val}" >> "$GITHUB_OUTPUT"
+          done
+
       - uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-compositor
           path: _deps/playos-compositor
-          ref: main
+          ref: ${{ steps.pins.outputs.compositor }}
 
       - uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-init
           path: _deps/playos-init
-          ref: main
+          ref: ${{ steps.pins.outputs.init }}
 
       - uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-tools
           path: _deps/playos-tools
-          ref: main
+          ref: ${{ steps.pins.outputs.tools }}
 
       - uses: actions/checkout@v4
         with:
           repository: PlayOS-Foundation/playos-samples
           path: _deps/playos-samples
-          ref: main
+          ref: ${{ steps.pins.outputs.samples }}
 
       - name: Install host dependencies
         run: |
