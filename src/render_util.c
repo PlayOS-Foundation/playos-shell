@@ -782,15 +782,15 @@ load_first_font(const char *const *paths, size_t count)
 
 static const char *const k_inter_reg[] = FONT_PATHS("Inter-Regular");
 static const char *const k_inter_semi[] = FONT_PATHS("Inter-SemiBold");
-static const char *const k_ubuntu_reg[] = FONT_PATHS("Ubuntu-Regular");
-static const char *const k_ubuntu_med[] = FONT_PATHS("Ubuntu-Medium");
+static const char *const k_ubuntu_reg[] = FONT_PATHS("Ubuntu-derivative-PlayOS-Regular");
+static const char *const k_ubuntu_med[] = FONT_PATHS("Ubuntu-derivative-PlayOS-Medium");
 static const char *const k_grotesk_bold[] = FONT_PATHS("SpaceGrotesk-Bold");
 static const char *const k_grotesk_semi[] = FONT_PATHS("SpaceGrotesk-SemiBold");
 static const char *const k_space_mono[] = FONT_PATHS("SpaceMono-Regular");
-static const char *const k_plex_reg[] = FONT_PATHS("IBMPlexSans-Regular");
-static const char *const k_plex_med[] = FONT_PATHS("IBMPlexSans-Medium");
-static const char *const k_plex_semi[] = FONT_PATHS("IBMPlexSans-SemiBold");
-static const char *const k_plex_mono[] = FONT_PATHS("IBMPlexMono-Regular");
+static const char *const k_plex_reg[] = FONT_PATHS("PlayOSSans-Regular");
+static const char *const k_plex_med[] = FONT_PATHS("PlayOSSans-Medium");
+static const char *const k_plex_semi[] = FONT_PATHS("PlayOSSans-SemiBold");
+static const char *const k_plex_mono[] = FONT_PATHS("PlayOSMono-Regular");
 static const char *const k_fallback_reg[] = {
     "/usr/share/playos-shell/assets/Silkscreen-Regular.ttf",
     "assets/Silkscreen-Regular.ttf", "Silkscreen-Regular.ttf"

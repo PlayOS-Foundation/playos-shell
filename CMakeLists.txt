@@ -360,7 +360,7 @@ install(FILES LICENSE NOTICE THIRD_PARTY_NOTICES.md
 install(DIRECTORY assets/ DESTINATION share/playos-shell/assets
         FILES_MATCHING PATTERN "*.bmp" PATTERN "*.ttf" PATTERN "*.png"
                        PATTERN "*.svg" PATTERN "LICENSE" PATTERN "LICENSE-*.txt"
-                       PATTERN "README")
+                       PATTERN "README" PATTERN "README.md")
 install(FILES external/plutovg/LICENSE
               DESTINATION share/playos-shell/assets/licenses
               RENAME LICENSE-plutovg.txt)

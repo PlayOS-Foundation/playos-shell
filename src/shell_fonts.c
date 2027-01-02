@@ -11,8 +11,8 @@
 static const struct shell_font_desc k_fonts[] = {
     { "default", "PlayOS Default" },
     { "inter",   "Inter" },
-    { "ubuntu",  "Ubuntu" },
-    { "plex",    "IBM Plex Sans" },
+    { "ubuntu",  "Ubuntu derivative PlayOS" },
+    { "plex",    "PlayOS Sans" },
 };
 
 static int g_font_idx = 0;

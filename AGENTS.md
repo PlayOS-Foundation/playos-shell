@@ -123,7 +123,11 @@ docs/stitch-screen-contract.md   ← Stitch → shell contract/checklist/gap reg
 tools/check-screen-wiring.sh     ← screen contract guard (also ctest `screen_wiring`)
 tools/check-test-flags.sh        ← asserts every executable host test compiles with -UNDEBUG
 tools/smoke-session.py           ← headless Weston shell smoke harness (P3-S2)
+tools/subset-fonts.sh            ← deterministic font subsetting (--check/--update, P3-S3)
+tools/font-codepoints.txt        ← shipped font codepoint list (U+0020..U+007E + U+2022)
+tools/fonts/full/                ← full upstream TTF originals (not installed, P3-S3)
 .github/workflows/shell-verify.yml ← CI: build + ctest + wiring + test-flags, -Werror, ASan/UBSan and headless smoke jobs
+.github/workflows/license.yml    ← CI: check-license.sh + subset-fonts.sh --check
 
 include/
 └── shell.h             ← Screen enum, navigation stack, global state struct
@@ -151,9 +155,13 @@ CMakeLists.txt
 ## Visual system (Sprint 60, shared kit in Sprint 68)
 
 - The UI font is **Inter Regular/SemiBold** for classic screens; the OpenXMB Login/Home
-  screens also load **Space Grotesk / Ubuntu / Space Mono** (OFL/UFL, committed under
-  `assets/fonts/` with their licence files) through `render_draw_text_face()`.
-  `render_font_init()` falls back to Silkscreen then raylib default.
+  screens also load **Space Grotesk / Ubuntu derivative PlayOS / Space Mono** through
+  `render_draw_text_face()`. Shipped TTFs are deterministic 96-codepoint subsets
+  (`tools/subset-fonts.sh` + `tools/font-codepoints.txt`, full originals in
+  `tools/fonts/full/`, licences in `assets/fonts/LICENSE-*.txt`); IBM Plex faces ship
+  renamed as PlayOS Sans / PlayOS Mono (OFL RFN) and Ubuntu as "Ubuntu derivative
+  PlayOS" (UFL 2(c)), see `assets/fonts/README`. `render_font_init()` falls back to
+  Silkscreen then raylib default.
 - All screens use the single token header `src/shell_tokens.h`: fixed OpenXMB palette/design
   tokens (`XMB_*`, 1280×720 design units, `xmb_font_scale`), classic fractional roles
   (`UI_*`, `ui_font_scale`) and semantic `SHELL_COLOR_*`/`SHELL_SCRIM_ALPHA` colours.
@@ -284,7 +292,7 @@ The backend owns:
 `render_util.c` wraps raylib draw calls (`BeginDrawing`/`ClearBackground`, `DrawTextEx`/`MeasureTextEx`, line/rect primitives) and owns the cached analytic SDF shader used for rounded rectangles/capsules, circles, rings/sectors and arcs (S75). SDF shader failure is detected by comparing against `rlGetShaderIdDefault()` and falls back to Raylib primitives. Shader init validates uniform locations via `src/render_math.[ch]` (`render_uniforms_valid`) and releases an owned shader before zeroing its id (never the raylib default); the gradient text shader clamps its range span (`render_gradient_range_span`, GLSL `max(..., 1.0)`). Text, wave ribbons (`render_draw_line`) and procedural icon fallbacks remain on Raylib paths; there is no raw-GL screen renderer.
 
 OpenXMB screens draw over `xmb_ui.c`'s shared backdrop/waves (`xmb_draw_home_backdrop`) using
-design-unit fractions (`u = H/720`), Space Grotesk/Ubuntu/Space Mono faces and the `XMB_*`
+design-unit fractions (`u = H/720`), Space Grotesk/Ubuntu derivative PlayOS/Space Mono faces and the `XMB_*`
 tokens from `shell_tokens.h`. Classic panels (Game Detail/About/Time/Gallery/Recovery/Installer)
 draw over `shell_background.c` with `shell_theme` colours, `UI_FONT_*` roles and semantic
 `SHELL_COLOR_*` tokens; Recovery/Installer stay on `shell_background_static_draw` with

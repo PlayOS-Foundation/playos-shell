@@ -15,3 +15,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check repository licensing
         run: bash tools/check-license.sh
+
+      - name: Install fonttools
+        run: python3 -m pip install fonttools==4.46.0
+
+      - name: Check font subsets
+        run: bash tools/subset-fonts.sh --check
