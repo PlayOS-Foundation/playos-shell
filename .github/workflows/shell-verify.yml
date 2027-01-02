@@ -286,10 +286,27 @@ jobs:
             --sdk-root "$RUNNER_TEMP/sdk" \
             --out smoke-artifacts --keep
 
-      - name: Upload smoke artifacts
+      - name: Run resume-sim smoke (P3-S4)
+        run: |
+          python3 tools/smoke-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$RUNNER_TEMP/sdk" \
+            --screens home --resume-sim 30 \
+            --out smoke-artifacts/resume --keep
+
+      - name: Run headless soak (P3-S4)
+        run: |
+          python3 tools/soak-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$RUNNER_TEMP/sdk" \
+            --duration 120 --out soak-artifacts
+
+      - name: Upload smoke + soak artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: shell-smoke-artifacts
-          path: smoke-artifacts/
+          path: |
+            smoke-artifacts/
+            soak-artifacts/
           if-no-files-found: warn

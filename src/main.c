@@ -59,6 +59,7 @@ monotonic_ms(const struct timespec *ts)
 #include "shell_tokens.h"
 #include "ui_chrome.h"
 #include "layout_math.h"
+#include "time_policy.h"
 #include "perf_stats.h"
 #include "json_util.h"
 #include "playos-v1-client-protocol.h"
@@ -102,6 +103,9 @@ struct shell_ui_audio {
     bool warned;            /* one-shot "audio not ready" warning */
     double boot_delta;      /* S97 suspend detection */
     double next_retry;
+    double debug_resume;    /* P3-S4 PLAYOS_DEBUG_RESUME_S (dev/session only) */
+    bool   debug_resume_read;
+    bool   debug_resume_done;
 };
 
 struct shell_capture {
@@ -206,16 +210,61 @@ shell_audio_apply_defaults(struct playos_shell *s)
  * appears, then build the UI tones and play the startup chime. */
 static void shell_audio_shutdown(struct playos_shell *s);
 
-/* S97: the speaker amplifiers (CS35L41) are reset during s2idle and the
- * ALSA PCM stream held by miniaudio can come back alive-but-stalled. Detect
- * suspend by CLOCK_BOOTTIME advancing while CLOCK_MONOTONIC stayed frozen,
- * then drop the stale playback device so the normal bootstrap re-opens it. */
+/* P3-S4: cancel any in-progress destructive/confirm state on resume so a
+ * held button cannot complete across suspend. */
 static void
-shell_audio_resume_check(struct playos_shell *s)
+shell_resume_cancel_confirms(struct playos_shell *s)
+{
+    shell_hold_confirm_reset(&s->installer_hold);
+    shell_hold_confirm_reset(&s->recovery_hold);
+    shell_hold_confirm_reset(&s->gallery.confirm_hold);
+    shell_hold_confirm_reset(&s->users.power_hold);
+    shell_hold_confirm_reset(&s->users.delete_hold);
+    shell_hold_confirm_reset(&s->power_hold);
+    s->power_confirm = false;
+    s->update_restart_confirm = false;
+    s->recovery_confirm = 0;
+    s->installer_confirm = false;
+    s->gallery.confirm_kind = 0;
+    s->users.power_confirm = 0;
+    s->settings_bt_confirm_until = 0.0;
+    s->touch_down = false;
+    s->touch_tap_pending = false;
+}
+
+/* P3-S4: re-arm retry/refresh timers that paused across suspend so stale
+ * state resolves promptly on the first frame after resume. */
+static void
+shell_resume_reset_timers(struct playos_shell *s)
+{
+    s->input_reserved_retry_at = 0.0;
+    s->input_touch_retry_at = 0.0;
+    s->last_status_refresh.tv_sec = 0;
+    s->last_status_refresh.tv_nsec = 0;
+    s->network.next_status = 0.0;
+    s->network.next_scan = 0.0;
+    s->settings_bt_next_poll = 0.0;
+    s->settings_storage_refresh_at = 0.0;
+    s->library_view.storage_refresh_at = 0.0;
+    s->storage.poll_next = 0.0;
+    s->time.poll_next = 0.0;
+    s->dev_next_poll = 0.0;
+    s->account_ui.next_poll = 0.0;
+    s->settings_ctx.next_flush = 0.0;
+    shell_resume_cancel_confirms(s);
+}
+
+/* S97/P3-S4: detect suspend via CLOCK_BOOTTIME advancing while
+ * CLOCK_MONOTONIC stayed frozen (time_policy.c). On resume drop the stale
+ * playback device (CS35L41/ALSA reset in s2idle), re-arm retry/refresh
+ * timers and cancel in-progress confirms; UI timers stay awake-time. */
+static void
+shell_resume_check(struct playos_shell *s)
 {
     struct shell_ui_audio *a;
     struct timespec mono, boot;
-    double delta;
+    double delta, suspended = 0.0;
+    bool simulated = false;
 
     if (!s || !(a = s->ui_audio))
         return;
@@ -224,12 +273,30 @@ shell_audio_resume_check(struct playos_shell *s)
         return;
     delta = (double)(boot.tv_sec - mono.tv_sec) +
             (double)(boot.tv_nsec - mono.tv_nsec) * 1e-9;
-    if (a->boot_delta > 0.0 && delta - a->boot_delta > 1.0) {
-        PLAYOS_LOG_I("shell",
-                     "system resumed after %.1fs suspend - reinitializing audio",
-                     delta - a->boot_delta);
+    if (!a->debug_resume_read) {
+        const char *v = getenv("PLAYOS_DEBUG_RESUME_S");
+        a->debug_resume_read = true;
+        if (v && v[0])
+            a->debug_resume = atof(v);
+    }
+    if (a->debug_resume > 0.0 && !a->debug_resume_done) {
+        a->debug_resume_done = true;
+        suspended = a->debug_resume;
+        simulated = true;
+    } else {
+        suspended = shell_resume_suspend_seconds(a->boot_delta, delta);
+    }
+    if (suspended > 0.0) {
+        if (simulated)
+            PLAYOS_LOG_I("shell",
+                         "system resumed after %.1fs suspend (simulated)",
+                         suspended);
+        else
+            PLAYOS_LOG_I("shell", "system resumed after %.1fs suspend",
+                         suspended);
         shell_audio_shutdown(s);
         a->defaults_applied = false;
+        shell_resume_reset_timers(s);
     }
     a->boot_delta = delta;
 }
@@ -1673,7 +1740,12 @@ shell_loop(struct playos_shell *s, int shell_listener_fd)
     long long     perf_window_ms = 0;
     char          perf_scene[33];
     perf_scene[0] = '\0';
-    int           perf_on = (access("/etc/playos/devd.enable", F_OK) == 0);
+    /* P3-S4: sessions may force PERF records for the soak harness; production
+     * and dev images keep the /etc/playos/devd.enable gate. */
+    const char *perf_force = getenv("PLAYOS_PERF_FORCE");
+    int perf_on = (access("/etc/playos/devd.enable", F_OK) == 0) ||
+                  (s->session_mode && perf_force && perf_force[0] &&
+                   strcmp(perf_force, "0") != 0);
     if (perf_on) {
         struct timespec perf_t0;
         clock_gettime(CLOCK_MONOTONIC, &perf_t0);
@@ -1791,7 +1863,7 @@ shell_loop(struct playos_shell *s, int shell_listener_fd)
         /* Audio bootstrap: (1) open the playback device once the late-
          * registering card appears, (2) apply unmute + default volume once the
          * mixer is available. */
-        shell_audio_resume_check(s);
+        shell_resume_check(s);
         shell_audio_bootstrap(s);
         shell_audio_apply_defaults(s);
         settings_flush(s);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Headless shell smoke harness (P3-S2).
+"""Headless shell smoke harness (P3-S2, resume-sim P3-S4).
 
 Boots the real shell via the S135 desktop-hosted session under headless
 Weston, captures a screen matrix through `playos session --screenshot`, and
@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 import shutil
-import signal
 import struct
 import subprocess
 import sys
@@ -22,11 +21,26 @@ import time
 import zlib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from session_harness import (  # noqa: E402
+    DEFAULT_SIZE,
+    HarnessError,
+    Parked,
+    Weston,
+    _parse_cli_json,
+    _pid_alive,
+    _read_text,
+    _tail,
+    _terminate_group,
+    parse_size,
+    prepare_session,
+)
+
+SmokeFailure = HarnessError
+
 SCHEMA = "playos-shell-smoke-v1"
-DEFAULT_SIZE = "1920x1080"
 DEFAULT_TIMEOUT = 20.0
 MIN_PNG_BYTES = 4096
-WESTON_TIMEOUT = 10.0
 
 # (capture name, PLAYOS_DEBUG_SCREEN value or None for a normal launch).
 DEFAULT_MATRIX = [
@@ -41,106 +55,6 @@ DEFAULT_MATRIX = [
     ("about", "about"),
     ("storage", "storage"),
 ]
-
-REQUIRED_SESSION_BINS = ("playos-session", "playos-compositor", "playos-shell")
-
-
-class SmokeFailure(Exception):
-    pass
-
-
-class Parked(Exception):
-    pass
-
-
-def _script_paths():
-    repo = Path(__file__).resolve().parent.parent
-    workspace = repo.parent
-    return repo, workspace
-
-
-def _default_playos(workspace):
-    env = os.environ.get("PLAYOS_BIN")
-    if env:
-        return Path(env).expanduser()
-    candidate = workspace / "playos-tools" / "sdk" / "bin" / "playos"
-    if candidate.is_file():
-        return candidate
-    found = shutil.which("playos")
-    return Path(found) if found else None
-
-
-def _default_sdk_root(workspace):
-    env = os.environ.get("PLAYOS_SDK")
-    if env:
-        return Path(env).expanduser()
-    return workspace / "playos-tools" / "sdk"
-
-
-def _parse_size(value):
-    raw = value.strip().lower().replace("x", "x")
-    if "x" not in raw:
-        raise SmokeFailure(f"invalid --size {value!r}; use WxH")
-    try:
-        w_s, h_s = raw.split("x", 1)
-        w, h = int(w_s), int(h_s)
-    except ValueError:
-        raise SmokeFailure(f"invalid --size {value!r}; use WxH")
-    if w <= 0 or h <= 0:
-        raise SmokeFailure(f"invalid --size {value!r}; dimensions must be positive")
-    return w, h
-
-
-def _pid_alive(pid):
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-
-
-def _terminate_group(proc, grace=5.0):
-    if proc is None or proc.poll() is not None:
-        return
-    try:
-        os.killpg(proc.pid, signal.SIGTERM)
-    except OSError:
-        try:
-            proc.terminate()
-        except OSError:
-            pass
-    try:
-        proc.wait(timeout=grace)
-        return
-    except Exception:
-        pass
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except OSError:
-        try:
-            proc.kill()
-        except OSError:
-            pass
-    try:
-        proc.wait(timeout=2.0)
-    except Exception:
-        pass
-
-
-def _read_text(path):
-    try:
-        return Path(path).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
-
-
-def _tail(text, max_lines=20):
-    lines = text.splitlines()[-max_lines:]
-    return "\n".join(lines)
 
 
 def validate_png(path, width, height):
@@ -220,115 +134,6 @@ def validate_png(path, width, height):
     }
 
 
-class Weston:
-    def __init__(self, out_dir, width, height, use_parent):
-        self.out_dir = out_dir
-        self.width = width
-        self.height = height
-        self.use_parent = use_parent
-        self.proc = None
-        self.runtime_dir = None
-        self.log_fh = None
-        self.child_env = None
-        self.mode = None
-
-    def start(self):
-        if self.use_parent:
-            display = os.environ.get("WAYLAND_DISPLAY")
-            if not display:
-                raise SmokeFailure("--use-parent-display requires WAYLAND_DISPLAY")
-            self.mode = "parent"
-            self.child_env = dict(os.environ)
-            return self
-
-        weston = shutil.which("weston")
-        if not weston:
-            raise Parked("weston not found on PATH")
-        self.runtime_dir = Path(tempfile.mkdtemp(prefix="playos-smoke-wl-"))
-        try:
-            os.chmod(str(self.runtime_dir), 0o700)
-        except OSError:
-            pass
-        log_path = self.out_dir / "weston.log"
-        try:
-            self.log_fh = open(log_path, "wb")
-        except OSError as exc:
-            shutil.rmtree(str(self.runtime_dir), ignore_errors=True)
-            raise SmokeFailure(f"cannot open weston log: {exc}")
-        env = dict(os.environ)
-        env["XDG_RUNTIME_DIR"] = str(self.runtime_dir)
-        env["WLR_BACKENDS"] = "headless"
-        env.pop("WAYLAND_DISPLAY", None)
-        try:
-            self.proc = subprocess.Popen(
-                [weston, "--backend=headless-backend.so", "--socket=wayland-0",
-                 f"--width={self.width}", f"--height={self.height}",
-                 "--idle-time=0"],
-                env=env, stdin=subprocess.DEVNULL,
-                stdout=self.log_fh, stderr=self.log_fh,
-                start_new_session=True,
-            )
-        except OSError as exc:
-            self.stop()
-            raise SmokeFailure(f"cannot start headless weston: {exc}")
-        socket_path = self.runtime_dir / "wayland-0"
-        deadline = time.monotonic() + WESTON_TIMEOUT
-        while time.monotonic() < deadline:
-            if self.proc.poll() is not None:
-                rc = self.proc.returncode
-                tail = _tail(_read_text(log_path))
-                self.stop()
-                raise SmokeFailure(f"headless weston exited {rc}: {tail}")
-            if socket_path.exists():
-                break
-            time.sleep(0.05)
-        else:
-            tail = _tail(_read_text(log_path))
-            self.stop()
-            raise SmokeFailure(f"headless weston socket not ready: {tail}")
-        child = dict(os.environ)
-        child["XDG_RUNTIME_DIR"] = str(self.runtime_dir)
-        child["WAYLAND_DISPLAY"] = "wayland-0"
-        self.child_env = child
-        self.mode = "headless"
-        return self
-
-    def stop(self):
-        _terminate_group(self.proc)
-        self.proc = None
-        if self.log_fh is not None:
-            try:
-                self.log_fh.close()
-            except OSError:
-                pass
-            self.log_fh = None
-        if self.runtime_dir is not None:
-            shutil.rmtree(str(self.runtime_dir), ignore_errors=True)
-            self.runtime_dir = None
-
-
-def _parse_cli_json(stdout, stderr):
-    text = stdout.strip()
-    if text:
-        try:
-            obj = json.loads(text)
-            if isinstance(obj, dict):
-                return obj
-        except ValueError:
-            pass
-    for line in reversed(stdout.splitlines()):
-        line = line.strip()
-        if line.startswith("{") and line.endswith("}"):
-            try:
-                obj = json.loads(line)
-                if isinstance(obj, dict):
-                    return obj
-            except ValueError:
-                continue
-    raise SmokeFailure(
-        f"session CLI produced no JSON (stderr: {_tail(stderr, 6) or 'empty'})")
-
-
 def _copy_logs(root, out_dir, name):
     log_dir = Path(root) / "data" / "log"
     dst = out_dir / "logs" / name
@@ -355,6 +160,7 @@ def run_capture(args, out_dir, playos_cmd, sdk_root, base_env, weston,
     except OSError:
         pass
     root = Path(tempfile.mkdtemp(prefix=f"playos-smoke-{name}-"))
+    resume_sim = float(getattr(args, "resume_sim", 0.0) or 0.0)
     result = {
         "name": name,
         "debug": debug,
@@ -372,6 +178,10 @@ def run_capture(args, out_dir, playos_cmd, sdk_root, base_env, weston,
             env["PLAYOS_DEBUG_SCREEN"] = debug
         else:
             env.pop("PLAYOS_DEBUG_SCREEN", None)
+        if resume_sim > 0.0:
+            env["PLAYOS_DEBUG_RESUME_S"] = f"{resume_sim:g}"
+        else:
+            env.pop("PLAYOS_DEBUG_RESUME_S", None)
         cmd = list(playos_cmd) + [
             "session",
             "--size", args.size,
@@ -436,6 +246,8 @@ def run_capture(args, out_dir, playos_cmd, sdk_root, base_env, weston,
                 raise SmokeFailure(f"shell.log missing debug marker for {debug!r}")
         elif "debug screen override:" in shell_log:
             raise SmokeFailure("splash run unexpectedly used a debug screen")
+        if resume_sim > 0.0 and "system resumed after" not in shell_log:
+            raise SmokeFailure("shell.log missing resume-sim marker")
         if "screenshot -> " not in shell_log or "(ok=1)" not in shell_log:
             raise SmokeFailure("shell.log missing successful screenshot marker")
 
@@ -471,31 +283,6 @@ def run_capture(args, out_dir, playos_cmd, sdk_root, base_env, weston,
         shutil.rmtree(str(root), ignore_errors=True)
     result["duration_ms"] = int((time.monotonic() - start) * 1000)
     return result
-
-
-def _prepare(args, out_dir):
-    repo, workspace = _script_paths()
-    playos = Path(args.playos).expanduser() if args.playos else _default_playos(workspace)
-    sdk_root = (Path(args.sdk_root).expanduser() if args.sdk_root
-                else _default_sdk_root(workspace))
-    if playos is None or not Path(playos).is_file():
-        raise Parked(f"playos CLI not found ({playos or 'no candidate'})")
-    if not sdk_root.is_dir():
-        raise Parked(f"session SDK root missing ({sdk_root})")
-    for leaf in REQUIRED_SESSION_BINS:
-        binary = sdk_root / "session" / "bin" / leaf
-        if not binary.is_file() or not os.access(str(binary), os.X_OK):
-            raise Parked(f"session payload binary missing ({binary})")
-    assets = sdk_root / "session" / "share" / "playos-shell" / "assets"
-    if not assets.is_dir():
-        raise Parked(f"session shell assets missing ({assets})")
-    if args.playos:
-        playos_cmd = [str(playos)]
-    elif os.access(str(playos), os.X_OK):
-        playos_cmd = [str(playos)]
-    else:
-        playos_cmd = [sys.executable, str(playos)]
-    return repo, playos, playos_cmd, sdk_root
 
 
 def _select_matrix(value):
@@ -536,6 +323,9 @@ def main(argv=None):
                         help="per-capture ready/screenshot timeout in seconds")
     parser.add_argument("--screens", "--per-screen", dest="screens", default=None,
                         help="comma-separated capture subset")
+    parser.add_argument("--resume-sim", type=float, default=0.0, metavar="SECONDS",
+                        help="simulate a suspend/resume in the session "
+                             "(PLAYOS_DEBUG_RESUME_S; P3-S4)")
     parser.add_argument("--keep", action="store_true",
                         help="keep per-capture session roots under the out dir")
     parser.add_argument("--playos", default=None,
@@ -557,15 +347,16 @@ def main(argv=None):
         "schema": SCHEMA,
         "status": "failed",
         "size": args.size,
+        "resume_sim": args.resume_sim,
         "screens": [],
         "failures": [],
         "parked_reason": None,
     }
     weston = None
     try:
-        width, height = _parse_size(args.size)
+        width, height = parse_size(args.size)
         rows = _select_matrix(args.screens)
-        repo, playos, playos_cmd, sdk_root = _prepare(args, out_dir)
+        playos, playos_cmd, sdk_root = prepare_session(args.playos, args.sdk_root)
         report["playos"] = str(playos)
         report["sdk_root"] = str(sdk_root)
         weston = Weston(out_dir, width, height, args.use_parent_display)

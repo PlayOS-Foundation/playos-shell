@@ -122,7 +122,9 @@ assets/xmb/boot/playos-logo.svg  ← boot splash logo (rasterized via shell_svg;
 docs/stitch-screen-contract.md   ← Stitch → shell contract/checklist/gap register (S78)
 tools/check-screen-wiring.sh     ← screen contract guard (also ctest `screen_wiring`)
 tools/check-test-flags.sh        ← asserts every executable host test compiles with -UNDEBUG
-tools/smoke-session.py           ← headless Weston shell smoke harness (P3-S2)
+tools/session_harness.py         ← shared headless Weston + session lifecycle helpers (P3-S2/P3-S4)
+tools/smoke-session.py           ← headless Weston shell smoke harness (P3-S2) + --resume-sim (P3-S4)
+tools/soak-session.py            ← headless shell soak harness: CPU/RSS/PERF thresholds (P3-S4)
 tools/subset-fonts.sh            ← deterministic font subsetting (--check/--update, P3-S3)
 tools/font-codepoints.txt        ← shipped font codepoint list (U+0020..U+007E + U+2022)
 tools/fonts/full/                ← full upstream TTF originals (not installed, P3-S3)
@@ -150,6 +152,17 @@ CMakeLists.txt
 - **Screen registry (P2-S4):** every screen has one `SHELL_SCREEN` row in `src/shell_screens.def` (enum id, canonical scene/debug name, topbar section, enter/update/draw handlers, nullable `hud_owns`/`busy`); plain debug aliases are `SHELL_SCREEN_ALIAS` rows. `shell_screens.c` owns lookup dispatch (`shell_screen_enter/update/draw/hud_owns/busy/scene/topbar_section/lookup_debug`); `main.c` has no per-screen dispatch switches. Adding a screen = enum + one `.def` row + module; `tools/check-screen-wiring.sh` validates `.def` and state resets, `tests/test_screen_registry.c` checks metadata (`SCREEN_COUNT` is the count sentinel). Stateful debug presets stay in `shell_debug_screen_override()` before the lookup.
 - **Shared UI helpers (P2-S1):** progress/hold bars use `ui_bar_draw()`/`ui_hold_gauge_draw()` (`ui_chrome.c`), centered confirm/update modals use `ui_modal_begin()` (`layout_modal_box()`), and the installer hold completion goes through `installer_confirm_start()` only; do not re-open-code bar or modal geometry in screens.
 - **State ownership (P2-S5):** the only mutable file-scope globals in `main.c` are the signal-handler flags (`g_shell`, `g_screenshot_request`, `g_exit_signal`). UI audio tones and capture preview live in raylib-aware runtime blocks behind `s->ui_audio`/`s->capture` (allocated in `shell_init`, freed in `shell_shutdown`; `include/shell.h` stays raylib-free). The settings store context is `struct shell_settings_ctx` embedded as `s->settings_ctx`; context-dependent `settings_*` functions take `struct playos_shell *s` (`settings_load/apply/mark_dirty/flush/flush_now` and test/diagnostic helpers unchanged in role). `main()` is a thin `shell_init` → `shell_loop` → `shell_shutdown` wrapper with `shell_handle_trusted_event()` for the async event stream. Oversized screen update/draw functions are split into named static helpers (`settings_update_*`, `network_draw_*`, `gallery_update_*`, `users_update_*`, `download_row_draw_*`).
+- **Suspend-safe time (P3-S4):** `s->elapsed_time`, frame pacing and every UI timer use
+  `CLOCK_MONOTONIC` (awake time) — animations, toasts, splash, hold-to-confirm, store/account
+  deadlines pause across s2idle. Resume is detected by `shell_resume_check()` via
+  `shell_resume_suspend_seconds()` (`src/time_policy.c`, BOOTTIME−MONOTONIC delta jump > 1.0 s):
+  it logs `system resumed after %.1fs suspend`, shuts down audio, resets retry/refresh timers
+  (input, status, network, settings, storage, time, developer, account, `next_flush`) and
+  cancels in-progress confirms/holds so a held button cannot complete across suspend. Pacing
+  stays monotonic with its deadline re-anchor. `PLAYOS_DEBUG_RESUME_S=S` simulates one resume
+  (dev/session/CI only; `smoke-session.py --resume-sim S`); `PLAYOS_PERF_FORCE=1` emits PERF
+  records in session mode only (soak harness). `tools/soak-session.py` is the long-run check
+  (clean exit, p95 ≤ 1000 ms, steady-state idle fps 0.5–2.5, RSS growth ≤ 8 MB after 15 s warm-up).
 - **Screen routing (S71)**: Home's top-nav Network pill opens `SCREEN_NETWORK`, Settings opens `SCREEN_SETTINGS` (whose `System & Updates` card opens `SCREEN_SYSTEM`; the old Home Y-to-System shortcut is gone), Media opens `SCREEN_MEDIA` (its Captures tile opens `SCREEN_GALLERY`), Settings opens `SCREEN_SETTINGS`, and the Library tile opens `SCREEN_LIBRARY`. The top-right user pill is both clickable (touch tap handled in `main.c` via the touch evdev wake fd + Raylib touch state) and selectable with D-pad in Home's top nav (Games → Media → Network → User → Settings); selecting it opens `SCREEN_PROFILE`; B returns to the previous screen and X switches profile. B returns to Home preserving `home.tile`/`focus`/`nav` from Network/System/Library. The classic Media Bar path is retired — do not reintroduce `media_bar*` modules, `home.legacy`, or the old hidden Network route. Recovery is a boot mode (`PLAYOS_RECOVERY=1`) and Installer is launched from System — both rail-less.
 
 ## Visual system (Sprint 60, shared kit in Sprint 68)
@@ -241,10 +254,10 @@ CMakeLists.txt
   carousel with Guest → existing users → Add User, selected user centred and scaled with
   double glow rings, neighbours faded, and the persisted `last_active_at` pill under the
   centred profile.
-- Host tests (40 suites with `-DBUILD_TESTS=ON`; register new ones with the
+- Host tests (41 suites with `-DBUILD_TESTS=ON`; register new ones with the
   `add_shell_test()` CMake helper so `-UNDEBUG`/`-Werror`/sanitizers apply): `library_view theme timezone settings
   gallery update_flow transition downloads store_model store_icons shader_compat layout_math
-  library_model shell_paths shell_probe fd_table render_math hold_confirm motion screen_registry
+  library_model shell_paths shell_probe fd_table render_math hold_confirm motion time_policy screen_registry
   installer_model user_name system_model storage_model json_util
   shell_state home_model hud_model icons sdf_math svg screen_wiring dev_model bt_model
   settings_hub cloud_models cloud_data cloud_worker perf_stats account_qr`. Run
@@ -412,6 +425,13 @@ PLAYOS_DEBUG_SCREEN=system ./build/playos-shell
 # selected with PLAYOS_DEBUG_SCREEN (not navigation); smoke-artifacts/ is gitignored.
 python3 tools/smoke-session.py --playos ../playos-tools/sdk/bin/playos \
   --sdk-root ../playos-tools/sdk --out smoke-artifacts
+# Resume-sim capture (P3-S4): sets PLAYOS_DEBUG_RESUME_S and requires the resume log marker.
+python3 tools/smoke-session.py --screens home --resume-sim 30 --out smoke-artifacts/resume
+# Soak harness (P3-S4): cycles screens, samples /proc CPU/RSS + PERF/fps, checks thresholds
+# (clean exit, p95 <= 1500 ms, idle fps 0.5-2.5, RSS growth <= 8 MB after 15 s warm-up);
+# soak-artifacts/ is gitignored.
+python3 tools/soak-session.py --duration 120 --out soak-artifacts \
+  --playos ../playos-tools/sdk/bin/playos --sdk-root ../playos-tools/sdk
 ```
 
 ## What NOT to Do

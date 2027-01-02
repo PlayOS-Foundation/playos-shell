@@ -265,6 +265,7 @@ set(SHELL_SOURCES
     src/layout_math.c
     src/hold_confirm.c
     src/motion.c
+    src/time_policy.c
     src/shell_screens.c
     src/installer_model.c
     src/user_name.c
@@ -630,6 +631,11 @@ if(BUILD_TESTS)
     # P2-S3: pure motion-easing helper (reduce-motion aware)
     add_shell_test(motion
         SOURCES tests/test_motion.c src/motion.c
+        LIBS m)
+
+    # P3-S4: pure suspend/resume clock policy helper
+    add_shell_test(time_policy
+        SOURCES tests/test_time_policy.c src/time_policy.c
         LIBS m)
 
     # P2-S4: pure screen registry metadata (expands shell_screens.def)

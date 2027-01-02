@@ -67,7 +67,7 @@ Navigation is controller-only; mouse/keyboard are not used in production.
 # Host dependencies and the libplayos/playos-runtime build order are in CONTRIBUTING.md
 cmake -B build -DBUILD_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 cmake --build build -j"$(nproc)"
-ctest --test-dir build --output-on-failure          # 40 host suites
+ctest --test-dir build --output-on-failure          # 41 host suites
 bash tools/check-screen-wiring.sh
 bash tools/check-test-flags.sh build/compile_commands.json
 ```
@@ -91,10 +91,25 @@ python3 tools/smoke-session.py \
   --playos ../playos-tools/sdk/bin/playos \
   --sdk-root ../playos-tools/sdk \
   --out smoke-artifacts
+python3 tools/smoke-session.py --screens home --resume-sim 30 --out smoke-artifacts/resume
 ```
 
-The CI `smoke` job builds the host deps + session payload, runs the harness and uploads
-`smoke-artifacts/` (screenshots, logs, `report.json`). `smoke-artifacts/` is gitignored.
+`--resume-sim S` sets `PLAYOS_DEBUG_RESUME_S=S` (P3-S4) so the session exercises the
+suspend/resume path and asserts the `system resumed after` log marker.
+
+For long-run evidence, `tools/soak-session.py` cycles screens under headless Weston,
+sampling shell CPU/RSS from `/proc` and `PERF`/`fps` records from `shell.log` (the session-only
+`PLAYOS_PERF_FORCE=1` gate), and validates the documented thresholds (clean exit, p95 frame
+≤ 1000 ms, steady-state idle fps 0.5–2.5, RSS growth ≤ 8 MB after a 15 s warm-up):
+
+```bash
+python3 tools/soak-session.py --duration 120 --out soak-artifacts \
+  --playos ../playos-tools/sdk/bin/playos --sdk-root ../playos-tools/sdk
+```
+
+The CI `smoke` job builds the host deps + session payload, runs the 10-screen smoke, the
+resume-sim capture and a 120 s soak, and uploads `smoke-artifacts/` + `soak-artifacts/`
+(screenshots, logs, `report.json`). Both artifact dirs are gitignored.
 
 ## Documentation
 
