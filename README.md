@@ -98,6 +98,26 @@ python3 tools/smoke-session.py --screens home --resume-sim 30 --out smoke-artifa
 `--resume-sim S` sets `PLAYOS_DEBUG_RESUME_S=S` (P3-S4) so the session exercises the
 suspend/resume path and asserts the `system resumed after` log marker.
 
+P4-S1 adds extended state coverage:
+`--extended` captures 25 extra presets (settings tabs, gallery, time, profile, media, store
+sub-screens, installer/recovery confirm states, trophies/leaderboard, account, developer,
+search/detail/login/downloads); `--reduce-motion` seeds `reduce_motion: true` in the isolated
+profile (splash logs `boot splash skipped (reduce motion)`); `--seed-settings FILE` seeds any
+profile settings JSON; `--expect-log TEXT` / `--expect-compositor-log TEXT` assert log text.
+`--game DIR [--game-build-dir DIR]` runs the lifecycle flow: launch the session-built game,
+send `TerminateGame`, assert `async: game started`/`async: game exited` and the compositor's
+`-> SHELL_FOREGROUND`, then trigger a `SIGUSR1` screenshot and validate it:
+
+```bash
+python3 tools/smoke-session.py --extended --out smoke-artifacts/extended
+python3 tools/smoke-session.py --reduce-motion --screens splash,users,home,media \
+  --out smoke-artifacts/reduce-motion
+python3 tools/smoke-session.py --game ../playos-samples/sdk-reference \
+  --game-build-dir /tmp/sdkref-build --terminate-after 0.5 \
+  --expect-log 'async: game started' --expect-log 'async: game exited' \
+  --expect-compositor-log '-> SHELL_FOREGROUND' --out smoke-artifacts/game-lifecycle
+```
+
 For long-run evidence, `tools/soak-session.py` cycles screens under headless Weston,
 sampling shell CPU/RSS from `/proc` and `PERF`/`fps` records from `shell.log` (the session-only
 `PLAYOS_PERF_FORCE=1` gate), and validates the documented thresholds (clean exit, p95 frame
@@ -108,8 +128,9 @@ python3 tools/soak-session.py --duration 120 --out soak-artifacts \
   --playos ../playos-tools/sdk/bin/playos --sdk-root ../playos-tools/sdk
 ```
 
-The CI `smoke` job builds the host deps + session payload, runs the 10-screen smoke, the
-resume-sim capture and a 120 s soak, and uploads `smoke-artifacts/` + `soak-artifacts/`
+The CI `smoke` job builds the host deps + session payload, builds the session sample, runs the
+10-screen smoke, the resume-sim capture, the extended (35-capture) smoke, reduce-motion
+captures, the game lifecycle flow and a 120 s soak, and uploads `smoke-artifacts/` + `soak-artifacts/`
 (screenshots, logs, `report.json`). Both artifact dirs are gitignored.
 
 ### Localization seam (P3-S5)

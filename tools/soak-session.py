@@ -31,6 +31,7 @@ from session_harness import (  # noqa: E402
     _terminate_group,
     parse_size,
     prepare_session,
+    session_pids,
 )
 
 SCHEMA = "playos-shell-soak-v1"
@@ -50,37 +51,6 @@ PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 
 _FPS_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?) fps \(")
-
-
-def _proc_children(pid):
-    out = []
-    task_dir = Path(f"/proc/{pid}/task")
-    try:
-        for task in task_dir.iterdir():
-            try:
-                out.extend(int(x) for x in (task / "children").read_text().split())
-            except (OSError, ValueError):
-                pass
-    except OSError:
-        pass
-    return out
-
-
-def _session_pids(root_pid):
-    """Return {comm: set(pid)} for the CLI's direct session children.
-
-    Only direct children are classified: the shell forks short-lived helpers
-    (e.g. the Network scan child) that briefly inherit its comm before exec.
-    """
-    found = {}
-    for pid in _proc_children(root_pid):
-        try:
-            comm = Path(f"/proc/{pid}/comm").read_text().strip()
-        except OSError:
-            continue
-        if comm in ("playos-session", "playos-compositor", "playos-shell"):
-            found.setdefault(comm, set()).add(pid)
-    return found
 
 
 def _proc_rss_mb(pid):
@@ -191,7 +161,7 @@ def _run_segment(args, out_dir, playos_cmd, sdk_root, base_env, weston,
             if now - t0 > hard_timeout:
                 _terminate_group(proc)
                 raise HarnessError(f"session timed out after {hard_timeout:g}s")
-            pids = _session_pids(proc.pid)
+            pids = session_pids(proc.pid)
             shell_set = pids.get("playos-shell", set())
             shell_pids.update(shell_set)
             if shell_set:

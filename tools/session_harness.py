@@ -11,6 +11,8 @@ import json
 import os
 import shutil
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -252,3 +254,66 @@ def prepare_session(playos_arg=None, sdk_root_arg=None):
     else:
         playos_cmd = [sys.executable, str(playos)]
     return playos, playos_cmd, sdk_root
+
+
+def proc_children(pid):
+    out = []
+    task_dir = Path(f"/proc/{pid}/task")
+    try:
+        for task in task_dir.iterdir():
+            try:
+                out.extend(int(x) for x in (task / "children").read_text().split())
+            except (OSError, ValueError):
+                pass
+    except OSError:
+        pass
+    return out
+
+
+def session_pids(root_pid):
+    """Return {comm: set(pid)} for the CLI's direct session children.
+
+    Only direct children are classified: the shell forks short-lived helpers
+    (e.g. the Network scan child) that briefly inherit its comm before exec.
+    """
+    found = {}
+    for pid in proc_children(root_pid):
+        try:
+            comm = Path(f"/proc/{pid}/comm").read_text().strip()
+        except OSError:
+            continue
+        if comm in ("playos-session", "playos-compositor", "playos-shell"):
+            found.setdefault(comm, set()).add(pid)
+    return found
+
+
+def send_control_json(session_root, payload, timeout=2.0):
+    """Send one PLOS control frame to <session_root>/run/control.sock.
+
+    Wire header: u32 little-endian magic 0x504C4F53 + u32 LE body length,
+    followed by the JSON body (PLAYOS_IPC_MAGIC via le32_encode).
+    Returns the parsed JSON reply when one arrives, else None.
+    """
+    sock_path = Path(session_root) / "run" / "control.sock"
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    frame = struct.pack("<II", 0x504C4F53, len(body)) + body
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    try:
+        sock.settimeout(timeout)
+        sock.connect(str(sock_path))
+        sock.sendall(frame)
+        try:
+            reply = sock.recv(65536)
+        except OSError:
+            return None
+        if reply and len(reply) >= 8:
+            magic, length = struct.unpack("<II", reply[:8])
+            if magic == 0x504C4F53 and len(reply) >= 8 + length:
+                try:
+                    return json.loads(reply[8:8 + length].decode("utf-8",
+                                                                  errors="replace"))
+                except ValueError:
+                    return None
+        return None
+    finally:
+        sock.close()

@@ -84,8 +84,10 @@ screen_splash_enter(struct playos_shell *s)
     if (!s)
         return;
     shell_splash_state_reset(&s->splash);
-    if (!shell_motion_enabled(s))
+    if (!shell_motion_enabled(s)) {
+        PLAYOS_LOG_I("shell", "boot splash skipped (reduce motion)");
         return;
+    }
     s->splash.active = true;
     s->splash.started_at = s->elapsed_time;
 }

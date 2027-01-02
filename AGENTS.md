@@ -347,7 +347,7 @@ draw over `shell_background.c` with `shell_theme` colours, `UI_FONT_*` roles and
 - **Power → Performance** is adjustable with D-pad Left/Right or A (Balanced → Performance → Power Save). It calls `playos_power_request_profile()`; the shell applies the `PerfProfileChanged` event immediately and shows the active profile in the status bar. Battery and temperatures stay read-only.
 - Appearance (Settings tab) edits them with the controller: Up/Down selects a row, Left/Right or A changes it. The `Text size` row cycles Compact/Standard/Large (100/110/120%) and applies immediately through `ui_metrics_set_text_scale()`.
 - UI sounds synthesise four tones at runtime (`shell_make_tone`): move 880 Hz, confirm 1320 Hz, back 660 Hz, error 220 Hz, each with a 2 ms attack/release and a −16..−20 dBFS peak. They play through Raylib's audio device, which is **closed before a game starts** and re-acquired afterwards (ADR-0007). Do not add a second playback path.
-- **Motion policy (P2-S3):** `shell_motion_enabled()` (`include/shell.h`) gates animation and
+- **Motion policy (P2-S3):** `shell_motion_enabled()` (`include/shell.h`) gates animation (the boot splash logs `boot splash skipped (reduce motion)` and skips when disabled) and
   `shell_motion_ease()` (`src/motion.c`, pure, host-tested) does the exponential easing.
   Home/Media/Users ease through it (busy helpers return false when disabled); the shared
   background phase is frozen in `main.c:2067`; the boot splash is skipped. Bars, modals and
@@ -443,6 +443,12 @@ python3 tools/smoke-session.py --playos ../playos-tools/sdk/bin/playos \
 python3 tools/smoke-session.py --screens home --resume-sim 30 --out smoke-artifacts/resume
 # Pseudo-locale overflow check (P3-S5, dev-only; PLAYOS_PSEUDO_LOCALE=1 accents, =2 stress)
 PLAYOS_PSEUDO_LOCALE=1 python3 tools/smoke-session.py --screens about --out smoke-artifacts/pseudo
+# P4-S1 extended coverage / reduce-motion / game lifecycle: see README smoke section; examples:
+python3 tools/smoke-session.py --extended --out smoke-artifacts/extended
+python3 tools/smoke-session.py --reduce-motion --screens splash,users,home,media --out smoke-artifacts/reduce-motion
+python3 tools/smoke-session.py --game ../playos-samples/sdk-reference --game-build-dir /tmp/sdkref-build \
+  --terminate-after 0.5 --expect-log 'async: game started' --expect-log 'async: game exited' \
+  --expect-compositor-log '-> SHELL_FOREGROUND' --out smoke-artifacts/game-lifecycle
 # Soak harness (P3-S4): cycles screens, samples /proc CPU/RSS + PERF/fps, checks thresholds
 # (clean exit, p95 <= 1500 ms, idle fps 0.5-2.5, RSS growth <= 8 MB after 15 s warm-up);
 # soak-artifacts/ is gitignored.

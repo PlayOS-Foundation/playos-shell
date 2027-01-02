@@ -258,6 +258,12 @@ jobs:
           path: _deps/playos-tools
           ref: main
 
+      - uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-samples
+          path: _deps/playos-samples
+          ref: main
+
       - name: Install host dependencies
         run: |
           sudo apt-get update
@@ -299,7 +305,7 @@ jobs:
           done
           PLAYOS_WORKSPACE="$ws" \
           PLAYOS_DEPS_PREFIX="$RUNNER_TEMP/playos-deps" \
-          PLAYOS_SESSION_OUT="$RUNNER_TEMP/sdk/session" \
+          PLAYOS_SESSION_OUT="$GITHUB_WORKSPACE/_deps/playos-tools/sdk/session" \
           PLAYOS_SESSION_BUILD="$RUNNER_TEMP/session-build" \
           bash "$ws/playos-refdistro/scripts/build-host-session.sh"
 
@@ -307,22 +313,57 @@ jobs:
         run: |
           python3 tools/smoke-session.py \
             --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
-            --sdk-root "$RUNNER_TEMP/sdk" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
             --out smoke-artifacts --keep
 
       - name: Run resume-sim smoke (P3-S4)
         run: |
           python3 tools/smoke-session.py \
             --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
-            --sdk-root "$RUNNER_TEMP/sdk" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
             --screens home --resume-sim 30 \
             --out smoke-artifacts/resume --keep
+
+      - name: Build session sample (P4-S1)
+        env:
+          PLAYOS_SDK: ${{ github.workspace }}/_deps/playos-tools/sdk
+        run: |
+          "$PLAYOS_SDK/bin/playos" build \
+            "$GITHUB_WORKSPACE/_deps/playos-samples/sdk-reference" \
+            --profile session
+
+      - name: Run extended session smoke (P4-S1)
+        run: |
+          python3 tools/smoke-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
+            --extended --out smoke-artifacts/extended
+
+      - name: Run reduce-motion smoke (P4-S1)
+        run: |
+          python3 tools/smoke-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
+            --reduce-motion --screens splash,users,home,media \
+            --out smoke-artifacts/reduce-motion
+
+      - name: Run game lifecycle smoke (P4-S1)
+        run: |
+          python3 tools/smoke-session.py \
+            --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
+            --game "$GITHUB_WORKSPACE/_deps/playos-samples/sdk-reference" \
+            --terminate-after 0.5 \
+            --expect-log "async: game started" \
+            --expect-log "async: game exited" \
+            --expect-compositor-log "-> SHELL_FOREGROUND" \
+            --out smoke-artifacts/game-lifecycle
 
       - name: Run headless soak (P3-S4)
         run: |
           python3 tools/soak-session.py \
             --playos "$GITHUB_WORKSPACE/_deps/playos-tools/sdk/bin/playos" \
-            --sdk-root "$RUNNER_TEMP/sdk" \
+            --sdk-root "$GITHUB_WORKSPACE/_deps/playos-tools/sdk" \
             --duration 120 --out soak-artifacts
 
       - name: Upload smoke + soak artifacts
