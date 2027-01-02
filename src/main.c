@@ -1671,11 +1671,30 @@ shell_init(struct playos_shell *s, int argc, char **argv, int *listener_fd_out)
             char status_buf[1024];
             if (playos_trusted_query_status(-1, status_buf,
                                             sizeof(status_buf)) == 0) {
-                int sv = 0, ov = 1;
+                int sv = 0, ov = 1, game_pid = 0;
                 if (json_util_get_bool(status_buf, "session", &sv) && sv)
                     s->session_mode = true;
                 if (json_util_get_bool(status_buf, "overlay", &ov))
                     s->session_overlay = ov ? true : false;
+                /* If the shell was restarted while a game is already
+                 * foreground, start suspended: drawing while the compositor
+                 * shows the game blocks the first frame on a frame callback
+                 * that never arrives. The game exit event resumes us. */
+                if (json_util_get_int(status_buf, "game_pid", &game_pid) &&
+                    game_pid > 0) {
+                    char gid[128] = {0};
+                    json_util_get_string(status_buf, "game_id", gid,
+                                         sizeof(gid));
+                    s->game_running = true;
+                    s->is_suspended = true;
+                    if (gid[0])
+                        snprintf(s->session_game_id,
+                                 sizeof(s->session_game_id), "%s", gid);
+                    shell_audio_release_for_game(s);
+                    PLAYOS_LOG_I("shell",
+                                 "game already running (pid %d%s%s); starting suspended",
+                                 game_pid, gid[0] ? " id=" : "", gid);
+                }
                 PLAYOS_LOG_I("shell", "shell ready notification sent%s",
                              s->session_mode ? " (session)" : "");
             } else {
@@ -1706,7 +1725,7 @@ shell_init(struct playos_shell *s, int argc, char **argv, int *listener_fd_out)
     }
 
     shell_debug_screen_override(s);
-    if (!s->recovery_mode && !shell_debug_screen_present())
+    if (!s->is_suspended && !s->recovery_mode && !shell_debug_screen_present())
         screen_splash_enter(s);
 
     /* ── Signal handlers ── */

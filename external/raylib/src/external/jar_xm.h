@@ -585,7 +585,7 @@ int jar_xm_create_context_safe(jar_xm_context_t** ctxp, const char* moddata, siz
 
     mempool = (char *)ALIGN_PTR(mempool, 16);
     ctx->row_loop_count = (uint8_t *)mempool;
-    mempool += MAX_NUM_ROWS * sizeof(uint8_t);
+    mempool += MAX_NUM_ROWS * ctx->module.length * sizeof(uint8_t);
 
 #if JAR_XM_DEFENSIVE
     if((ret = jar_xm_check_sanity_postload(ctx))) {   DEBUG("jar_xm_check_sanity_postload() returned %i, module is not safe to play", ret);
@@ -711,7 +711,7 @@ int jar_xm_check_sanity_preload(const char* module, size_t module_length) {
 
 int jar_xm_check_sanity_postload(jar_xm_context_t* ctx) {
     /* Check the POT */
-    for(uint8_t i = 0; i < ctx->module.length; ++i) {
+    for(uint16_t i = 0; i < ctx->module.length; ++i) {
         if(ctx->module.pattern_table[i] >= ctx->module.num_patterns) {
             if(i+1 == ctx->module.length && ctx->module.length > 1) {
                 DEBUG("trimming invalid POT at pos %X", i);
@@ -743,7 +743,12 @@ size_t jar_xm_get_memory_needed_for_context(const char* moddata, size_t moddata_
     num_instruments = READ_U16(offset + 12);
     memory_needed += num_instruments * sizeof(jar_xm_instrument_t);
     memory_needed  = ALIGN(memory_needed, 16);
-    memory_needed += MAX_NUM_ROWS * READ_U16(offset + 4) * sizeof(uint8_t); /* Module length */
+    {
+        uint16_t module_length = READ_U16(offset + 4);
+        if(module_length == 0) module_length = 1;
+        else if(module_length > PATTERN_ORDER_TABLE_LENGTH) module_length = PATTERN_ORDER_TABLE_LENGTH;
+        memory_needed += MAX_NUM_ROWS * module_length * sizeof(uint8_t); /* Module length */
+    }
 
     offset += READ_U32(offset); /* Header size */
 
@@ -801,6 +806,9 @@ char* jar_xm_load_module(jar_xm_context_t* ctx, const char* moddata, size_t modd
     uint32_t header_size = READ_U32(offset);
     mod->length = READ_U16(offset + 4);
     mod->restart_position = READ_U16(offset + 6);
+    if(mod->length == 0) mod->length = 1;
+    else if(mod->length > PATTERN_ORDER_TABLE_LENGTH) mod->length = PATTERN_ORDER_TABLE_LENGTH;
+    if(mod->restart_position >= mod->length) mod->restart_position = 0;
     mod->num_channels = READ_U16(offset + 8);
     mod->num_patterns = READ_U16(offset + 10);
     mod->num_instruments = READ_U16(offset + 12);
@@ -1242,7 +1250,9 @@ static float jar_xm_envelope_lerp(jar_xm_envelope_point_t* a, jar_xm_envelope_po
 static void jar_xm_post_pattern_change(jar_xm_context_t* ctx) {
     /* Loop if necessary */
     if(ctx->current_table_index >= ctx->module.length) {
-        ctx->current_table_index = ctx->module.restart_position;
+        uint16_t restart_position = ctx->module.restart_position;
+        if(restart_position >= ctx->module.length) restart_position = 0;
+        ctx->current_table_index = (uint8_t)restart_position;
         ctx->tempo =ctx->default_tempo; // reset to file default value
         ctx->bpm = ctx->default_bpm; // reset to file default value
         ctx->global_volume = ctx->default_global_volume; // reset to file default value
@@ -1668,7 +1678,7 @@ static void jar_xm_row(jar_xm_context_t* ctx) {
         }
     }
 
-    if(!in_a_loop) {
+    if(!in_a_loop && ctx->current_table_index < ctx->module.length) {
         /* No E6y loop is in effect (or we are in the first pass) */
         ctx->loop_count = (ctx->row_loop_count[MAX_NUM_ROWS * ctx->current_table_index + ctx->current_row]++);
     }
