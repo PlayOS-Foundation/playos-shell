@@ -13,6 +13,7 @@
 #include "shell_probe.h"
 #include "shell_paths.h"
 #include "io_util.h"
+#include "installer_model.h"
 #include "playos/playos_logging.h"
 
 #include <ctype.h>
@@ -204,21 +205,6 @@ struct installer_disks_job {
     char     labels[SHELL_INSTALLER_MAX_DISKS][96];
 };
 
-static int
-installer_is_virtual(const char *name)
-{
-    static const char *const prefixes[] = {
-        "loop", "ram", "zram", "dm-", "md", "sr", "fd", "nbd", "rbd",
-    };
-
-    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
-        size_t n = strlen(prefixes[i]);
-        if (strncmp(name, prefixes[i], n) == 0)
-            return 1;
-    }
-    return 0;
-}
-
 static void
 installer_read_text(const char *path, char *out, size_t outsz)
 {
@@ -236,61 +222,26 @@ installer_read_text(const char *path, char *out, size_t outsz)
     fclose(f);
 }
 
-/* "nvme0n1p2" -> "nvme0n1", "sda3" -> "sda": strip the partition suffix and
- * the 'p' separator nvme/mmcblk use. */
-static void
-installer_base_name(const char *dev, char *out, size_t outsz)
-{
-    const char *base = strrchr(dev, '/');
-    size_t len, digits = 0;
-
-    base = base ? base + 1 : dev;
-    len = strlen(base);
-    while (digits < len && isdigit((unsigned char)base[len - 1 - digits]))
-        digits++;
-    if (digits > 0) {
-        size_t cut = len - digits;
-        if (cut > 0 && base[cut - 1] == 'p')
-            cut--;
-        len = cut;
-    }
-    if (len == 0)
-        len = strlen(base);
-    if (len >= outsz)
-        len = outsz - 1;
-    snprintf(out, outsz, "%.*s", (int)len, base);
-}
-
 /* The medium we are running from: the disk carrying the live session's /data
  * and root filesystem (/EFI is deliberately not consulted — see the original
  * screen_installer.c comment). */
 static void
 installer_boot_disk(char *out, size_t outsz)
 {
-    static const char *const wanted[] = { "/data", "/" };
+    FILE *f;
+    char buf[32768];
+    size_t n;
 
+    if (!out || outsz == 0)
+        return;
     out[0] = '\0';
-    for (size_t i = 0; i < sizeof(wanted) / sizeof(wanted[0]) && !out[0]; i++) {
-        FILE *f = fopen("/proc/mounts", "r");
-        char line[512];
-
-        if (!f)
-            return;
-        while (fgets(line, sizeof(line), f)) {
-            char dev[128], mnt[256];
-            if (sscanf(line, "%127s %255s", dev, mnt) != 2)
-                continue;
-            if (strcmp(mnt, wanted[i]) != 0)
-                continue;
-            /* A live session's root is "rootfs" (squashfs, no /dev node) —
-             * only a real block device identifies the medium. */
-            if (strncmp(dev, "/dev/", 5) != 0)
-                continue;
-            installer_base_name(dev, out, outsz);
-            break;
-        }
-        fclose(f);
-    }
+    f = fopen("/proc/mounts", "r");
+    if (!f)
+        return;
+    n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    (void)installer_model_boot_disk(buf, out, outsz);
 }
 
 static void
@@ -320,36 +271,30 @@ installer_disks_run(void *arg)
         size_t name_len;
         int idx;
 
-        if (name[0] == '.' || installer_is_virtual(name))
+        if (name[0] == '.')
             continue;
         name_len = strlen(name);
         if (name_len >= sizeof(dev_name))
             continue;
         memcpy(dev_name, name, name_len + 1);
 
-        if (boot_disk[0] && strcmp(dev_name, boot_disk) == 0)
-            continue;
-
         snprintf(path, sizeof(path), "/sys/block/%s/removable", dev_name);
         installer_read_text(path, removable, sizeof(removable));
-        if (removable[0] == '1')
+        if (!installer_model_disk_eligible(dev_name, boot_disk, removable))
             continue;
 
         snprintf(path, sizeof(path), "/sys/block/%s/size", dev_name);
         installer_read_text(path, sectors, sizeof(sectors));
-        bytes = strtoull(sectors, NULL, 10) * 512ULL;
+        bytes = strtoull(sectors, NULL, 10);
 
         snprintf(path, sizeof(path), "/sys/block/%s/device/model", dev_name);
         installer_read_text(path, model, sizeof(model));
-        if (model[0] == '\0')
-            snprintf(model, sizeof(model), "disk");
 
         idx = job->count++;
         snprintf(job->paths[idx], sizeof(job->paths[idx]), "/dev/%s",
                  dev_name);
-        snprintf(job->labels[idx], sizeof(job->labels[idx]),
-                 "%s - %llu GB", model,
-                 bytes / (1000ULL * 1000ULL * 1000ULL));
+        installer_model_label(model, bytes, job->labels[idx],
+                              sizeof(job->labels[idx]));
     }
     closedir(d);
 }

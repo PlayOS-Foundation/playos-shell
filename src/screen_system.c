@@ -10,6 +10,7 @@
  */
 
 #include "shell.h"
+#include "system_model.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
 #include "ui_chrome.h"
@@ -144,134 +145,62 @@ system_retry_update(struct playos_shell *s)
     }
 }
 
-static const char *const k_system_labels[11] = {
-    "Check for Update", "Apply Update", "Restart to Apply",
-    "Install PlayOS", "Screenshot", "About",
-    "Date & Time", "Trophies", "Account", "Switch User", "Log Out"
-};
-
-static const char *const k_power_labels[3] = {
-    "Sleep", "Restart", "Power Off"
-};
-
 int
 screen_system_item_count(void)
 {
-    return 11 + (screen_developer_available() ? 1 : 0);
+    return system_item_count(screen_developer_available());
 }
 
 const char *
 screen_system_item_label(int item)
 {
-    if (item < 0 || item >= screen_system_item_count())
-        return "";
-    if (item == 11)
-        return "Developer";
-    return k_system_labels[item];
+    return system_item_label(item, screen_developer_available());
 }
 
 void
 screen_system_item_value(const struct playos_shell *s, int item,
                          char *out, size_t outsz)
 {
-    const struct shell_update_flow *f;
+    struct system_item_inputs in;
 
     if (!out || outsz == 0)
         return;
     out[0] = '\0';
-    if (!s || item < 0 || item >= screen_system_item_count())
+    if (!s)
         return;
-    f = &s->update_flow;
-
-    if (s->session_mode && item >= 0 && item <= 3) {
-        /* S135: updates/installer are device-only in a desktop session. */
-        snprintf(out, outsz, "%s", "unavailable");
-        return;
-    }
-    if (item == 11) {
-        snprintf(out, outsz, "%s", "Open");
-    } else if (item == 0) {
-        switch (f->phase) {
-        case SHELL_UPDATE_CHECKING:
-            snprintf(out, outsz, "checking");
-            break;
-        case SHELL_UPDATE_AVAILABLE:
-            snprintf(out, outsz, "%s", f->version);
-            break;
-        case SHELL_UPDATE_DOWNLOADING:
-            snprintf(out, outsz, "%d%%", f->percent);
-            break;
-        case SHELL_UPDATE_STAGED:
-            snprintf(out, outsz, "%s",
-                     f->version[0] ? f->version : "ready");
-            break;
-        case SHELL_UPDATE_APPLYING:
-            snprintf(out, outsz, "applying");
-            break;
-        case SHELL_UPDATE_APPLIED:
-            snprintf(out, outsz, "applied");
-            break;
-        case SHELL_UPDATE_ERROR:
-            snprintf(out, outsz, "%s", f->error);
-            break;
-        case SHELL_UPDATE_IDLE:
-        default:
-            snprintf(out, outsz, "%s",
-                     s->update_bundle_scanning ? "scanning"
-                         : (s->update_bundle_found ? "found" : "--"));
-            break;
-        }
-    } else if (item == 1) {
-        if (f->phase == SHELL_UPDATE_APPLYING)
-            snprintf(out, outsz, "applying");
-        else if (f->phase == SHELL_UPDATE_APPLIED)
-            snprintf(out, outsz, "ready");
-        else if (f->phase == SHELL_UPDATE_STAGED)
-            snprintf(out, outsz, "ready");
-        else if (f->phase == SHELL_UPDATE_ERROR)
-            snprintf(out, outsz, "%s", f->error);
-        else
-            snprintf(out, outsz, "%s",
-                     s->update_bundle_scanning ? "scanning"
-                         : (s->update_bundle_found ? "ready" : "--"));
-    } else if (item == 2) {
-        snprintf(out, outsz, "%s", f->applied ? "ready" : "--");
-    } else if (item == 3) {
-        snprintf(out, outsz, "%s",
-                 s->install_payload_checking ? "checking"
-                     : (s->install_payload_present ? "USB" : "--"));
-    } else if (item == 4) {
-        snprintf(out, outsz, "%s", s->screenshot_enabled ? "On" : "Off");
-    } else if (item == 8) {
-        if (s->account_ui.phase == SHELL_ACCOUNT_PHASE_LINKED ||
-            s->account_ui.phase == SHELL_ACCOUNT_PHASE_REAUTH) {
-            snprintf(out, outsz, "%s",
-                     s->account_ui.account_name[0]
-                         ? s->account_ui.account_name
-                         : (s->account_ui.phase == SHELL_ACCOUNT_PHASE_REAUTH
-                                ? "Sign in again" : "Linked"));
-        } else {
-            snprintf(out, outsz, "Not linked");
-        }
-    } else if (item == 9 || item == 10) {
-        snprintf(out, outsz, "%s",
-                 s->profile_signed_in && s->profile_name[0]
-                     ? s->profile_name : "Sign in");
-    }
+    memset(&in, 0, sizeof(in));
+    in.developer_available = screen_developer_available();
+    in.session_mode = s->session_mode;
+    in.update_phase = s->update_flow.phase;
+    in.update_version = s->update_flow.version;
+    in.update_percent = s->update_flow.percent;
+    in.update_error = s->update_flow.error;
+    in.update_applied = s->update_flow.applied;
+    in.update_bundle_scanning = s->update_bundle_scanning;
+    in.update_bundle_found = s->update_bundle_found;
+    in.install_payload_checking = s->install_payload_checking;
+    in.install_payload_present = s->install_payload_present;
+    in.screenshot_enabled = s->screenshot_enabled;
+    in.account_linked =
+        s->account_ui.phase == SHELL_ACCOUNT_PHASE_LINKED;
+    in.account_reauth =
+        s->account_ui.phase == SHELL_ACCOUNT_PHASE_REAUTH;
+    in.account_name = s->account_ui.account_name;
+    in.profile_signed_in = s->profile_signed_in;
+    in.profile_name = s->profile_name;
+    system_item_value(&in, item, out, outsz);
 }
 
 int
 screen_power_item_count(void)
 {
-    return 3;
+    return system_power_item_count();
 }
 
 const char *
 screen_power_item_label(int item)
 {
-    if (item < 0 || item >= 3)
-        return "";
-    return k_power_labels[item];
+    return system_power_item_label(item);
 }
 
 void
@@ -281,10 +210,9 @@ screen_power_item_value(const struct playos_shell *s, int item,
     if (!out || outsz == 0)
         return;
     out[0] = '\0';
-    if (!s || item < 0 || item > 2)
+    if (!s)
         return;
-    if (item == 0 && s->power_info.battery_percent >= 0)
-        snprintf(out, outsz, "%d%%", s->power_info.battery_percent);
+    system_power_item_value(s->power_info.battery_percent, item, out, outsz);
 }
 
 void

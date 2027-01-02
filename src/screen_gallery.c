@@ -63,16 +63,6 @@ show_message(struct playos_shell *s, const char *msg, double secs)
 }
 
 static void
-entry_path(const struct playos_shell *s, const struct gallery_entry *e,
-           char *out, size_t out_sz)
-{
-    if (e->album[0])
-        snprintf(out, out_sz, "%s/%s/%s", s->gallery.dir, e->album, e->name);
-    else
-        snprintf(out, out_sz, "%s/%s", s->gallery.dir, e->name);
-}
-
-static void
 unload_thumbs(void)
 {
     for (int i = 0; i < GALLERY_PER_PAGE; i++) {
@@ -98,7 +88,8 @@ load_page(struct playos_shell *s)
             break;
 
         char path[512];
-        entry_path(s, &s->gallery.entries[idx], path, sizeof(path));
+        gallery_entry_path(s->gallery.dir, s->gallery.entries[idx].album,
+                           s->gallery.entries[idx].name, path, sizeof(path));
         s_res.thumb[i] = LoadTexture(path);
         s_res.thumb_ok[i] = IsTextureValid(s_res.thumb[i]);
     }
@@ -124,7 +115,8 @@ load_full(struct playos_shell *s, int index)
 
     unload_full();
     char path[512];
-    entry_path(s, &s->gallery.entries[index], path, sizeof(path));
+    gallery_entry_path(s->gallery.dir, s->gallery.entries[index].album,
+                           s->gallery.entries[index].name, path, sizeof(path));
     s_res.full = LoadTexture(path);
     s_res.full_ok = IsTextureValid(s_res.full);
     s_res.full_index = index;
@@ -162,26 +154,6 @@ rescan(struct playos_shell *s)
         load_page(s);
 }
 
-static void
-name_trim(const char *in, char *out, size_t out_sz)
-{
-    const char *s = in;
-    const char *e;
-    size_t n;
-
-    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')
-        s++;
-    e = s + strlen(s);
-    while (e > s && (e[-1] == ' ' || e[-1] == '\t' ||
-                     e[-1] == '\r' || e[-1] == '\n'))
-        e--;
-    n = (size_t)(e - s);
-    if (n >= out_sz)
-        n = out_sz - 1;
-    memcpy(out, s, n);
-    out[n] = '\0';
-}
-
 static int
 move_entry_to(struct playos_shell *s, const struct gallery_entry *e,
               const char *dest_album)
@@ -192,12 +164,8 @@ move_entry_to(struct playos_shell *s, const struct gallery_entry *e,
     if (strcmp(e->album, dest_album) == 0)
         return 1;
 
-    entry_path(s, e, src, sizeof(src));
-    if (dest_album[0])
-        snprintf(dst, sizeof(dst), "%s/%s/%s", s->gallery.dir,
-                 dest_album, e->name);
-    else
-        snprintf(dst, sizeof(dst), "%s/%s", s->gallery.dir, e->name);
+    gallery_entry_path(s->gallery.dir, e->album, e->name, src, sizeof(src));
+    gallery_entry_path(s->gallery.dir, dest_album, e->name, dst, sizeof(dst));
 
     if (stat(dst, &st) == 0) {
         show_message(s, "Move failed: name already exists", 3.0);
@@ -248,7 +216,7 @@ album_dir_exists(const struct playos_shell *s, const char *name)
 {
     char path[512];
     struct stat st;
-    snprintf(path, sizeof(path), "%s/%s", s->gallery.dir, name);
+    gallery_album_path(s->gallery.dir, name, path, sizeof(path));
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
@@ -258,8 +226,7 @@ osk_committed(struct playos_shell *s, const char *raw)
     char name[GALLERY_ALBUM_NAME_MAX];
     char path[512];
 
-    name_trim(raw, name, sizeof(name));
-    if (!gallery_album_name_valid(name)) {
+    if (!gallery_album_name_normalize(raw, name, sizeof(name))) {
         show_message(s, "Album name must be 1-32 characters", 3.0);
         return;
     }
@@ -269,7 +236,7 @@ osk_committed(struct playos_shell *s, const char *raw)
             show_message(s, "Album already exists", 3.0);
             return;
         }
-        snprintf(path, sizeof(path), "%s/%s", s->gallery.dir, name);
+        gallery_album_path(s->gallery.dir, name, path, sizeof(path));
         if (mkdir(path, 0755) != 0) {
             show_message(s, "Could not create album", 3.0);
             return;
@@ -299,9 +266,9 @@ osk_committed(struct playos_shell *s, const char *raw)
             show_message(s, "Album already exists", 3.0);
             return;
         }
-        snprintf(oldpath, sizeof(oldpath), "%s/%s", s->gallery.dir,
-                 s->gallery.album_target);
-        snprintf(newpath, sizeof(newpath), "%s/%s", s->gallery.dir, name);
+        gallery_album_path(s->gallery.dir, s->gallery.album_target,
+                           oldpath, sizeof(oldpath));
+        gallery_album_path(s->gallery.dir, name, newpath, sizeof(newpath));
         if (stat(newpath, &st) == 0 || rename(oldpath, newpath) != 0) {
             show_message(s, "Rename failed", 3.0);
             return;
@@ -331,15 +298,15 @@ delete_album(struct playos_shell *s, const char *name)
         struct gallery_entry e = entries[i];
         char src[512], dst[512];
         struct stat st;
-        entry_path(s, &e, src, sizeof(src));
-        snprintf(dst, sizeof(dst), "%s/%s", s->gallery.dir, e.name);
+        gallery_entry_path(s->gallery.dir, e.album, e.name, src, sizeof(src));
+        gallery_entry_path(s->gallery.dir, "", e.name, dst, sizeof(dst));
         if (stat(dst, &st) == 0 || rename(src, dst) != 0) {
             show_message(s, "Delete failed", 3.0);
             rescan(s);
             return;
         }
     }
-    snprintf(dir, sizeof(dir), "%s/%s", s->gallery.dir, name);
+    gallery_album_path(s->gallery.dir, name, dir, sizeof(dir));
     if (rmdir(dir) != 0) {
         show_message(s, "Delete failed", 3.0);
         rescan(s);
@@ -427,7 +394,10 @@ gallery_update_modal(struct playos_shell *s)
                 shell_input_button_held(s, PLAYOS_BUTTON_SOUTH),
                 s->elapsed_time, SHELL_HOLD_CONFIRM_DEFAULT_S)) {
             char path[512];
-            entry_path(s, &s->gallery.entries[s->gallery.cursor], path, sizeof(path));
+            gallery_entry_path(s->gallery.dir,
+                               s->gallery.entries[s->gallery.cursor].album,
+                               s->gallery.entries[s->gallery.cursor].name,
+                               path, sizeof(path));
             shell_hold_confirm_reset(&s->gallery.confirm_hold);
             if (unlink(path) == 0) {
                 show_message(s, "Screenshot deleted", 3.0);

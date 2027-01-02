@@ -7,6 +7,8 @@
 #ifndef PLAYOS_GALLERY_SCAN_H
 #define PLAYOS_GALLERY_SCAN_H
 
+#include <stddef.h>
+
 #define GALLERY_NAME_MAX 64
 #define GALLERY_ALBUM_NAME_MAX 64
 #define GALLERY_ALBUM_MAX_LEN 32
@@ -40,6 +42,14 @@ int gallery_scan_album(const char *root, const char *album,
 /* Lists valid album directories directly under root, sorted alphabetically. */
 int gallery_list_albums(const char *root,
                         char albums[][GALLERY_ALBUM_NAME_MAX], int max);
+
+/* P3-S1 pure path/name helpers. */
+void gallery_trim_name(const char *in, char *out, size_t out_sz);
+int gallery_album_name_normalize(const char *raw, char *out, size_t out_sz);
+void gallery_entry_path(const char *root, const char *album, const char *name,
+                        char *out, size_t out_sz);
+void gallery_album_path(const char *root, const char *album, char *out,
+                        size_t out_sz);
 
 int gallery_clamp(int cursor, int count);
 int gallery_page_for(int cursor);

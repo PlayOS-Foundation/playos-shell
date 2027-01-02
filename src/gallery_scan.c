@@ -260,6 +260,68 @@ gallery_list_albums(const char *root,
     return n;
 }
 
+/* P3-S1 pure path/name helpers. */
+void
+gallery_trim_name(const char *in, char *out, size_t out_sz)
+{
+    const char *s = in ? in : "";
+    const char *e;
+    size_t n;
+
+    if (!out || out_sz == 0)
+        return;
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')
+        s++;
+    e = s + strlen(s);
+    while (e > s && (e[-1] == ' ' || e[-1] == '\t' ||
+                     e[-1] == '\r' || e[-1] == '\n'))
+        e--;
+    n = (size_t)(e - s);
+    if (n >= out_sz)
+        n = out_sz - 1;
+    memcpy(out, s, n);
+    out[n] = '\0';
+}
+
+int
+gallery_album_name_normalize(const char *raw, char *out, size_t out_sz)
+{
+    if (!out || out_sz == 0)
+        return 0;
+    out[0] = '\0';
+    if (!raw)
+        return 0;
+    gallery_trim_name(raw, out, out_sz);
+    return gallery_album_name_valid(out) ? 1 : 0;
+}
+
+void
+gallery_entry_path(const char *root, const char *album, const char *name,
+                   char *out, size_t out_sz)
+{
+    if (!out || out_sz == 0)
+        return;
+    if (!root)
+        root = "";
+    if (!album)
+        album = "";
+    if (!name)
+        name = "";
+    if (album[0])
+        snprintf(out, out_sz, "%s/%s/%s", root, album, name);
+    else
+        snprintf(out, out_sz, "%s/%s", root, name);
+}
+
+void
+gallery_album_path(const char *root, const char *album, char *out,
+                   size_t out_sz)
+{
+    if (!out || out_sz == 0)
+        return;
+    snprintf(out, out_sz, "%s/%s", root ? root : "", album ? album : "");
+}
+
 int
 gallery_clamp(int cursor, int count)
 {

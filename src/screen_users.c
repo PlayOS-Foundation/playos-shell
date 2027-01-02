@@ -9,6 +9,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "shell.h"
+#include "user_name.h"
 #include "motion.h"
 #include "shell_theme.h"
 #include "shell_tokens.h"
@@ -259,40 +260,6 @@ users_open_osk(struct playos_shell *s, int purpose)
 }
 
 static void
-users_name_trim(const char *in, char *out, size_t outsz)
-{
-    const char *s = in;
-    const char *e;
-    size_t n;
-
-    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')
-        s++;
-    e = s + strlen(s);
-    while (e > s && (e[-1] == ' ' || e[-1] == '\t' ||
-                     e[-1] == '\r' || e[-1] == '\n'))
-        e--;
-    n = (size_t)(e - s);
-    if (n >= outsz)
-        n = outsz - 1;
-    memcpy(out, s, n);
-    out[n] = '\0';
-}
-
-static int
-users_name_ok(const char *name)
-{
-    size_t len = strlen(name);
-    if (len == 0 || len > 32)
-        return 0;
-    for (size_t i = 0; i < len; i++) {
-        unsigned char c = (unsigned char)name[i];
-        if (c < 0x20 || c == 0x7f)
-            return 0;
-    }
-    return 1;
-}
-
-static void
 users_create_and_sign_in(struct playos_shell *s, const char *name,
                          const char *color)
 {
@@ -433,8 +400,8 @@ users_handle_osk(struct playos_shell *s)
             s->users.osk_open = 0;
             snprintf(s->users.osk_text, sizeof(s->users.osk_text), "%.*s",
                      (int)sizeof(s->users.osk_text) - 1, ev.text);
-            users_name_trim(s->users.osk_text, trimmed, sizeof(trimmed));
-            if (!users_name_ok(trimmed)) {
+            user_name_trim(s->users.osk_text, trimmed, sizeof(trimmed));
+            if (!user_name_valid(trimmed)) {
                 show_message(s, "Name must be 1-32 characters");
                 s->users.osk_purpose = OSK_NONE;
                 return;

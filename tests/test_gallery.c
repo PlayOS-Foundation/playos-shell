@@ -136,6 +136,45 @@ main(void)
     CHECK(n == 2 && truncated && out[0].epoch == 500 && out[1].epoch == 400,
           "album scan applies cap/truncation");
 
+    /* P3-S1: pure path and name helpers. */
+    {
+        char out[64];
+
+        gallery_trim_name("  Trip 2026 \t\r\n", out, sizeof(out));
+        CHECK(strcmp(out, "Trip 2026") == 0, "trim album name");
+        gallery_trim_name("abcdef", out, 4);
+        CHECK(strcmp(out, "abc") == 0, "trim name truncates");
+        gallery_trim_name(NULL, out, sizeof(out));
+        CHECK(out[0] == '\0', "trim NULL input");
+        gallery_trim_name("x", NULL, 0);
+
+        CHECK(gallery_album_name_normalize("  Vacation  ", out, sizeof(out)) == 1 &&
+              strcmp(out, "Vacation") == 0, "normalize trims valid album");
+        CHECK(!gallery_album_name_normalize("  ../x ", out, sizeof(out)),
+              "normalize rejects traversal");
+        CHECK(!gallery_album_name_normalize("a/b", out, sizeof(out)),
+              "normalize rejects slash");
+        CHECK(!gallery_album_name_normalize("", out, sizeof(out)),
+              "normalize rejects empty");
+
+        gallery_entry_path("/shots", "Trips", "playos-1.2.png", out,
+                           sizeof(out));
+        CHECK(strcmp(out, "/shots/Trips/playos-1.2.png") == 0,
+              "entry path in album");
+        gallery_entry_path("/shots", "", "playos-1.2.png", out, sizeof(out));
+        CHECK(strcmp(out, "/shots/playos-1.2.png") == 0, "root entry path");
+        gallery_entry_path("/shots", NULL, NULL, out, sizeof(out));
+        CHECK(strcmp(out, "/shots/") == 0, "NULL album/name safe");
+        gallery_album_path("/shots", "Trips", out, sizeof(out));
+        CHECK(strcmp(out, "/shots/Trips") == 0, "album path");
+        gallery_album_path("/shots", NULL, out, sizeof(out));
+        CHECK(strcmp(out, "/shots/") == 0, "album path NULL safe");
+        gallery_entry_path("/shots", "Trips", "playos-1.2.png", out, 8);
+        CHECK(strlen(out) == 7, "entry path truncates to buffer");
+        gallery_entry_path("/shots", "Trips", "x", NULL, 0);
+        gallery_album_path("/shots", "Trips", NULL, 0);
+    }
+
     if (failures == 0)
         printf("test_gallery: all checks passed\n");
     return failures ? 1 : 0;

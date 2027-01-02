@@ -266,6 +266,9 @@ set(SHELL_SOURCES
     src/hold_confirm.c
     src/motion.c
     src/shell_screens.c
+    src/installer_model.c
+    src/user_name.c
+    src/system_model.c
     src/hud_model.c
     src/shell_hud.c
     src/shell_bar.c
@@ -633,4 +636,12 @@ if(BUILD_TESTS)
     add_shell_test(screen_registry
         SOURCES tests/test_screen_registry.c
         INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include ${PLAYOS_INCLUDE_DIR})
+
+    # P3-S1: pure installer/user/system models
+    add_shell_test(installer_model
+        SOURCES tests/test_installer_model.c src/installer_model.c)
+    add_shell_test(user_name
+        SOURCES tests/test_user_name.c src/user_name.c)
+    add_shell_test(system_model
+        SOURCES tests/test_system_model.c src/system_model.c)
 endif()
